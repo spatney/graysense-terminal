@@ -1,4 +1,5 @@
-import type { QuotaDto } from './types';
+import { human } from './format';
+import type { ModelDto, ModelUsage, QuotaDto } from './types';
 
 /** Premium requests can be fractional (models cost 0.33×, 1×, 10×…). */
 function count(n: number): string {
@@ -30,4 +31,11 @@ export function quotaStatus(q: QuotaDto, sessionCost?: number | null): { text: s
   }
   const pct = Math.round(q.remainingPercent);
   return { text: `${pct}% left`, tip: `${pct}% of your premium allowance is left.${resets(q.resetDate)}${session}`, low: q.remainingPercent < 10 };
+}
+
+/** A session's tokens by model, for tooltips: "Tokens this session: GPT-5 1.5k · Claude Sonnet 4.5 500". */
+export function usageLine(usage: ModelUsage[] | undefined, models: ModelDto[]): string {
+  if (!usage?.length) return '';
+  const name = (id: string) => models.find((m) => m.id === id)?.name || id;
+  return `Tokens this session: ${usage.map((u) => `${name(u.model)} ${human(u.input + u.output)}`).join(' · ')}`;
 }

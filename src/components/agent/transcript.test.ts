@@ -108,6 +108,20 @@ describe('transcript turns', () => {
   });
 });
 
+describe('turn tokens', () => {
+  it('come from the message the turn answers', () => {
+    const blocks = group(
+      [
+        { type: 'user', text: 'one', files: [], tokens: 2050 },
+        { type: 'assistant', text: 'done', done: true },
+        { type: 'user', text: 'two', files: [] },
+      ],
+      true,
+      true,
+    );
+    expect(blocks.map((b) => (b.kind === 'agent' ? b.tokens : 'user'))).toEqual(['user', 2050, 'user', 0]);
+  });
+});
 describe('a live turn', () => {
   afterEach(() => {
     cleanup();

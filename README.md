@@ -71,7 +71,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   finishes, asks a question or needs approval; click the notification to go to that agent
   (**Settings > Appearance > Desktop notifications**). Incognito sessions only say what happened.
 - **Premium requests left** show in the status bar (it warns under 10%), with the reset date and
-  what the focused session has used in its tooltip.
+  what the focused session has used in its tooltip, tokens by model too. Each turn's work log says
+  the tokens it used, and **Usage…** in a session's ⋯ menu breaks them down by model (calls, in,
+  out, cached).
 - **A model picker with thinking levels and context windows**: models grouped into Powerful,
   Versatile and Fast, with Auto at the top; how hard the model thinks (Auto, Low, Medium, High,
   Extra high, Max, as each model offers them); and, for models that have a long window, how much

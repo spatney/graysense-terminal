@@ -40,6 +40,16 @@ export interface SkillChoice {
   hint: string | null;
 }
 
+/** What a session's calls to one model used. */
+export interface ModelUsage {
+  model: string;
+  calls: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
 /** A message kept to send again, with {{placeholders}}. */
 export interface SavedPrompt {
   id: number;
@@ -54,6 +64,8 @@ export interface AgentDto {
   agent?: string | null;
   /** The skills you can ask for. */
   skills?: SkillChoice[];
+  /** Tokens by model. */
+  usage?: ModelUsage[];
   model: string | null;
   /** Thinking effort chosen for the session (null: the model's default). */
   effort: string | null;
@@ -297,6 +309,8 @@ export interface UserItem {
   took?: number | null;
   /** Its event in the session, once Copilot has it (the conversation can be rewound to it). */
   eventId?: string | null;
+  /** The tokens the agent's model calls for it used, in and out. */
+  tokens?: number;
 }
 export interface AssistantItem {
   type: 'assistant';

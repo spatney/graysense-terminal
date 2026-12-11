@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act, captureNote, revealMemory } from '../../lib/api';
-import { agoLong, baseName, duration, plural } from '../../lib/format';
+import { agoLong, baseName, duration, human, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
@@ -33,6 +33,8 @@ interface AgentTurn {
   live: boolean;
   /** How long the agent worked on the message before it (ms), when known. */
   took: number | null;
+  /** The tokens its model calls used, in and out. */
+  tokens: number;
 }
 
 interface UserTurn {
@@ -52,9 +54,10 @@ export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): 
   const blocks: Block[] = [];
   let cur: AgentTurn | null = null;
   let took: number | null = null;
+  let tokens = 0;
   const turn = (i: number): AgentTurn => {
     if (!cur) {
-      cur = { kind: 'agent', key: `a${i}`, parts: [], answer: null, live: false, took };
+      cur = { kind: 'agent', key: `a${i}`, parts: [], answer: null, live: false, took, tokens };
       blocks.push(cur);
     }
     return cur;
@@ -71,6 +74,7 @@ export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): 
       blocks.push({ kind: 'user', key: `u${i}`, i, item });
       cur = null;
       took = item.took ?? null;
+      tokens = item.tokens ?? 0;
       return;
     }
     const t = turn(i);
@@ -113,7 +117,7 @@ export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): 
   const last = blocks[blocks.length - 1];
   if (busy) {
     if (last?.kind === 'agent') last.live = true;
-    else blocks.push({ kind: 'agent', key: `a${items.length}`, parts: [], answer: null, live: true, took: null });
+    else blocks.push({ kind: 'agent', key: `a${items.length}`, parts: [], answer: null, live: true, took: null, tokens });
   }
   return blocks;
 }
@@ -388,6 +392,7 @@ function WorkLog({ turn, agent, now, cwd }: { turn: AgentTurn; agent: AgentDto |
         <span className={`worklog-title ${turn.live && !waiting ? 'shimmer' : ''}`}>{title}</span>
         {turn.live && agent?.busySince && <span className="live-time">{duration(now - agent.busySince)}</span>}
         {n > 0 && <span className="worklog-count">{plural(n, 'step')}</span>}
+        {turn.tokens > 0 && <span className="worklog-count" data-tip="Tokens its model calls used, in and out">{human(turn.tokens)} tokens</span>}
         {!turn.live && (
           <span className="worklog-kinds">
             {kinds(steps).map((k) => (
@@ -551,6 +556,7 @@ const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
   a.fresh === b.fresh &&
   a.turn.live === b.turn.live &&
   a.turn.took === b.turn.took &&
+  a.turn.tokens === b.turn.tokens &&
   a.turn.answer?.item === b.turn.answer?.item &&
   a.turn.parts.length === b.turn.parts.length &&
   a.turn.parts.every((p, i) => p.item === b.turn.parts[i].item && p.t === b.turn.parts[i].t && p.n === b.turn.parts[i].n);

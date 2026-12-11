@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
-import { ago, baseName, contextLabel, effortLabel, shortPath } from '../lib/format';
+import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
 import { useImageUrl } from '../lib/images';
 import { focusComposer, openOverlay, type Overlay, setDock, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
@@ -37,6 +37,8 @@ export function Overlays() {
       return <WhatsNew version={overlay.version} onClose={close} />;
     case 'savePrompt':
       return <SavePrompt o={overlay} onClose={close} />;
+    case 'usage':
+      return <Usage bay={overlay.bay} onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -50,6 +52,50 @@ export function Overlays() {
         </Suspense>
       );
   }
+}
+
+/** What a session's model calls used, by model, and its premium requests. */
+function Usage({ bay, onClose }: { bay: number; onClose: () => void }) {
+  const b = useUi((s) => s.bays.find((x) => x.id === bay));
+  const models = useUi((s) => s.app?.models ?? []);
+  const usage = b?.agent?.usage ?? [];
+  const name = (id: string) => models.find((m) => m.id === id)?.name || id;
+  const total = usage.reduce((n, u) => n + u.input + u.output, 0);
+  const cost = b?.agent?.premiumCost;
+  return (
+    <Modal onClose={onClose} width={560} labelledBy="usage-title">
+      <div className="modal-body col" style={{ gap: 12 }}>
+        <h3 id="usage-title" style={{ margin: 0 }}>
+          Usage · {b?.title ?? 'this session'}
+        </h3>
+        <table className="usage-table">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Calls</th>
+              <th>In</th>
+              <th>Out</th>
+              <th data-tip="Read from the prompt cache (usually cheaper)">Cached</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.map((u) => (
+              <tr key={u.model}>
+                <td>{name(u.model)}</td>
+                <td>{u.calls}</td>
+                <td>{human(u.input)}</td>
+                <td>{human(u.output)}</td>
+                <td>{human(u.cacheRead)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <span className="faint">
+          {human(total)} tokens in all{cost != null ? ` · ${plural(+cost.toFixed(2), 'premium request')}` : ''}
+        </span>
+      </div>
+    </Modal>
+  );
 }
 
 /** Keep a message as a prompt, or change one: a name, and text with {{placeholders}} to fill in. */
@@ -579,6 +625,7 @@ function useCommands(): Command[] {
         { id: 'rename', label: 'Rename…', icon: 'edit', group: here, run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-rename', { detail: focused.id }))) },
         { id: 'attach', label: 'Attach files…', icon: 'attach', group: here, run: () => void pickFiles().then((paths) => paths.length && act({ type: 'attach', bay: focused.id, paths })) },
         { id: 'show-files', label: 'Show files', icon: 'files', group: here, run: () => setDock(focused.id, { open: true, tab: 'files' }) },
+        ...(agent.usage?.length ? [{ id: 'usage', label: 'Show usage', icon: 'graph', group: here, run: () => setTimeout(() => openOverlay({ kind: 'usage', bay: focused.id })) }] : []),
         { id: 'show-changes', label: 'Show changes', icon: 'diff', group: here, run: () => setDock(focused.id, { open: true, tab: 'changes' }) },
         ...(lastAnswer(s.transcripts[focused.id]) ? [{ id: 'copy-answer', label: 'Copy the last answer', icon: 'copy', group: here, run: () => void copyText(lastAnswer(useUi.getState().transcripts[focused.id]) ?? '') }] : []),
         ...(agent.sessionId && !agent.deferred ? [{ id: 'fork', label: 'Fork this conversation', icon: 'repo-forked', group: here, run: () => void act({ type: 'fork', bay: focused.id }) }] : []),

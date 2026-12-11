@@ -48,6 +48,7 @@ function BayHead({ bay }: { bay: BayDto }) {
       { label: 'Fork into a worktree', icon: 'git-branch', tip: 'The copy works in a worktree of its own, so the two sessions don’t change the same files', disabled: cantFork, onSelect: () => void act({ type: 'fork', bay: bay.id, worktree: true }) },
       ...(worktree ? [{ label: 'Merge or open a pull request…', icon: 'git-merge', onSelect: () => openOverlay({ kind: 'worktree', bay: bay.id }) }] : []),
       { label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', onSelect: () => void setAutoApprove(bay.id, !agent.autoApprove) },
+      { label: 'Usage…', icon: 'graph', disabled: !agent.usage?.length, onSelect: () => openOverlay({ kind: 'usage', bay: bay.id }) },
       { label: 'Clear transcript', icon: 'clear-all', onSelect: () => void act({ type: 'clearTranscript', bay: bay.id }) },
       { sep: true },
       { label: 'Maximize', icon: 'screen-full', hint: 'Ctrl+Shift+Enter', onSelect: () => void maximizeBay(bay.id) },

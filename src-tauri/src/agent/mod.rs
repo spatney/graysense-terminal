@@ -241,7 +241,8 @@ pub enum Item {
     /// `files`: attached files' full paths (a name for attachments without one). `took`: how long
     /// the agent worked on it, in ms (from the turn's first to its last event). `event_id`: its
     /// `user.message` event, once the runtime has it (the conversation can be rewound to it).
-    User { text: String, files: Vec<String>, took: Option<u64>, event_id: Option<String> },
+    /// `tokens`: what the agent's model calls for it used, in and out.
+    User { text: String, files: Vec<String>, took: Option<u64>, event_id: Option<String>, tokens: u64 },
     Assistant { text: String, done: bool },
     Reasoning { text: String, done: bool },
     Tool(Box<ToolCard>),
@@ -269,6 +270,18 @@ impl Item {
             _ => false,
         }
     }
+}
+
+/// What a session's calls to one model used.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub model: String,
+    pub calls: u32,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
 }
 
 /// A message sent while the agent works on a turn: it joins the transcript when the agent reads it.
@@ -436,6 +449,8 @@ pub struct AgentView {
     pub seen: HashSet<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// Tokens by model, for the usage breakdown.
+    pub usage: Vec<ModelUsage>,
     /// Premium requests the session has used, once the runtime says.
     pub premium_cost: Option<f64>,
     pub context: Option<(i64, i64)>,
@@ -641,6 +656,7 @@ impl AgentView {
             seen: HashSet::new(),
             tokens_in: 0,
             tokens_out: 0,
+            usage: Vec::new(),
             premium_cost: None,
             context: None,
             tool_count: 0,
@@ -715,7 +731,7 @@ impl AgentView {
         let message = QueuedMessage { text: shown.to_owned(), files, steer };
         let mut item = None;
         if !mid_turn {
-            item = Some(self.push(Item::User { text: message.text.clone(), files: message.files.clone(), took: None, event_id: None }));
+            item = Some(self.push(Item::User { text: message.text.clone(), files: message.files.clone(), took: None, event_id: None, tokens: 0 }));
             if !self.status.is_busy() {
                 self.status = Status::Thinking;
                 self.busy_since = Some(Since::now());
@@ -788,7 +804,7 @@ impl AgentView {
         for e in self.local_echo.iter_mut().filter(|e| e.queued) {
             e.queued = false;
             e.item = Some(self.items.len());
-            self.items.push(Item::User { text: e.message.text.clone(), files: e.message.files.clone(), took: None, event_id: None });
+            self.items.push(Item::User { text: e.message.text.clone(), files: e.message.files.clone(), took: None, event_id: None, tokens: 0 });
         }
     }
 
@@ -901,6 +917,7 @@ impl AgentView {
         self.seen.clear();
         self.files.clear();
         (self.tokens_in, self.tokens_out, self.tool_count, self.turns) = (0, 0, 0, 0);
+        self.usage.clear();
         for e in self.local_echo.iter_mut() {
             e.item = None;
         }
@@ -1127,7 +1144,7 @@ impl AgentView {
                 if let Some(at) = self.local_echo.iter().position(|e| e.sent == sent.trim()) {
                     if let Some(e) = self.local_echo.remove(at) {
                         if e.queued {
-                            self.push(Item::User { text: e.message.text, files: e.message.files, took: None, event_id });
+                            self.push(Item::User { text: e.message.text, files: e.message.files, took: None, event_id, tokens: 0 });
                         } else {
                             // Where it's shown (found again if the transcript moved since).
                             let unmarked = |i: &Item| matches!(i, Item::User { text, event_id: None, .. } if *text == e.message.text);
@@ -1148,7 +1165,7 @@ impl AgentView {
                     if self.title.is_none() {
                         self.title = Some(content.clone());
                     }
-                    self.push(Item::User { text: content.clone(), files, took: None, event_id });
+                    self.push(Item::User { text: content.clone(), files, took: None, event_id, tokens: 0 });
                 }
                 fx.push(self.log(Level::Info, format!("You: {}", trunc(&content, 70))));
                 self.status = Status::Thinking;
@@ -1262,10 +1279,29 @@ impl AgentView {
                 }
             }
             "assistant.usage" => {
-                self.tokens_in += d.get("inputTokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                self.tokens_out += d.get("outputTokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                let n = |k: &str| d.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+                let (input, output) = (n("inputTokens"), n("outputTokens"));
+                self.tokens_in += input;
+                self.tokens_out += output;
+                if let Some(Item::User { tokens, .. }) = self.items.iter_mut().rev().find(|i| matches!(i, Item::User { .. })) {
+                    *tokens += input + output;
+                }
+                let model = s(d, "model").unwrap_or_else(|| "unknown".into());
+                let at = match self.usage.iter().position(|u| u.model == model) {
+                    Some(at) => at,
+                    None => {
+                        self.usage.push(ModelUsage { model: model.clone(), ..Default::default() });
+                        self.usage.len() - 1
+                    }
+                };
+                let u = &mut self.usage[at];
+                u.calls += 1;
+                u.input += input;
+                u.output += output;
+                u.cache_read += n("cacheReadTokens");
+                u.cache_write += n("cacheWriteTokens");
                 if self.model.is_none() {
-                    self.model = s(d, "model");
+                    self.model = Some(model);
                 }
             }
             "session.usage_info" => {
@@ -1754,6 +1790,21 @@ mod tests {
         v.apply(&ev("2", "user.message", json!({ "content": "Use tabs" })));
         assert!(v.queued_message(keys[1]).is_none());
         assert_eq!(said(&v), ["Write tidy.py", "Use tabs"]);
+    }
+    #[test]
+    fn usage_adds_up_by_model_and_by_turn() {
+        let mut v = working();
+        let usage = |model: &str, input: u64, output: u64| json!({ "model": model, "inputTokens": input, "outputTokens": output, "cacheReadTokens": 50 });
+        v.apply(&ev("2", "assistant.usage", usage("gpt-5", 1000, 200)));
+        v.apply(&ev("3", "assistant.usage", usage("claude-sonnet-4.5", 400, 100)));
+        v.apply(&ev("4", "assistant.usage", usage("gpt-5", 300, 50)));
+        let by_model: Vec<_> = v.usage.iter().map(|u| (u.model.as_str(), u.calls, u.input, u.output, u.cache_read)).collect();
+        assert_eq!(by_model, [("gpt-5", 2, 1300, 250, 100), ("claude-sonnet-4.5", 1, 400, 100, 50)]);
+        v.apply(&ev("5", "user.message", json!({ "content": "And now?" })));
+        v.apply(&ev("6", "assistant.usage", usage("gpt-5", 10, 5)));
+        let turns: Vec<u64> = v.items.iter().filter_map(|i| if let Item::User { tokens, .. } = i { Some(*tokens) } else { None }).collect();
+        assert_eq!(turns, [2050, 15]);
+        assert_eq!((v.tokens_in, v.tokens_out), (1710, 355));
     }
     #[test]
     fn a_steered_message_read_before_a_queued_one_shows_once_in_that_order() {

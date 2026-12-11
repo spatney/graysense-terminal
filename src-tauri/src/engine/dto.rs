@@ -215,7 +215,7 @@ pub struct IdText {
 #[derive(Serialize, Clone)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ItemDto {
-    User { text: String, files: Vec<String>, took: Option<u64>, event_id: Option<String> },
+    User { text: String, files: Vec<String>, took: Option<u64>, event_id: Option<String>, tokens: u64 },
     Assistant { text: String, done: bool },
     Reasoning { text: String, done: bool },
     Tool(Box<ToolDto>),
@@ -422,7 +422,7 @@ fn permission_dto(p: &agent::PermissionPrompt) -> PermissionDto {
 
 pub fn item_dto(item: &Item) -> ItemDto {
     match item {
-        Item::User { text, files, took, event_id } => ItemDto::User { text: text.clone(), files: files.clone(), took: *took, event_id: event_id.clone() },
+        Item::User { text, files, took, event_id, tokens } => ItemDto::User { text: text.clone(), files: files.clone(), took: *took, event_id: event_id.clone(), tokens: *tokens },
         Item::Assistant { text, done } => ItemDto::Assistant { text: text.clone(), done: *done },
         Item::Reasoning { text, done, .. } => ItemDto::Reasoning { text: text.clone(), done: *done },
         Item::Tool(c) => {
@@ -494,11 +494,12 @@ pub fn fingerprint(item: &Item) -> u64 {
     let mut h = DefaultHasher::new();
     std::mem::discriminant(item).hash(&mut h);
     match item {
-        Item::User { text, files, took, event_id } => {
+        Item::User { text, files, took, event_id, tokens } => {
             hash_str(&mut h, text);
             files.len().hash(&mut h);
             took.hash(&mut h);
             event_id.hash(&mut h);
+            tokens.hash(&mut h);
         }
         Item::Assistant { text, done } | Item::Reasoning { text, done, .. } => {
             hash_str(&mut h, text);
@@ -747,6 +748,8 @@ pub struct AgentDto {
     pub agent: Option<String>,
     /// The skills the user can ask for.
     pub skills: Vec<crate::agent::backend::SkillChoice>,
+    /// Tokens by model.
+    pub usage: Vec<crate::agent::ModelUsage>,
     pub model: Option<String>,
     /// Thinking effort chosen for the session (null: the model's default).
     pub effort: Option<String>,
@@ -945,6 +948,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         agents: v.agents.clone(),
         agent: v.agent.clone(),
         skills: v.skills.clone(),
+        usage: v.usage.clone(),
         model: v.model.clone(),
         effort: v.effort.clone(),
         context_tier: v.context_tier.clone(),
@@ -1671,7 +1675,7 @@ mod tests {
 
     #[test]
     fn a_long_conversation_goes_out_from_its_latest_turns_and_earlier_ones_when_asked() {
-        let turn = |n: usize| [Item::User { text: format!("Question {n}"), files: vec![], took: None, event_id: None }, Item::Assistant { text: format!("Answer {n}"), done: true }];
+        let turn = |n: usize| [Item::User { text: format!("Question {n}"), files: vec![], took: None, event_id: None, tokens: 0 }, Item::Assistant { text: format!("Answer {n}"), done: true }];
         let mut items: Vec<Item> = (0..500).flat_map(turn).collect();
         let mut sent = SentItems::default();
         let mut ui = Vec::new();
@@ -1713,7 +1717,7 @@ mod tests {
 
     #[test]
     fn a_streaming_answer_goes_out_as_what_was_added() {
-        let mut items = vec![Item::User { text: "Explain".into(), files: vec![], took: None, event_id: None }, Item::Assistant { text: "The build".into(), done: false }];
+        let mut items = vec![Item::User { text: "Explain".into(), files: vec![], took: None, event_id: None, tokens: 0 }, Item::Assistant { text: "The build".into(), done: false }];
         let mut sent = SentItems::default();
         let mut ui = Vec::new();
         fold(&mut ui, &sent.patch(1, &items, true).unwrap());

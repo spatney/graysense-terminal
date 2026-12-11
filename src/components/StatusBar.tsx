@@ -3,7 +3,7 @@ import { act, focusBay, restartToUpdate, setSide } from '../lib/api';
 import { agoLong, bytes, hostName, human, modelLabel, plural } from '../lib/format';
 import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
-import { quotaStatus } from '../lib/quota';
+import { quotaStatus, usageLine } from '../lib/quota';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { QuotaDto, StatsDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
@@ -21,10 +21,10 @@ function Spark({ values }: { values: number[] }) {
   );
 }
 
-function Quota({ quota, cost }: { quota: QuotaDto; cost?: number | null }) {
+function Quota({ quota, cost, usage }: { quota: QuotaDto; cost?: number | null; usage: string }) {
   const s = quotaStatus(quota, cost);
   return (
-    <span className={`status-item ${s.low ? 'warn' : ''}`} data-tip={s.tip}>
+    <span className={`status-item ${s.low ? 'warn' : ''}`} data-tip={usage ? `${s.tip}\n${usage}` : s.tip}>
       <Icon name="dashboard" /> {s.text}
     </span>
   );
@@ -131,7 +131,7 @@ export function StatusBar() {
         </>
       )}
       <span className="status-spacer" />
-      {app.quota && <Quota quota={app.quota} cost={agent?.premiumCost} />}
+      {app.quota && <Quota quota={app.quota} cost={agent?.premiumCost} usage={usageLine(agent?.usage, app.models)} />}
       {sync?.repo && (
         <button
           type="button"

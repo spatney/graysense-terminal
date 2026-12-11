@@ -688,6 +688,31 @@ button.status-item:hover {
   outline: none;
 }
 
+/* A session's usage by model. */
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: right;
+}
+
+.usage-table th:first-child,
+.usage-table td:first-child {
+  text-align: left;
+}
+
+.usage-table th {
+  color: var(--text-faint);
+  font-weight: 600;
+}
+
 /* ------------------------------------------------------------------ agents overview */
 
 .modal-body.agents-head {
