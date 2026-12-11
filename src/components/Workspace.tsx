@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useUi } from '../lib/store';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
@@ -32,7 +33,8 @@ function DropHint({ bay }: { bay: BayDto }) {
   );
 }
 
-function BayFrame({ bay, focused, hidden, span }: { bay: BayDto; focused: boolean; hidden: boolean; span: number }) {
+/** One bay in the grid. Renders again only when its bay, or where it sits, changes. */
+const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: BayDto; focused: boolean; hidden: boolean; span: number }) {
   return (
     <div
       className={`bay ${focused ? 'focused' : ''} ${hidden ? 'hidden' : ''}`}
@@ -46,7 +48,7 @@ function BayFrame({ bay, focused, hidden, span }: { bay: BayDto; focused: boolea
       <DropHint bay={bay} />
     </div>
   );
-}
+});
 
 export function Workspace() {
   const bays = useUi((s) => s.bays);

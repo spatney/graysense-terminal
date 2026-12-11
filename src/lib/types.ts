@@ -701,6 +701,8 @@ export interface UiUpdate {
   app?: AppDto;
   settings?: Settings;
   bays?: BayDto[];
+  /** Bays that changed, when the set of bays didn't (`bays` is then left out). */
+  bayChanges?: BayDto[];
   transcripts?: TranscriptPatch[];
   missions?: MissionDto[];
   sessions?: SessionsDto;

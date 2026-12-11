@@ -189,7 +189,7 @@ struct SearchState {
 struct Sent {
     app: u64,
     settings: u64,
-    bays: u64,
+    bays: SentBays,
     missions: u64,
     sync: u64,
     memory: Option<u64>,
@@ -1799,12 +1799,9 @@ impl Core {
             self.sent.settings = s;
             u.settings = Some(settings);
         }
-        let bays = self.bay_dtos();
-        let s = sig(&bays);
-        if s != self.sent.bays {
-            self.sent.bays = s;
-            u.bays = Some(bays);
-        }
+        let (bays, changed) = self.sent.bays.diff(self.bay_dtos(), false);
+        u.bays = bays;
+        u.bay_changes = changed;
         u.transcripts = self.transcript_patches(false);
         let missions: Vec<MissionDto> = self.missions.missions.iter().map(mission_dto).collect();
         let s = sig(&missions);
@@ -1882,7 +1879,8 @@ impl Core {
             full: true,
             app: Some(self.app_dto()),
             settings: Some(self.settings_value()),
-            bays: Some(self.bay_dtos()),
+            bays: self.sent.bays.diff(self.bay_dtos(), true).0,
+            bay_changes: Vec::new(),
             transcripts: self.transcript_patches(true),
             missions: Some(self.missions.missions.iter().map(mission_dto).collect()),
             sessions: Some(self.sessions_dto()),

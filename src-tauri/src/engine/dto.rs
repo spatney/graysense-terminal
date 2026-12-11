@@ -861,6 +861,27 @@ pub struct BayDto {
     pub shell: Option<String>,
 }
 
+/// What the UI has of the bays: their order, and a signature of each.
+#[derive(Default)]
+pub struct SentBays(Vec<(BayId, u64)>);
+
+impl SentBays {
+    /// What to send of `bays`: all of them (the first) when they're new to the UI, or bays came,
+    /// went or moved; otherwise only the ones that changed (the second), so what shows the others
+    /// needn't render again.
+    pub fn diff(&mut self, bays: Vec<BayDto>, full: bool) -> (Option<Vec<BayDto>>, Vec<BayDto>) {
+        let sigs: Vec<(BayId, u64)> = bays.iter().map(|b| (b.id, sig(b))).collect();
+        let same = !full && sigs.len() == self.0.len() && sigs.iter().zip(&self.0).all(|(now, was)| now.0 == was.0);
+        if !same {
+            self.0 = sigs;
+            return (Some(bays), Vec::new());
+        }
+        let changed = bays.into_iter().zip(sigs.iter().zip(&self.0)).filter(|(_, (now, was))| now.1 != was.1).map(|(b, _)| b).collect();
+        self.0 = sigs;
+        (None, changed)
+    }
+}
+
 pub fn agent_dto(v: &AgentView) -> AgentDto {
     use std::sync::atomic::Ordering;
     AgentDto {
@@ -1441,6 +1462,9 @@ pub struct UiUpdate {
     pub settings: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bays: Option<Vec<BayDto>>,
+    /// Bays that changed, when the set of bays didn't (`bays` is then left out).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bay_changes: Vec<BayDto>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub transcripts: Vec<TranscriptPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1472,6 +1496,7 @@ impl UiUpdate {
         self.app.is_none()
             && self.settings.is_none()
             && self.bays.is_none()
+            && self.bay_changes.is_empty()
             && self.transcripts.is_empty()
             && self.missions.is_none()
             && self.sessions.is_none()
@@ -1521,6 +1546,26 @@ mod tests {
         let a = serde_json::json!({ "title": "Fix the build", "busy": true });
         assert_eq!(sig(&a), sig(&a.clone()));
         assert_ne!(sig(&a), sig(&serde_json::json!({ "title": "Fix the build", "busy": false })));
+    }
+
+    #[test]
+    fn only_the_bays_that_changed_go_out_until_bays_come_go_or_move() {
+        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None };
+        let mut sent = SentBays::default();
+        let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two")], false);
+        assert_eq!((all.map(|b| b.len()), changed.len()), (Some(2), 0));
+        // Nothing changed: nothing goes out.
+        let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two")], false);
+        assert!(all.is_none() && changed.is_empty());
+        // One changed: only it goes out.
+        let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two, renamed")], false);
+        assert!(all.is_none());
+        assert_eq!(changed.iter().map(|b| b.id).collect::<Vec<_>>(), [2]);
+        // Moved, or one more: all of them.
+        assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one")], false).0.is_some());
+        assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], false).0.is_some());
+        // A UI starting over gets them all.
+        assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], true).0.is_some());
     }
 
     /// What the UI has of `items` after `patch` (as the store folds it in).

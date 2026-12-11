@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { act, closeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn } from '../lib/api';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { BayDto, LayoutId } from '../lib/types';
@@ -34,7 +34,8 @@ export function newMenu(anchor: Element) {
   showMenu(anchor, items);
 }
 
-function Tab({ b, on, index, onDragStart, dropSide }: { b: BayDto; on: boolean; index: number; onDragStart: (e: React.PointerEvent, b: BayDto) => void; dropSide: 'before' | 'after' | null }) {
+/** A bay's tab. Renders again only when its bay, or how it shows, changes. */
+const Tab = memo(function Tab({ b, on, index, onDragStart, dropSide }: { b: BayDto; on: boolean; index: number; onDragStart: (e: React.PointerEvent, b: BayDto) => void; dropSide: 'before' | 'after' | null }) {
   const icon = b.kind === 'shell' ? 'terminal' : b.agent?.incognito ? 'eye-closed' : null;
   const branch = b.agent?.worktree && !b.agent.worktree.pending ? ` · ${b.agent.worktree.branch}` : '';
   const tip = b.kind === 'shell' ? `${b.title} · ${b.folder}` : `${b.title}${b.agent ? ` · ${b.agent.status.label}` : ''}${branch}`;
@@ -83,7 +84,7 @@ function Tab({ b, on, index, onDragStart, dropSide }: { b: BayDto; on: boolean; 
       </button>
     </div>
   );
-}
+});
 
 export function Strip() {
   const bays = useUi((s) => s.bays);
@@ -93,7 +94,8 @@ export function Strip() {
   const dragRef = useRef(drag);
   dragRef.current = drag;
 
-  const startDrag = (e: React.PointerEvent, b: BayDto) => {
+  // The same function every render, so tabs that didn't change don't render again.
+  const startDrag = useCallback((e: React.PointerEvent, b: BayDto) => {
     if (e.button !== 0) return;
     const sx = e.clientX;
     let moving = false;
@@ -111,7 +113,7 @@ export function Strip() {
       const d = dragRef.current;
       setDrag(null);
       if (!moving || !d) return;
-      const from = bays.findIndex((x) => x.id === d.id);
+      const from = useUi.getState().bays.findIndex((x) => x.id === d.id);
       let to = d.side === 'before' ? d.over : d.over + 1;
       if (from < to) to -= 1;
       if (to !== from) void act({ type: 'moveBay', bay: d.id, to });
@@ -121,7 +123,7 @@ export function Strip() {
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-  };
+  }, []);
 
   const layoutMenu = (anchor: Element) =>
     showMenu(

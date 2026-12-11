@@ -113,6 +113,11 @@ export function applyUpdate(u: UiUpdate) {
     if (u.app) next.app = u.app;
     if (u.settings) next.settings = u.settings;
     if (u.bays) next.bays = u.bays;
+    else if (u.bayChanges?.length) {
+      // The others stay the same objects, so what shows them needn't render again.
+      const changed = new Map(u.bayChanges.map((b) => [b.id, b]));
+      next.bays = s.bays.map((b) => changed.get(b.id) ?? b);
+    }
     if (u.missions) next.missions = u.missions;
     if (u.sessions) next.sessions = u.sessions;
     if (u.memory) next.memory = u.memory;
