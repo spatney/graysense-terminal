@@ -44,7 +44,12 @@ back; **Settings > Agents** shows the account Copilot works as.
   are unchanged. Each session still has its own approval toggle.
 - **Ask / Plan / Autopilot** modes (Shift+Tab), a context meter, Esc to stop, ↑ for earlier
   messages, and slash commands (`/model`, `/effort`, `/context`, `/mode`, `/attach`, `/cd`,
-  `/rename`, `/learn`, `/clear`, `/stop`, `/terminal`, `/new`).
+  `/rename`, `/learn`, `/clear`, `/stop`, `/terminal`, `/new`, `/agent`).
+- **Custom agents, skills and saved prompts**: when Copilot has custom agents, the chip beside the
+  mode switches between them (or `/agent <name>`). Type `/` for Graysense's commands, your skills
+  (they ask Copilot to use one) and your saved prompts. Save any message as a prompt (hover it, or the
+  + menu in the message box), with parts written `{{like this}}` to fill in each time: Tab goes from one to
+  the next. **Settings > Prompts** lists them (kept on this PC).
 - **Steer the agent while it works**: Enter sends a message that Copilot reads at its next step,
   without waiting for the turn to finish. Ctrl+Enter queues it for after the turn instead. Until
   Copilot reads it, hover a waiting message to **edit** it (it goes back to the message box),

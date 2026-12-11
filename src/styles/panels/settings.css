@@ -774,3 +774,21 @@ label.set-row.disabled .set-row-text {
     transition: none;
   }
 }
+
+/* Saved prompts. */
+.prompt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 4px 4px 8px;
+  border-radius: var(--radius);
+  background: var(--elev-2);
+}

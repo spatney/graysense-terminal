@@ -742,6 +742,11 @@ pub struct QueuedDto {
 #[serde(rename_all = "camelCase")]
 pub struct AgentDto {
     pub session_id: Option<String>,
+    /// The custom agents the session can work as, and the one it does (by id).
+    pub agents: Vec<crate::agent::backend::AgentChoice>,
+    pub agent: Option<String>,
+    /// The skills the user can ask for.
+    pub skills: Vec<crate::agent::backend::SkillChoice>,
     pub model: Option<String>,
     /// Thinking effort chosen for the session (null: the model's default).
     pub effort: Option<String>,
@@ -937,6 +942,9 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
     use std::sync::atomic::Ordering;
     AgentDto {
         session_id: v.session_id.clone(),
+        agents: v.agents.clone(),
+        agent: v.agent.clone(),
+        skills: v.skills.clone(),
         model: v.model.clone(),
         effort: v.effort.clone(),
         context_tier: v.context_tier.clone(),
@@ -1445,6 +1453,8 @@ pub struct AppDto {
     pub setup: Option<SetupDto>,
     /// Who Copilot works as, once it says.
     pub account: Option<crate::agent::backend::Account>,
+    /// Messages kept to send again.
+    pub prompts: Vec<crate::prompts::SavedPrompt>,
     pub models: Vec<ModelDto>,
     /// The model sessions start with when none is chosen, once known.
     pub runtime_model: Option<String>,

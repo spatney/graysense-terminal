@@ -58,6 +58,11 @@ pub enum Action {
     Attach { bay: BayId, paths: Vec<String> },
     Detach { bay: BayId, path: String },
     SetAutoApprove { bay: BayId, on: bool },
+    /// Work as one of the session's custom agents (`agent`: its id; left out: none).
+    SelectAgent { bay: BayId, #[serde(default)] agent: Option<String> },
+    /// Keep a prompt to send again, or (`id`) change one.
+    PromptSave { #[serde(default)] id: Option<u64>, name: String, text: String },
+    PromptDelete { id: u64 },
     /// Take back a message waiting for the agent (`key` from `QueuedDto`) before it reads it.
     QueueRemove { bay: BayId, key: u64 },
     /// Take back a waiting message and put it in the message box, to write it again.
@@ -382,6 +387,20 @@ impl Core {
                     v.auto_approve.store(on, std::sync::atomic::Ordering::Relaxed);
                 }
                 self.sent.bays.forget(bay);
+                ok
+            }
+            Action::SelectAgent { bay, agent } => {
+                let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
+                if v.deferred || v.session_id.is_none() {
+                    return Err("Send the first message, then choose an agent.".into());
+                }
+                v.agent = agent.clone();
+                self.backend.send(Cmd::SelectAgent { bay, agent });
+                ok
+            }
+            Action::PromptSave { id, name, text } => self.prompts.put(id, &name, &text).map(|id| json!(id)),
+            Action::PromptDelete { id } => {
+                self.prompts.remove(id);
                 ok
             }
             Action::QueueRemove { bay, key } => self.take_back(bay, key, false),

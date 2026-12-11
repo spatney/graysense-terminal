@@ -492,6 +492,11 @@ pub struct AgentView {
     /// Graysense skipped some of the session's events: the transcript is read again from the
     /// history once nothing is going on in it (see [`Self::rebuild`]).
     pub resync_due: bool,
+    /// The custom agents the session can work as, and the one it does (by id).
+    pub agents: Vec<backend::AgentChoice>,
+    pub agent: Option<String>,
+    /// The skills the user can ask for.
+    pub skills: Vec<backend::SkillChoice>,
 }
 
 /// Agents changing files in the same place as another one (see `engine::overlap`).
@@ -667,6 +672,9 @@ impl AgentView {
             worktree_busy: None,
             overlap: None,
             resync_due: false,
+            agents: Vec::new(),
+            agent: None,
+            skills: Vec::new(),
         }
     }
 

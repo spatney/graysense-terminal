@@ -21,7 +21,7 @@ use github_copilot_sdk::rpc::{
     McpRestartServerRequest, McpStartServerRequest, McpStopServerRequest, MetadataSetWorkingDirectoryRequest, ModeSetRequest, ModelSwitchToRequest,
     PermissionDecision, PluginsDisableRequest, PluginsEnableRequest, PluginsInstallRequest,
     PluginsMarketplacesAddRequest, PluginsMarketplacesBrowseRequest, PluginsMarketplacesRemoveRequest,
-    PluginsUninstallRequest, PluginsUpdateRequest, QueueSendNowRequest, QueueWithdrawMessageRequest, SessionsForkRequest,
+    AgentSelectRequest, PluginsUninstallRequest, PluginsUpdateRequest, QueueSendNowRequest, QueueWithdrawMessageRequest, SessionsForkRequest,
 };
 use github_copilot_sdk::session::Session;
 use github_copilot_sdk::session_events::{ContextTier, SessionMode};
@@ -135,6 +135,8 @@ pub enum Cmd {
     /// Take back message `message_id` (sent as `prompt`) before the agent reads it; `edit` is the
     /// message to put back in the message box, to write it again.
     Withdraw { bay: BayId, message_id: String, prompt: String, edit: Option<super::QueuedMessage> },
+    /// Work as one of the session's custom agents (`None`: none, Copilot itself).
+    SelectAgent { bay: BayId, agent: Option<String> },
     /// Have the agent read queued message `message_id` at its next step instead of after the turn.
     SendNow { bay: BayId, message_id: String },
     /// Ask an agent whose work Graysense closing interrupted to pick up where it left off.
@@ -239,6 +241,51 @@ pub struct Account {
     pub login: String,
     /// The GitHub host ("https://github.com", or an enterprise one).
     pub host: String,
+}
+
+/// A custom agent a session can work as.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentChoice {
+    /// What selects it.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+/// A skill the user can ask for.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillChoice {
+    pub name: String,
+    pub description: String,
+    /// What it takes, from its `argument-hint`.
+    pub hint: Option<String>,
+}
+
+/// The custom agents and skills a session offers, and the agent it works as. These are new in the
+/// runtime: when it can't say, there are none.
+async fn abilities(s: &Session, bay: BayId, ui: &UiTx) {
+    let agents = match s.rpc().agent().list().await {
+        Ok(list) => list.agents,
+        Err(e) => {
+            tracing::debug!("custom agents unavailable: {e}");
+            Vec::new()
+        }
+    };
+    let agents = agents
+        .into_iter()
+        .filter(|a| a.user_invocable != Some(false))
+        .map(|a| AgentChoice { name: if a.display_name.trim().is_empty() { a.name } else { a.display_name }, id: a.id, description: a.description })
+        .collect();
+    let agent = s.rpc().agent().get_current().await.ok().and_then(|c| c.agent).map(|a| a.id);
+    let skills = s.rpc().skills().list().await.map(|l| l.skills).unwrap_or_default();
+    let skills = skills
+        .into_iter()
+        .filter(|k| k.enabled && k.user_invocable)
+        .map(|k| SkillChoice { name: k.command_name.unwrap_or(k.name), description: k.description, hint: k.argument_hint })
+        .collect();
+    ui.send(Evt::Abilities { bay, agents, agent, skills });
 }
 
 /// Say who Copilot is signed in as, or that no one is.
@@ -409,6 +456,8 @@ pub enum Evt {
     Sent { bay: BayId, text: String, message_id: String },
     /// Whether the runtime lets queued messages be taken back or sent at once.
     QueueEdits(bool),
+    /// The custom agents and skills a session offers, and the agent it works as.
+    Abilities { bay: BayId, agents: Vec<AgentChoice>, agent: Option<String>, skills: Vec<SkillChoice> },
     /// Message `message_id` was taken back (`Ok(true)`), or the agent had read it already (`Ok(false)`).
     /// `interrupted`: it had started its turn, which the runtime stopped and took out of the history.
     Withdrawn { bay: BayId, message_id: String, edit: Option<super::QueuedMessage>, interrupted: bool, result: Result<bool, String> },
@@ -514,7 +563,7 @@ fn needs_client(cmd: &Cmd) -> bool {
 
 fn bay_of(cmd: &Cmd) -> Option<BayId> {
     match cmd {
-        Cmd::Send { bay, .. } | Cmd::Withdraw { bay, .. } | Cmd::SendNow { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
+        Cmd::Send { bay, .. } | Cmd::Withdraw { bay, .. } | Cmd::SendNow { bay, .. } | Cmd::SelectAgent { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
         Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } | Cmd::Resync { bay } => Some(*bay),
         Cmd::App(AppCmd::CallTool { bay, .. }) | Cmd::App(AppCmd::ReadResource { bay, .. }) => Some(*bay),
         Cmd::Mcp(McpCmd::Tools { bay, .. }) | Cmd::Mcp(McpCmd::Restart { bay, .. }) | Cmd::Mcp(McpCmd::Stop { bay, .. }) | Cmd::Mcp(McpCmd::Start { bay, .. }) => Some(*bay),
@@ -631,6 +680,11 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
             Cmd::Registered { bay, session, prompt, files, mode, resumed } => {
                 starting.remove(&bay);
                 ui.send(Evt::SessionReady { bay, session_id: session.id().to_string() });
+                {
+                    let s = session.clone();
+                    let ui = ui.clone();
+                    tokio::spawn(async move { abilities(&s, bay, &ui).await });
+                }
                 // Taking queued messages back is new in the runtime: see once whether this one can.
                 if !queue_probed {
                     queue_probed = true;
@@ -717,6 +771,20 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                         Err(e) => (false, Err(e.to_string())),
                     };
                     ui.send(Evt::Withdrawn { bay, message_id, edit, interrupted, result });
+                });
+            }
+            Cmd::SelectAgent { bay, agent } => {
+                let s = sessions[&bay].clone();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    let done = match &agent {
+                        Some(name) => s.rpc().agent().select(AgentSelectRequest { name: name.clone() }).await.map(|_| ()),
+                        None => s.rpc().agent().deselect().await,
+                    };
+                    if let Err(e) = done {
+                        ui.send(Evt::Notice { bay, error: true, text: format!("Couldn't switch agents: {e}") });
+                    }
+                    abilities(&s, bay, &ui).await;
                 });
             }
             Cmd::SendNow { bay, message_id } => {

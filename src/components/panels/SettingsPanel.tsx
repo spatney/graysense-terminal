@@ -4,7 +4,8 @@ import { act, openLink, pickFolder, restartToUpdate, setSide } from '../../lib/a
 import { agoLong, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
 import { openOverlay, toast, useUi } from '../../lib/store';
 import { THEMES } from '../../lib/theme';
-import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
+import { slug } from '../../lib/slash';
+import type { AppDto, MemoryDto, ModelDto, SavedPrompt, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { Icon, Toggle, copyText } from '../ui';
 import { SyncCard } from './SyncCard';
@@ -801,6 +802,31 @@ function Notes({ version, notes }: { version: string | null; notes: string }) {
   );
 }
 
+/** Saved prompts: change, delete or add one. */
+function PromptList({ prompts }: { prompts: SavedPrompt[] }) {
+  return (
+    <div className="prompt-list">
+      {prompts.length === 0 && <span className="faint">None yet. Save one from one of your messages (hover it) or from the + menu in the message box.</span>}
+      {prompts.map((p) => (
+        <div key={p.id} className="prompt-row">
+          <span className="grow ellipsis">
+            <b>/{slug(p.name)}</b> <span className="faint">{p.text.split('\n')[0]}</span>
+          </span>
+          <button type="button" className="icon-btn sm" data-tip="Change" aria-label={`Change ${p.name}`} onClick={() => openOverlay({ kind: 'savePrompt', id: p.id, name: p.name, text: p.text })}>
+            <Icon name="edit" />
+          </button>
+          <button type="button" className="icon-btn sm" data-tip="Delete" aria-label={`Delete ${p.name}`} onClick={() => void act({ type: 'promptDelete', id: p.id })}>
+            <Icon name="trash" />
+          </button>
+        </div>
+      ))}
+      <button type="button" className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => openOverlay({ kind: 'savePrompt', text: '' })}>
+        <Icon name="add" /> New prompt
+      </button>
+    </div>
+  );
+}
+
 /** What a bug report needs: version, connection, updates and settings (home as "~", no recent folders). */
 function diagnostics(app: AppDto, settings: Settings, update: UpdateStatus | null): string {
   const tidy = (p: string) => tilde(p, app.home);
@@ -974,6 +1000,19 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           desc: 'Where new session folders are made.',
           keywords: 'path location directory browse',
           below: <SessionsFolder path={settings.sessions_folder} home={app.home} />,
+        },
+      ],
+    },
+    {
+      id: 'prompts',
+      title: 'Prompts',
+      rows: [
+        {
+          id: 'saved-prompts',
+          label: 'Saved prompts',
+          desc: 'Messages you keep to send again: type / and a prompt’s name in the message box. Parts written {{like this}} are filled in each time (Tab goes from one to the next).',
+          keywords: 'snippets templates saved messages slash placeholders',
+          below: <PromptList prompts={app.prompts ?? []} />,
         },
       ],
     },

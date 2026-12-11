@@ -4,9 +4,10 @@ import { contextLabel, effortLabel, human } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
 import { activeMention, completionQuery, insertMention, mentionedFiles } from '../../lib/mentions';
 import { used } from '../../lib/tips';
+import { findAgent, nextPlaceholder, type SlashItem, slashItems } from '../../lib/slash';
 import { TipLine } from './TipLine';
 import { fileIcon } from '../../lib/notes';
-import { setDraft, toast, useUi } from '../../lib/store';
+import { openOverlay, setDraft, toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, ContextSize, DirEntry, ModeId, ModelDto } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { Icon, Seg, showMenu, useAutosize } from '../ui';
@@ -20,13 +21,7 @@ const MODES: { value: ModeId; label: string; tip: string; icon: string }[] = [
   { value: 'autopilot', label: 'Autopilot', tip: 'Work through the task on its own', icon: 'rocket' },
 ];
 
-interface Slash {
-  name: string;
-  args: string;
-  desc: string;
-}
-
-const SLASH: Slash[] = [
+const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
   { name: 'effort', args: '<level>', desc: 'How hard the agent thinks (low, medium, high…)' },
   { name: 'context', args: 'auto | <size>', desc: 'How much the agent holds before compacting (e.g. 1M)' },
@@ -135,11 +130,8 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   }, [focusTick]);
 
   const busy = !!agent?.status.busy;
-  const slash = useMemo(() => {
-    const m = /^\/(\w*)$/.exec(text);
-    if (!m) return [];
-    return SLASH.filter((c) => c.name.startsWith(m[1].toLowerCase()));
-  }, [text]);
+  const prompts = useUi((s) => s.app?.prompts);
+  const slash = useMemo(() => slashItems(text, SLASH, agent?.agents ?? [], agent?.skills ?? [], prompts ?? []), [text, agent?.agents, agent?.skills, prompts]);
   useEffect(() => setHot(0), [slash.length]);
 
   const set = (v: string) => setDraft(id, v);
@@ -155,6 +147,23 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
       ref.current?.focus();
       ref.current?.setSelectionRange(next.caret, next.caret);
     });
+  };
+
+  /** Put `insert` in the message box, the first {{placeholder}} chosen (Tab goes to the next). */
+  const insertText = (insert: string) => {
+    set(insert);
+    const at = nextPlaceholder(insert, 0) ?? [insert.length, insert.length];
+    setSelection({ start: at[0], end: at[1] });
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(at[0], at[1]);
+    });
+  };
+  /** Pick an entry of the `/` menu: a command to run or finish, or text to put in. */
+  const choose = (c: SlashItem) => {
+    if (c.insert != null) return insertText(c.insert);
+    set(`/${c.name}${c.args ? ' ' : ''}`);
+    if (!c.args) void runSlash(`/${c.name}`).then((done) => done && set(''));
   };
 
   const runSlash = async (line: string): Promise<boolean> => {
@@ -215,6 +224,22 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
       case 'mode':
         await setMode(bay.id, arg || 'interactive');
         return true;
+      case 'agent': {
+        const agents = agent?.agents ?? [];
+        if (!arg) {
+          const now = agents.find((a) => a.id === agent?.agent);
+          toast('info', `${now ? `Working as ${now.name}.` : 'Working as Copilot.'} Use /agent ${agents.map((a) => a.name).join(' | ')} | default.`);
+          return true;
+        }
+        if (/^(default|none|copilot)$/i.test(arg)) {
+          await act({ type: 'selectAgent', bay: bay.id, agent: null });
+          return true;
+        }
+        const pick = findAgent(agents, arg);
+        if (!pick) toast('warn', `No agent matches “${arg}”.`);
+        else await act({ type: 'selectAgent', bay: bay.id, agent: pick.id });
+        return true;
+      }
       case 'attach': {
         if (!arg) {
           const files = await pickFiles('Attach files', bay.cwd);
@@ -349,14 +374,21 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && slash[hot] && `/${slash[hot].name}` !== text.trim())) {
         e.preventDefault();
-        const c = slash[hot];
-        set(`/${c.name}${c.args ? ' ' : ''}`);
-        if (!c.args) void runSlash(`/${c.name}`).then((done) => done && set(''));
+        choose(slash[hot]);
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
         set('');
+        return;
+      }
+    }
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      const at = nextPlaceholder(text, e.currentTarget.selectionEnd);
+      if (at) {
+        e.preventDefault();
+        e.currentTarget.setSelectionRange(at[0], at[1]);
+        setSelection({ start: at[0], end: at[1] });
         return;
       }
     }
@@ -421,6 +453,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
               if (dir) void act({ type: 'attach', bay: bay.id, paths: [dir] });
             }),
         },
+        ...(text.trim() ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
       ],
       { above: true },
     );
@@ -467,20 +500,20 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           <div className="slash-menu" role="listbox">
             {slash.map((c, i) => (
               <button
-                key={c.name}
+                key={`${c.source ?? ''}/${c.name}`}
                 type="button"
                 className={`slash-item ${i === hot ? 'hot' : ''}`}
                 onPointerMove={() => setHot(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
-                  set(`/${c.name}${c.args ? ' ' : ''}`);
-                  if (!c.args) void runSlash(`/${c.name}`).then((done) => done && set(''));
+                  choose(c);
                   ref.current?.focus();
                 }}
               >
                 <b>/{c.name}</b>
                 {c.args && <span className="faint">{c.args}</span>}
                 <span className="desc">{c.desc}</span>
+                {c.source && <span className="slash-source">{c.source}</span>}
               </button>
             ))}
           </div>
@@ -539,6 +572,27 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           {bay && (
             <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" onClick={(e) => attachMenu(e.currentTarget)}>
               <Icon name="add" />
+            </button>
+          )}
+          {agent && (agent.agents?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              className={`agent-chip${agent.agent ? ' on' : ''}`}
+              data-tip="Work as one of your custom agents"
+              onClick={(e) =>
+                showMenu(
+                  e.currentTarget,
+                  [
+                    { label: 'Copilot', detail: 'No custom agent', checked: !agent.agent, onSelect: () => void act({ type: 'selectAgent', bay: bay!.id, agent: null }) },
+                    { sep: true },
+                    ...(agent.agents ?? []).map((a) => ({ label: a.name, detail: a.description, checked: agent.agent === a.id, onSelect: () => void act({ type: 'selectAgent', bay: bay!.id, agent: a.id }) })),
+                  ],
+                  { above: true },
+                )
+              }
+            >
+              <Icon name="person" />
+              <span className="ellipsis">{agent.agents?.find((a) => a.id === agent.agent)?.name ?? 'Copilot'}</span>
             </button>
           )}
           {agent && (

@@ -4,7 +4,7 @@ import { agoLong, baseName, duration, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
-import { setDraft, fillDraft, focusComposer, useUi } from '../../lib/store';
+import { setDraft, fillDraft, focusComposer, openOverlay, useUi } from '../../lib/store';
 import type { AgentDto, AssistantItem, BayDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
@@ -670,6 +670,9 @@ const UserTurnView = memo(function UserTurnView({
       <div className="msg-actions">
         <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(it.text)}>
           <Icon name="copy" />
+        </button>
+        <button type="button" className="icon-btn sm" data-tip="Save as a prompt" onClick={() => openOverlay({ kind: 'savePrompt', text: it.text })}>
+          <Icon name="bookmark" />
         </button>
         <button
           type="button"

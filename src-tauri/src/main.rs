@@ -7,6 +7,7 @@ mod engine;
 mod memory;
 mod missions;
 mod notify;
+mod prompts;
 mod search;
 mod sessions;
 mod settings;

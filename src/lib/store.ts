@@ -27,6 +27,8 @@ export type Overlay =
   | { kind: 'agents' }
   /** A version's notes (this one's when left out). */
   | { kind: 'whatsNew'; version?: string }
+  /** Keep a message as a prompt (or, with id, change one). */
+  | { kind: 'savePrompt'; id?: number; name?: string; text: string }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */

@@ -328,6 +328,8 @@ pub struct Core {
     account: Option<Account>,
     /// The window had keyboard focus at the last tick.
     was_focused: bool,
+    /// Messages kept to send again.
+    pub prompts: crate::prompts::Prompts,
     /// Bays whose conversation is read again because a message was taken back with its turn (said
     /// already, so reading it again says nothing more).
     quiet_resync: HashSet<BayId>,
@@ -419,6 +421,7 @@ impl Core {
             setup_tried: Instant::now(),
             account: None,
             was_focused: true,
+            prompts: crate::prompts::Prompts::load(),
             quiet_resync: HashSet::new(),
             dirty: Dirty { sessions: true, memory: true, mcp: true, plugins: true },
             seq: 0,
@@ -1419,6 +1422,13 @@ impl Core {
                 }
             }
             Evt::QueueEdits(on) => self.queue_edits = on,
+            Evt::Abilities { bay, agents, agent, skills } => {
+                if let Some(v) = self.agent_mut(bay) {
+                    v.agents = agents;
+                    v.agent = agent;
+                    v.skills = skills;
+                }
+            }
             Evt::Withdrawn { bay, message_id, edit, interrupted, result } => {
                 if interrupted {
                     // It had started its turn: the runtime took that back too.
@@ -1752,6 +1762,7 @@ impl Core {
 
     fn save(&mut self) {
         self.missions.save_if_dirty();
+        self.prompts.save_if_dirty();
         self.memory.lock().save_if_dirty();
         self.session_index.save_if_dirty();
         self.save_workspace_if_changed();
@@ -1792,6 +1803,7 @@ impl Core {
             client_error,
             setup: self.setup.as_ref().map(|s| SetupDto { kind: s.kind, detail: s.detail.clone(), checking: self.setup_checking }),
             account: self.account.clone(),
+            prompts: self.prompts.list.clone(),
             models: self.models.iter().map(ModelDto::from).collect(),
             runtime_model: self.runtime_model.clone(),
             focused: self.focused,

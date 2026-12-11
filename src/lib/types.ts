@@ -25,8 +25,35 @@ export interface AttachmentDto {
   isDir: boolean;
 }
 
+/** A custom agent a session can work as. */
+export interface AgentChoice {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** A skill you can ask for. */
+export interface SkillChoice {
+  name: string;
+  description: string;
+  /** What it takes. */
+  hint: string | null;
+}
+
+/** A message kept to send again, with {{placeholders}}. */
+export interface SavedPrompt {
+  id: number;
+  name: string;
+  text: string;
+}
+
 export interface AgentDto {
   sessionId: string | null;
+  /** The custom agents it can work as, and the one it does (by id). */
+  agents?: AgentChoice[];
+  agent?: string | null;
+  /** The skills you can ask for. */
+  skills?: SkillChoice[];
   model: string | null;
   /** Thinking effort chosen for the session (null: the model's default). */
   effort: string | null;
@@ -618,6 +645,8 @@ export interface AppDto {
   setup: SetupDto | null;
   /** Who Copilot works as, once it says. */
   account: AccountDto | null;
+  /** Messages kept to send again. */
+  prompts?: SavedPrompt[];
   models: ModelDto[];
   focused: BayId | null;
   maximized: boolean;
@@ -821,6 +850,10 @@ export type Action =
   | { type: 'attach'; bay: BayId; paths: string[] }
   | { type: 'detach'; bay: BayId; path: string }
   | { type: 'setAutoApprove'; bay: BayId; on: boolean }
+  /** Work as one of the session's custom agents (no gent: none). */
+  | { type: 'selectAgent'; bay: BayId; agent?: string | null }
+  | { type: 'promptSave'; id?: number; name: string; text: string }
+  | { type: 'promptDelete'; id: number }
   | { type: 'queueRemove'; bay: BayId; key: number }
   | { type: 'queueEdit'; bay: BayId; key: number }
   | { type: 'queueSendNow'; bay: BayId; key: number }

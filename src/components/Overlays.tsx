@@ -9,6 +9,7 @@ import { THEMES } from '../lib/theme';
 import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
 import { changelog, notesIn } from '../lib/changelog';
+import { slug } from '../lib/slash';
 import { used } from '../lib/tips';
 import { Markdown } from './Markdown';
 import { SetupCard } from './agent/SetupCard';
@@ -34,6 +35,8 @@ export function Overlays() {
       return <AgentsOverview onClose={close} />;
     case 'whatsNew':
       return <WhatsNew version={overlay.version} onClose={close} />;
+    case 'savePrompt':
+      return <SavePrompt o={overlay} onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -47,6 +50,52 @@ export function Overlays() {
         </Suspense>
       );
   }
+}
+
+/** Keep a message as a prompt, or change one: a name, and text with {{placeholders}} to fill in. */
+function SavePrompt({ o, onClose }: { o: Extract<Overlay, { kind: 'savePrompt' }>; onClose: () => void }) {
+  const [name, setName] = useState(o.name ?? '');
+  const [text, setText] = useState(o.text);
+  const save = async () => {
+    if ((await act({ type: 'promptSave', id: o.id, name, text })) === undefined) return;
+    onClose();
+    if (o.id == null) toast('ok', `Saved. Type /${slug(name || text.split('\n')[0])} to use it.`);
+  };
+  return (
+    <Modal onClose={onClose} width={560} labelledBy="prompt-title">
+      <div className="modal-body col" style={{ gap: 10 }}>
+        <h3 id="prompt-title" style={{ margin: 0 }}>
+          {o.id == null ? 'Save as a prompt' : 'Change prompt'}
+        </h3>
+        <input className="input" aria-label="Name" placeholder="Name (what you type after /)" value={name} onChange={(e) => setName(e.target.value)} />
+        <textarea className="textarea" aria-label="Prompt" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
+        <span className="faint" style={{ fontSize: 12 }}>
+          Write {'{{like this}}'} for parts to fill in each time: Tab goes from one to the next.
+        </span>
+        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+          {o.id != null && (
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                void act({ type: 'promptDelete', id: o.id! });
+                onClose();
+              }}
+            >
+              Delete
+            </button>
+          )}
+          <span className="grow" />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" disabled={!text.trim()} onClick={() => void save()}>
+            Save
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 /** A version's notes, from the changelog built in. */

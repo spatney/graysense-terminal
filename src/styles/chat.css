@@ -2097,6 +2097,45 @@ button.file-chip:hover {
   font-size: 12px;
 }
 
+/* Where an entry comes from: a saved prompt, a skill. */
+.slash-source {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--elev-2);
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* The custom agent a session works as. */
+.agent-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 160px;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-chip:hover {
+  background: var(--elev-2);
+  color: var(--text);
+}
+
+.agent-chip.on {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+
 .file-mention-results {
   max-height: 260px;
   overflow-y: auto;
