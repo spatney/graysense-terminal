@@ -53,6 +53,12 @@ pub enum Action {
     Attach { bay: BayId, paths: Vec<String> },
     Detach { bay: BayId, path: String },
     SetAutoApprove { bay: BayId, on: bool },
+    /// Take back a message waiting for the agent (`key` from `QueuedDto`) before it reads it.
+    QueueRemove { bay: BayId, key: u64 },
+    /// Take back a waiting message and put it in the message box, to write it again.
+    QueueEdit { bay: BayId, key: u64 },
+    /// Have the agent read a message queued for after the turn at its next step instead.
+    QueueSendNow { bay: BayId, key: u64 },
     ClearTranscript { bay: BayId },
     /// Rewind the conversation to the message at `index` and then `then` it: "undo" (back in the
     /// message box), "edit" (send it changed) or "retry" (send it again, on `model` if given).
@@ -198,6 +204,8 @@ pub enum Reply {
     /// `yes`, `always` or `no`.
     Switch { choice: String },
 }
+
+const READ_ALREADY: &str = "Copilot has read that message already.";
 
 fn mode_of(s: &str) -> Result<Mode, String> {
     Mode::parse(if s.eq_ignore_ascii_case("ask") { "interactive" } else { s }).ok_or_else(|| format!("Unknown mode “{s}”. Use ask, plan or autopilot."))
@@ -355,6 +363,13 @@ impl Core {
                     v.auto_approve.store(on, std::sync::atomic::Ordering::Relaxed);
                 }
                 self.sent.bays.forget(bay);
+                ok
+            }
+            Action::QueueRemove { bay, key } => self.take_back(bay, key, false),
+            Action::QueueEdit { bay, key } => self.take_back(bay, key, true),
+            Action::QueueSendNow { bay, key } => {
+                let (message_id, ..) = self.agent(bay).and_then(|v| v.queued_message(key)).ok_or(READ_ALREADY)?;
+                self.backend.send(Cmd::SendNow { bay, message_id });
                 ok
             }
             Action::ClearTranscript { bay } => {
@@ -890,6 +905,14 @@ impl Core {
         }
         self.backend.send(Cmd::Send { bay, text: sent, files, steer });
         Ok(())
+    }
+
+    /// Take a message waiting for the agent back before it reads it; `edit` puts it back in the
+    /// message box, to write it again.
+    fn take_back(&mut self, bay: BayId, key: u64, edit: bool) -> Result<Value, String> {
+        let (message_id, prompt, message) = self.agent(bay).and_then(|v| v.queued_message(key)).ok_or(READ_ALREADY)?;
+        self.backend.send(Cmd::Withdraw { bay, message_id, prompt, edit: edit.then_some(message) });
+        Ok(Value::Null)
     }
 
     /// Name a session (empty = back to its automatic name).

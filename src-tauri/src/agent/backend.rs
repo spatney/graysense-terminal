@@ -21,7 +21,7 @@ use github_copilot_sdk::rpc::{
     McpRestartServerRequest, McpStartServerRequest, McpStopServerRequest, MetadataSetWorkingDirectoryRequest, ModeSetRequest, ModelSwitchToRequest,
     PermissionDecision, PluginsDisableRequest, PluginsEnableRequest, PluginsInstallRequest,
     PluginsMarketplacesAddRequest, PluginsMarketplacesBrowseRequest, PluginsMarketplacesRemoveRequest,
-    PluginsUninstallRequest, PluginsUpdateRequest, SessionsForkRequest,
+    PluginsUninstallRequest, PluginsUpdateRequest, QueueSendNowRequest, QueueWithdrawMessageRequest, SessionsForkRequest,
 };
 use github_copilot_sdk::session::Session;
 use github_copilot_sdk::session_events::{ContextTier, SessionMode};
@@ -127,6 +127,11 @@ pub enum Cmd {
     Create { bay: BayId, spec: AgentSpec },
     /// `steer`: if the agent is mid-turn, it reads the message at its next step instead of after the turn.
     Send { bay: BayId, text: String, files: Vec<PathBuf>, steer: bool },
+    /// Take back message `message_id` (sent as `prompt`) before the agent reads it; `edit` is the
+    /// message to put back in the message box, to write it again.
+    Withdraw { bay: BayId, message_id: String, prompt: String, edit: Option<super::QueuedMessage> },
+    /// Have the agent read queued message `message_id` at its next step instead of after the turn.
+    SendNow { bay: BayId, message_id: String },
     /// Ask an agent whose work Graysense closing interrupted to pick up where it left off.
     CarryOn { bay: BayId },
     Abort { bay: BayId },
@@ -355,6 +360,16 @@ pub enum Evt {
     Notice { bay: BayId, error: bool, text: String },
     /// A message (`text`, as sent) didn't reach the agent.
     SendFailed { bay: BayId, text: String, error: String },
+    /// The runtime took a message (`text`, as sent) as `message_id`.
+    Sent { bay: BayId, text: String, message_id: String },
+    /// Whether the runtime lets queued messages be taken back or sent at once.
+    QueueEdits(bool),
+    /// Message `message_id` was taken back (`Ok(true)`), or the agent had read it already (`Ok(false)`).
+    /// `interrupted`: it had started its turn, which the runtime stopped and took out of the history.
+    Withdrawn { bay: BayId, message_id: String, edit: Option<super::QueuedMessage>, interrupted: bool, result: Result<bool, String> },
+    /// Queued message `message_id` goes to the agent at its next step (`Ok(true)`), or no turn was
+    /// running to take it (`Ok(false)`).
+    SentNow { bay: BayId, message_id: String, result: Result<bool, String> },
     Toast { error: bool, text: String },
     Permission { bay: BayId, prompt: PermissionPrompt },
     Elicit { bay: BayId, prompt: Box<ElicitPrompt> },
@@ -451,7 +466,7 @@ fn needs_client(cmd: &Cmd) -> bool {
 
 fn bay_of(cmd: &Cmd) -> Option<BayId> {
     match cmd {
-        Cmd::Send { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
+        Cmd::Send { bay, .. } | Cmd::Withdraw { bay, .. } | Cmd::SendNow { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
         Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } | Cmd::Resync { bay } => Some(*bay),
         Cmd::App(AppCmd::CallTool { bay, .. }) | Cmd::App(AppCmd::ReadResource { bay, .. }) => Some(*bay),
         Cmd::Mcp(McpCmd::Tools { bay, .. }) | Cmd::Mcp(McpCmd::Restart { bay, .. }) | Cmd::Mcp(McpCmd::Stop { bay, .. }) | Cmd::Mcp(McpCmd::Start { bay, .. }) => Some(*bay),
@@ -469,6 +484,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
     let mut backlog: VecDeque<Cmd> = VecDeque::new();
     // Each agent's latest send: the next waits for it, so messages sent together arrive in order.
     let mut sends: HashMap<BayId, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut queue_probed = false;
 
     loop {
         let cmd = match backlog.pop_front() {
@@ -550,6 +566,19 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
             Cmd::Registered { bay, session, prompt, files, mode, resumed } => {
                 starting.remove(&bay);
                 ui.send(Evt::SessionReady { bay, session_id: session.id().to_string() });
+                // Taking queued messages back is new in the runtime: see once whether this one can.
+                if !queue_probed {
+                    queue_probed = true;
+                    let s = session.clone();
+                    let ui = ui.clone();
+                    tokio::spawn(async move {
+                        let can = s.rpc().queue().pending_items().await;
+                        if let Err(e) = &can {
+                            tracing::info!("queued messages can't be edited with this Copilot CLI: {e}");
+                        }
+                        ui.send(Evt::QueueEdits(can.is_ok()));
+                    });
+                }
                 if resumed {
                     let s = session.clone();
                     let ui = ui.clone();
@@ -606,11 +635,40 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                             .collect();
                         opts = opts.with_attachments(attachments);
                     }
-                    if let Err(e) = s.send(opts).await {
-                        ui.send(Evt::SendFailed { bay, text, error: e.to_string() });
+                    match s.send(opts).await {
+                        Ok(message_id) => ui.send(Evt::Sent { bay, text, message_id }),
+                        Err(e) => ui.send(Evt::SendFailed { bay, text, error: e.to_string() }),
                     }
                 });
                 sends.insert(bay, send);
+            }
+            Cmd::Withdraw { bay, message_id, prompt, edit } => {
+                let s = sessions[&bay].clone();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    let req = QueueWithdrawMessageRequest { message_id: message_id.clone(), expected_prompt: prompt };
+                    let (interrupted, result) = match s.rpc().queue().withdraw_message(req).await {
+                        Ok(r) => (r.interrupted, Ok(r.removed)),
+                        Err(e) => (false, Err(e.to_string())),
+                    };
+                    ui.send(Evt::Withdrawn { bay, message_id, edit, interrupted, result });
+                });
+            }
+            Cmd::SendNow { bay, message_id } => {
+                let s = sessions[&bay].clone();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    let result = async {
+                        // The queue names its items apart from the messages in them.
+                        let items = s.rpc().queue().pending_items().await.map_err(|e| e.to_string())?.items;
+                        let Some(item) = items.into_iter().find(|i| i.message_id.as_deref() == Some(message_id.as_str())) else {
+                            return Ok(false);
+                        };
+                        s.rpc().queue().send_now(QueueSendNowRequest { id: item.id }).await.map(|r| r.steered).map_err(|e| e.to_string())
+                    }
+                    .await;
+                    ui.send(Evt::SentNow { bay, message_id, result });
+                });
             }
             Cmd::CarryOn { bay } => {
                 let s = sessions[&bay].clone();

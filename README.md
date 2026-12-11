@@ -39,7 +39,9 @@ signed in (`copilot login`).
   messages, and slash commands (`/model`, `/effort`, `/context`, `/mode`, `/attach`, `/cd`,
   `/rename`, `/learn`, `/clear`, `/stop`, `/terminal`, `/new`).
 - **Steer the agent while it works**: Enter sends a message that Copilot reads at its next step,
-  without waiting for the turn to finish. Ctrl+Enter queues it for after the turn instead.
+  without waiting for the turn to finish. Ctrl+Enter queues it for after the turn instead. Until
+  Copilot reads it, hover a waiting message to **edit** it (it goes back to the message box),
+  **send it now** (at the next step) or **remove** it.
 - **Undo, edit and retry**: hover one of your messages to **edit and send it again** or **undo from
   here** (the conversation goes back to just before it, and the message returns to the message
   box), or **retry** the last answer, on the same model or another. A dialog lists what goes and

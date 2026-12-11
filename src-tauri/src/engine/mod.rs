@@ -13,7 +13,7 @@ mod syncer;
 mod tidy;
 mod worktrees;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -314,6 +314,11 @@ pub struct Core {
     pub window_focused: Arc<AtomicBool>,
     /// The window can be seen (not minimized or covered): while it can't, updates come less often.
     pub window_visible: Arc<AtomicBool>,
+    /// The runtime lets queued messages be taken back or sent at once.
+    queue_edits: bool,
+    /// Bays whose conversation is read again because a message was taken back with its turn (said
+    /// already, so reading it again says nothing more).
+    quiet_resync: HashSet<BayId>,
     dirty: Dirty,
     seq: u64,
     sent: Sent,
@@ -396,6 +401,8 @@ impl Core {
             quit: false,
             window_focused: Arc::new(AtomicBool::new(true)),
             window_visible: Arc::new(AtomicBool::new(true)),
+            queue_edits: false,
+            quiet_resync: HashSet::new(),
             dirty: Dirty { sessions: true, memory: true, mcp: true, plugins: true },
             seq: 0,
             sent: Sent::default(),
@@ -1347,13 +1354,50 @@ impl Core {
                 tracing::warn!(bay, missed, "missed session events; the conversation is read again once nothing is going on in it");
             }
             Evt::Resynced { bay, events } => {
+                let quiet = self.quiet_resync.remove(&bay);
                 let Some(v) = self.agent_mut(bay) else { return };
                 v.rebuild(&events);
                 if !v.status.is_busy() {
                     v.settle();
                 }
-                v.notice(Level::Info, "Read this conversation again: Graysense had fallen behind Copilot's updates.");
+                if !quiet {
+                    v.notice(Level::Info, "Read this conversation again: Graysense had fallen behind Copilot's updates.");
+                }
             }
+            Evt::Sent { bay, text, message_id } => {
+                if let Some(v) = self.agent_mut(bay) {
+                    v.sent_as(&text, message_id);
+                }
+            }
+            Evt::QueueEdits(on) => self.queue_edits = on,
+            Evt::Withdrawn { bay, message_id, edit, interrupted, result } => {
+                if interrupted {
+                    // It had started its turn: the runtime took that back too.
+                    self.quiet_resync.insert(bay);
+                    self.backend.send(Cmd::Resync { bay });
+                }
+                match result {
+                    Ok(true) => {
+                        let Some(v) = self.agent_mut(bay) else { return };
+                        v.withdrawn(&message_id);
+                        if let Some(m) = edit {
+                            v.attachments.extend(m.files.iter().map(PathBuf::from));
+                            self.fills_new.push(FillDto { bay, text: m.text });
+                        }
+                    }
+                    Ok(false) => self.toast(Level::Info, "Copilot has read that message already."),
+                    Err(e) => self.toast(Level::Error, format!("Couldn't take the message back: {e}")),
+                }
+            }
+            Evt::SentNow { bay, message_id, result } => match result {
+                Ok(true) => {
+                    if let Some(v) = self.agent_mut(bay) {
+                        v.steered_now(&message_id);
+                    }
+                }
+                Ok(false) => self.toast(Level::Info, "Copilot isn't working on a turn: it reads the message next anyway."),
+                Err(e) => self.toast(Level::Error, format!("Couldn't send the message now: {e}")),
+            },
             Evt::Sessions(s) => {
                 self.sessions = s;
                 self.sessions_loaded = true;
@@ -1697,7 +1741,7 @@ impl Core {
                 cwd: b.cwd().display().to_string(),
                 folder: sessions::display_path(b.cwd(), &root),
                 agent: match &b.kind {
-                    BayKind::Agent(v) => Some(AgentDto { overlap: self.overlap_dto(v), ..agent_dto(v) }),
+                    BayKind::Agent(v) => Some(AgentDto { overlap: self.overlap_dto(v), ..agent_dto(v, self.queue_edits) }),
                     BayKind::Shell(_) => None,
                 },
                 shell: match &b.kind {

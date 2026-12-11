@@ -739,11 +739,28 @@ function retryMenu(anchor: Element, bay: number, index: number) {
 }
 
 /** A message sent mid-turn, until the agent reads it. */
-function QueuedTurnView({ m }: { m: QueuedMessage }) {
+/** A message waiting for the agent: change it, send it at its next step, or take it back while it waits. */
+function QueuedTurnView({ bayId, m }: { bayId: number; m: QueuedMessage }) {
+  const key = m.key;
   return (
     <div className="turn turn--user turn--new">
       <UserMessage text={m.text} files={m.files} queued />
       <span className="turn-queued">{m.steer ? 'Steering: Copilot reads this at its next step' : 'Queued: sends when the agent is ready'}</span>
+      {key != null && (
+        <div className="msg-actions">
+          <button type="button" className="icon-btn sm" data-tip="Edit" aria-label="Edit" onClick={() => void act({ type: 'queueEdit', bay: bayId, key })}>
+            <Icon name="edit" />
+          </button>
+          {!m.steer && (
+            <button type="button" className="icon-btn sm" data-tip="Send now: Copilot reads it at its next step" aria-label="Send now" onClick={() => void act({ type: 'queueSendNow', bay: bayId, key })}>
+              <Icon name="arrow-up" />
+            </button>
+          )}
+          <button type="button" className="icon-btn sm" data-tip="Remove" aria-label="Remove" onClick={() => void act({ type: 'queueRemove', bay: bayId, key })}>
+            <Icon name="trash" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1045,7 +1062,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
             )}
           </FindReveal.Provider>
           {agent.queued.map((m, i) => (
-            <QueuedTurnView key={`queued-${i}`} m={m} />
+            <QueuedTurnView key={`queued-${i}`} bayId={bay.id} m={m} />
           ))}
           {agent.handoff && !agent.status.busy && <HandoffCard bayId={bay.id} handoff={agent.handoff} />}
         </div>

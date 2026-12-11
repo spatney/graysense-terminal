@@ -448,3 +448,40 @@ describe('turns that fade in', () => {
     expect(fresh()).toEqual([]);
   });
 });
+describe('a message waiting for the agent', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('can be changed, sent at once or taken back while the runtime can', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.mocked(act).mockReset();
+    const bay: BayDto = {
+      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+      agent: {
+        sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
+        status: { kind: 'thinking', label: 'Thinking', detail: null, busy: true, attention: false },
+        intent: null, name: null, deferred: false, incognito: false, tokensIn: 0, tokensOut: 0,
+        context: null, toolCount: 0, turns: 1, changedFiles: [], busySince: Date.now(), mission: null,
+        canvases: [], apps: [], attachments: [], autoApprove: false, pending: 0, memoryUsed: 0,
+        subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
+        queued: [
+          { text: 'Then run it', files: [], steer: false, key: 7 },
+          // Still on its way to the runtime: nothing takes it back yet.
+          { text: 'Use tabs', files: [], steer: true, key: null },
+        ],
+      },
+    };
+    render(createElement(Transcript, { bay, items: [{ type: 'user', text: 'Write tidy.py', files: [] }], visible: true }));
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(vi.mocked(act).mock.calls.map((c) => c[0])).toEqual([
+      { type: 'queueSendNow', bay: 1, key: 7 },
+      { type: 'queueEdit', bay: 1, key: 7 },
+      { type: 'queueRemove', bay: 1, key: 7 },
+    ]);
+  });
+});

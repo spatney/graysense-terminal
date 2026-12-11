@@ -290,6 +290,11 @@ struct Echo {
     dropped: bool,
     /// Where the transcript shows it, once it does.
     item: Option<usize>,
+    /// Names it while it waits (see [`AgentView::queued_entries`]).
+    key: u64,
+    /// The runtime's id for it and the exact prompt sent, once sending it returned: what taking it
+    /// back needs.
+    sent_as: Option<(String, String)>,
 }
 
 /// A file that undoing turns would put back as it was.
@@ -426,6 +431,8 @@ pub struct AgentView {
     intents: HashMap<String, String>,
     sub_by_agent: HashMap<String, usize>,
     local_echo: VecDeque<Echo>,
+    /// The last [Echo::key] given.
+    echo_key: u64,
     pub seen: HashSet<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
@@ -625,6 +632,7 @@ impl AgentView {
             intents: HashMap::new(),
             sub_by_agent: HashMap::new(),
             local_echo: VecDeque::new(),
+            echo_key: 0,
             seen: HashSet::new(),
             tokens_in: 0,
             tokens_out: 0,
@@ -705,15 +713,48 @@ impl AgentView {
                 self.busy_since = Some(Since::now());
             }
         }
-        self.local_echo.push_back(Echo { sent: sent.trim().to_owned(), message, queued: mid_turn, dropped: false, item });
+        self.echo_key += 1;
+        self.local_echo.push_back(Echo { sent: sent.trim().to_owned(), message, queued: mid_turn, dropped: false, item, key: self.echo_key, sent_as: None });
         self.sent_history.push(shown.to_owned());
         self.has_history = true;
         self.handoff = None;
     }
 
     /// Messages sent mid-turn that the agent hasn't read yet, oldest first.
+    #[cfg(test)]
     pub fn queued(&self) -> impl Iterator<Item = &QueuedMessage> {
-        self.local_echo.iter().filter(|e| e.queued).map(|e| &e.message)
+        self.queued_entries().map(|(m, _)| m)
+    }
+
+    /// [`Self::queued`], each with the key that takes it back once the runtime has it.
+    pub fn queued_entries(&self) -> impl Iterator<Item = (&QueuedMessage, Option<u64>)> {
+        self.local_echo.iter().filter(|e| e.queued).map(|e| (&e.message, e.sent_as.as_ref().filter(|_| !e.dropped).map(|_| e.key)))
+    }
+
+    /// The runtime took a message (`sent`, exactly as sent) as `message_id`.
+    pub fn sent_as(&mut self, sent: &str, message_id: String) {
+        if let Some(e) = self.local_echo.iter_mut().find(|e| e.sent_as.is_none() && e.sent == sent.trim()) {
+            e.sent_as = Some((message_id, sent.to_owned()));
+        }
+    }
+
+    /// The waiting message `key`: the runtime's id for it, the prompt sent and the message.
+    pub fn queued_message(&self, key: u64) -> Option<(String, String, QueuedMessage)> {
+        let e = self.local_echo.iter().find(|e| e.key == key && e.queued && !e.dropped)?;
+        e.sent_as.clone().map(|(id, prompt)| (id, prompt, e.message.clone()))
+    }
+
+    /// The runtime took message `message_id` back before the agent read it. Returns it, to write again.
+    pub fn withdrawn(&mut self, message_id: &str) -> Option<QueuedMessage> {
+        let at = self.local_echo.iter().position(|e| e.sent_as.as_ref().is_some_and(|(id, _)| id == message_id))?;
+        self.local_echo.remove(at).map(|e| e.message)
+    }
+
+    /// Message `message_id` goes to the agent at its next step instead of after the turn.
+    pub fn steered_now(&mut self, message_id: &str) {
+        if let Some(e) = self.local_echo.iter_mut().find(|e| e.sent_as.as_ref().is_some_and(|(id, _)| id == message_id)) {
+            e.message.steer = true;
+        }
     }
 
     /// A message was sent that the runtime hasn't echoed yet (one starting the session, too).
@@ -1685,6 +1726,27 @@ mod tests {
         assert_eq!(v.queued().count(), 0);
     }
 
+    #[test]
+    fn a_waiting_message_can_be_taken_back_or_sent_now_once_the_runtime_has_it() {
+        let mut v = working();
+        v.echo_user_shown("Then run it", "Then run it\n\n<notes/>", vec![r"C:\code\run.md".into()], false);
+        v.echo_user_shown("Use tabs", "Use tabs", Vec::new(), false);
+        // Until sending returns, there's nothing to take back.
+        assert_eq!(v.queued_entries().map(|(_, k)| k).collect::<Vec<_>>(), [None, None]);
+        v.sent_as("Then run it\n\n<notes/>", "m1".into());
+        v.sent_as("Use tabs", "m2".into());
+        let keys: Vec<u64> = v.queued_entries().filter_map(|(_, k)| k).collect();
+        let (id, prompt, m) = v.queued_message(keys[0]).unwrap();
+        assert_eq!((id.as_str(), prompt.as_str(), m.text.as_str()), ("m1", "Then run it\n\n<notes/>", "Then run it"));
+        v.steered_now("m2");
+        assert!(v.queued().any(|m| m.text == "Use tabs" && m.steer));
+        assert_eq!(v.withdrawn("m1").map(|m| m.files), Some(vec![r"C:\code\run.md".to_string()]));
+        assert_eq!(v.queued().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["Use tabs"]);
+        // Once the agent reads it, it isn't waiting to be taken back.
+        v.apply(&ev("2", "user.message", json!({ "content": "Use tabs" })));
+        assert!(v.queued_message(keys[1]).is_none());
+        assert_eq!(said(&v), ["Write tidy.py", "Use tabs"]);
+    }
     #[test]
     fn a_steered_message_read_before_a_queued_one_shows_once_in_that_order() {
         let mut v = working();

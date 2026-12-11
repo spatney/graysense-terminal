@@ -733,6 +733,9 @@ pub struct QueuedDto {
     pub text: String,
     pub files: Vec<String>,
     pub steer: bool,
+    /// What takes it back or sends it at once (`queueEdit`, `queueRemove`, `queueSendNow`), while the
+    /// runtime can.
+    pub key: Option<u64>,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -929,7 +932,8 @@ impl SentBays {
     }
 }
 
-pub fn agent_dto(v: &AgentView) -> AgentDto {
+/// `queue_edits`: the runtime lets queued messages be taken back or sent at once.
+pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
     use std::sync::atomic::Ordering;
     AgentDto {
         session_id: v.session_id.clone(),
@@ -969,7 +973,7 @@ pub fn agent_dto(v: &AgentView) -> AgentDto {
         project: v.project.name.clone(),
         project_key: v.project.key.clone(),
         sent_history: v.sent_history.iter().rev().take(50).rev().cloned().collect(),
-        queued: v.queued().map(|m| QueuedDto { text: m.text.clone(), files: m.files.clone(), steer: m.steer }).collect(),
+        queued: v.queued_entries().map(|(m, key)| QueuedDto { text: m.text.clone(), files: m.files.clone(), steer: m.steer, key: key.filter(|_| queue_edits) }).collect(),
         can_rewind: v.can_rewind(),
         rewind: rewind_dto(v),
         handoff: v.handoff.as_ref().map(|h| HandoffDto { summary: h.summary.clone(), next: h.next.clone(), at: h.at * 1000 }),

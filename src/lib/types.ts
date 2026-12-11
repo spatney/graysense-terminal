@@ -162,6 +162,8 @@ export interface QueuedMessage {
   files: string[];
   /** Read at the agent's next step rather than after its turn. */
   steer: boolean;
+  /** Takes it back or sends it at once (queueEdit, queueRemove, queueSendNow), while the runtime can. */
+  key: number | null;
 }
 
 export interface BayDto {
@@ -792,6 +794,9 @@ export type Action =
   | { type: 'attach'; bay: BayId; paths: string[] }
   | { type: 'detach'; bay: BayId; path: string }
   | { type: 'setAutoApprove'; bay: BayId; on: boolean }
+  | { type: 'queueRemove'; bay: BayId; key: number }
+  | { type: 'queueEdit'; bay: BayId; key: number }
+  | { type: 'queueSendNow'; bay: BayId; key: number }
   | { type: 'clearTranscript'; bay: BayId }
   /** Rewind the conversation to the message at `index` (confirmed with `rewindConfirm`). */
   | { type: 'rewindStart'; bay: BayId; index: number; then: 'undo' | 'edit' | 'retry'; model?: string | null }
