@@ -25,6 +25,13 @@ function BayHead({ bay }: { bay: BayDto }) {
   const worktree = agent.worktree && !agent.worktree.pending ? agent.worktree : null;
   const cantFork = !agent.sessionId || agent.deferred || agent.status.busy;
 
+  // Rename… from the command bar.
+  useEffect(() => {
+    const rename = (e: Event) => (e as CustomEvent).detail === bay.id && setRenaming(bay.title);
+    window.addEventListener('gs-rename', rename);
+    return () => window.removeEventListener('gs-rename', rename);
+  }, [bay.id, bay.title]);
+
   const save = () => {
     if (renaming != null && renaming.trim() !== bay.title) void act({ type: 'rename', bay: bay.id, name: renaming });
     setRenaming(null);

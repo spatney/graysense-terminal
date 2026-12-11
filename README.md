@@ -150,19 +150,23 @@ back; **Settings > Agents** shows the account Copilot works as.
   activity feed. Sessions started in the Copilot CLI are listed too.
 - **Move a session to another folder** at any time: click the folder beside its title (or on its
   home screen) and choose **Change folder**, type `/cd <folder>` (`/cd` alone picks one), or use
-  the command palette. The agent's commands, file lookups, permissions, project instructions and
+  the command bar. The agent's commands, file lookups, permissions, project instructions and
   memory follow it there. A new session that hasn't started yet starts in the folder you choose
   instead of getting its own.
 - **Pick up where you left off**: Graysense reopens the sessions and terminals you had open, with
   each session's name and approval choice. An agent that was working when Graysense closed (or
   restarted to update) carries on with its task, and messages it hadn't read yet are sent again.
-- **Search everything** (Ctrl+K): notes, session names and conversations, and the contents of every
-  file in your sessions folder, with highlighted snippets and line numbers.
+- **One command bar** (Ctrl+K): open tabs, notes, session names and conversations, the contents of
+  every file in your sessions folder (with highlighted snippets and line numbers) and commands.
+  Type `>` for commands only (Ctrl+Shift+P opens it so, with the ones you ran lately first), `@`
+  for tabs and sessions, or `#` for files. Commands cover the session you're in too: stop it,
+  switch its mode, approve all, rename, fork, attach files, copy the last answer or show its files
+  and changes.
 - Each agent has a side panel with its **files** (open the folder in VS Code from there), the
   **changes** it made, and any canvases or apps.
 
 **Worktrees: agents that don't change each other's files**
-- **New agent in a worktree** (the ⌄ menu beside +, the command palette, or a mission's launch
+- **New agent in a worktree** (the ⌄ menu beside +, the command bar, or a mission's launch
   options): the session gets a branch (`graysense/<slug>`) and a folder of its own beside the
   repository (`<repo>.worktrees\<slug>`), made with its first message and named after it.
   **Fork into a worktree** takes the uncommitted changes along.
@@ -203,7 +207,7 @@ back; **Settings > Agents** shows the account Copilot works as.
 
 **Look and feel**
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
-  match, interface zoom (Ctrl+= / Ctrl+-), a command palette (Ctrl+Shift+P) and every shortcut on
+  match, interface zoom (Ctrl+= / Ctrl+-), commands from the keyboard (Ctrl+Shift+P) and every shortcut on
   one sheet (Ctrl+/).
 - Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes and
   the side panel glide into place when the layout changes, and new turns and tabs ease in. With

@@ -194,7 +194,7 @@ export function Strip() {
       </div>
       <button type="button" className="strip-search" onClick={() => openOverlay({ kind: 'search' })}>
         <Icon name="search" />
-        <span>Search sessions and files</span>
+        <span>Search or run a command</span>
         <Kbd keys={['Ctrl', 'K']} />
       </button>
       {bays.length > 1 && (

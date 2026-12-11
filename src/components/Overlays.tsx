@@ -1,12 +1,12 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setLayout, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
-import { ago, baseName, contextLabel, effortLabel, plural, shortPath } from '../lib/format';
+import { ago, baseName, contextLabel, effortLabel, shortPath } from '../lib/format';
 import { useImageUrl } from '../lib/images';
-import { focusComposer, openOverlay, type Overlay, toast, useUi } from '../lib/store';
+import { focusComposer, openOverlay, type Overlay, setDock, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
-import type { SearchHit } from '../lib/types';
+import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
 import { SetupCard } from './agent/SetupCard';
 import { statusClass } from './Strip';
@@ -19,9 +19,9 @@ export function Overlays() {
   const close = () => openOverlay(null);
   switch (overlay.kind) {
     case 'search':
-      return <SearchOverlay initial={overlay.query ?? ''} onClose={close} />;
+      return <CommandBar initial={overlay.query ?? ''} onClose={close} />;
     case 'palette':
-      return <Palette tabs={overlay.mode === 'tabs'} onClose={close} />;
+      return <CommandBar initial={overlay.mode === 'tabs' ? '@' : '> '} onClose={close} />;
     case 'shortcuts':
       return <Shortcuts onClose={close} />;
     case 'setup':
@@ -151,33 +151,123 @@ function scrollHot(list: HTMLElement | null) {
   list?.querySelector('.finder-item.hot')?.scrollIntoView({ block: 'nearest' });
 }
 
-// ------------------------------------------------------------------ search
+// ------------------------------------------------------------------ command bar
 
-function SearchOverlay({ initial, onClose }: { initial: string; onClose: () => void }) {
+/** What a query asks for: `>` commands, `@` open tabs and sessions, `#` files; anything else, all of it. */
+export function parseQuery(raw: string): { mode: 'all' | 'commands' | 'sessions' | 'files'; q: string } {
+  const m = /^\s*([>@#])\s*/.exec(raw);
+  if (!m) return { mode: 'all', q: raw.trim() };
+  return { mode: m[1] === '>' ? 'commands' : m[1] === '@' ? 'sessions' : 'files', q: raw.slice(m[0].length).trim() };
+}
+
+const RECENT_KEY = 'gs-recent-commands';
+
+/** The commands run lately, the latest first. */
+export function recentCommands(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function ranCommand(id: string) {
+  localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentCommands().filter((x) => x !== id)].slice(0, 8)));
+}
+
+/** `all` for `q`, best first, those run lately (`recent`) ahead of others that match about as well. */
+export function rankCommands(all: Command[], q: string, recent: string[]): Command[] {
+  const boost = (c: Command) => {
+    const i = recent.indexOf(c.id);
+    return i < 0 ? 0 : Math.max(0, 30 - 4 * i);
+  };
+  return all
+    .map((c) => ({ c, score: fuzzy(q, `${c.label} ${c.detail ?? ''} ${c.group}`) }))
+    .filter((x) => x.score >= 0)
+    .map((x) => ({ c: x.c, score: x.score + boost(x.c) }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.c);
+}
+
+type Entry = { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'hit'; h: SearchHit };
+
+const PLACEHOLDER = {
+  all: 'Search, or type > for commands, @ for sessions, # for files',
+  commands: 'Type a command',
+  sessions: 'Go to a tab or a session',
+  files: 'Find a file from your sessions',
+};
+
+/**
+ * One bar for everything (Ctrl+K): open tabs, notes, sessions, files and commands. `>` narrows it
+ * to commands (Ctrl+Shift+P opens it so), `@` to tabs and sessions, `#` to files. Commands run
+ * lately come first.
+ */
+function CommandBar({ initial, onClose }: { initial: string; onClose: () => void }) {
   const [query, setQuery] = useState(initial);
+  const { mode, q } = parseQuery(query);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const status = useUi((s) => s.app?.search);
   const home = useUi((s) => s.app?.home);
   const focusedAgent = useUi((s) => s.bays.find((b) => b.id === s.app?.focused && b.kind === 'agent')?.id ?? null);
+  const memories = useUi((s) => s.memory.memories);
+  const commands = useCommands();
+  const [recent] = useState(recentCommands);
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (mode === 'commands') return setHits([]);
     let live = true;
     const t = window.setTimeout(
       () =>
-        void search(query, 50)
+        void search(q, 50)
           .then((h) => live && setHits(h))
           .catch(() => {}),
-      query ? 70 : 0,
+      q ? 70 : 0,
     );
     return () => {
       live = false;
       window.clearTimeout(t);
     };
-  }, [query, status?.sessions, status?.files]);
+  }, [q, mode, status?.sessions, status?.files]);
+
+  const sections = useMemo(() => {
+    const out: { title: string; entries: Entry[] }[] = [];
+    const add = (title: string, entries: Entry[]) => entries.length > 0 && out.push({ title, entries });
+    const cmd = (cs: Command[]): Entry[] => cs.map((c) => ({ kind: 'command', c }));
+    const hit = (kind: SearchHit['kind']): Entry[] => hits.filter((h) => h.kind === kind).map((h) => ({ kind: 'hit', h }));
+    const tabs = commands.filter((c) => c.group === 'Tabs');
+    // Past sessions come from the index, with what was said in them.
+    const others = commands.filter((c) => c.group !== 'Tabs' && c.group !== 'Sessions');
+    if (mode === 'commands') {
+      if (q) add('', cmd(rankCommands(others, q, recent).slice(0, 50)));
+      else {
+        const lately = recent.map((id) => others.find((c) => c.id === id)).filter((c): c is Command => !!c);
+        add('Recently used', cmd(lately));
+        for (const group of [...new Set(others.map((c) => c.group))].filter((g) => g !== 'Recent folders' && g !== 'Model')) {
+          add(group, cmd(others.filter((c) => c.group === group && !lately.includes(c))));
+        }
+        add('Recent folders', cmd(others.filter((c) => c.group === 'Recent folders' && !lately.includes(c)).slice(0, 4)));
+      }
+    } else if (mode === 'sessions') {
+      add('Open', cmd(q ? rankCommands(tabs, q, []) : tabs));
+      add('Sessions', hit('session'));
+    } else if (mode === 'files') {
+      add('Files in sessions', hit('file'));
+    } else {
+      add('Open', cmd(q ? rankCommands(tabs, q, []).slice(0, 3) : []));
+      const notes = q ? rankNotes(memories.filter((m) => m.kind === 'note' && m.state === 'active'), q).slice(0, 4) : [];
+      add('Notes', notes.map(({ note }) => ({ kind: 'note', note })));
+      add('Sessions', hit('session'));
+      add('Files in sessions', hit('file'));
+      add('Commands', cmd(q ? rankCommands(others, q, recent).slice(0, 5) : []));
+    }
+    return out;
+  }, [commands, hits, memories, mode, q, recent]);
+  const entries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
 
   const open = async (h: SearchHit, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {
-    onClose();
     if (h.kind === 'session' && h.sessionId) {
       const bay = await act<number>({ type: 'resumeSession', id: h.sessionId });
       if (bay != null) focusComposer(bay);
@@ -190,26 +280,55 @@ function SearchOverlay({ initial, onClose }: { initial: string; onClose: () => v
       else void act({ type: 'openPath', path: h.path });
     }
   };
-  const memories = useUi((s) => s.memory.memories);
-  const notes = useMemo(() => (query.trim() ? rankNotes(memories.filter((m) => m.kind === 'note' && m.state === 'active'), query).slice(0, 4) : []), [memories, query]);
-  const openNote = (id: number, e?: { ctrlKey?: boolean }) => {
+  const run = (i: number, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {
+    const en = entries[i];
+    if (!en) return;
     onClose();
-    if (e?.ctrlKey) void act<number>({ type: 'noteAsk', question: query.trim(), ids: [id] }).then((b) => b != null && focusComposer(b));
-    else revealMemory(id);
+    if (en.kind === 'command') {
+      if (en.c.group !== 'Tabs') ranCommand(en.c.id);
+      en.c.run();
+    } else if (en.kind === 'note') {
+      if (e?.ctrlKey) void act<number>({ type: 'noteAsk', question: q, ids: [en.note.id] }).then((b) => b != null && focusComposer(b));
+      else revealMemory(en.note.id);
+    } else void open(en.h, e);
   };
-  const total = notes.length + hits.length;
-  const { hot, setHot, onKeyDown } = useListKeys(total, (i, e) => {
-    if (i < notes.length) openNote(notes[i].note.id, e);
-    else void open(hits[i - notes.length], e);
-  });
+  const { hot, setHot, onKeyDown } = useListKeys(entries.length, (i, e) => run(i, e));
   useEffect(() => scrollHot(list.current), [hot]);
+  const current = entries[hot];
 
-  const sessions = hits.filter((h) => h.kind === 'session');
-  const files = hits.filter((h) => h.kind === 'file');
-  const row = (h: SearchHit) => {
-    const i = hits.indexOf(h) + notes.length;
+  const row = (en: Entry, i: number) => {
+    const cls = `finder-item ${i === hot ? 'hot' : ''}`;
+    const pick = { onPointerMove: () => setHot(i), onClick: (e: React.MouseEvent) => run(i, e) };
+    if (en.kind === 'command') {
+      const c = en.c;
+      return (
+        <button key={`c:${c.id}`} type="button" className={cls} {...pick}>
+          {c.dot ? <span className={`dot ${c.dot}`} /> : <Icon name={c.icon} />}
+          <span className="finder-item-main">
+            <span className="finder-item-title">{c.label}</span>
+            {c.detail && <span className="finder-item-sub">{c.detail}</span>}
+          </span>
+          {q && mode !== 'sessions' && c.group !== 'Tabs' && <span className="finder-item-meta">{c.group}</span>}
+          {c.keys && <Kbd keys={c.keys} />}
+        </button>
+      );
+    }
+    if (en.kind === 'note') {
+      const note = en.note;
+      return (
+        <button key={`n:${note.id}`} type="button" className={cls} {...pick}>
+          <Icon name="bookmark" />
+          <span className="finder-item-main">
+            <span className="finder-item-title">{note.text.split('\n')[0]}</span>
+            {note.attachments.length > 0 && <span className="finder-item-sub">{note.attachments.map((a) => a.name).join(' · ')}</span>}
+          </span>
+          <span className="finder-item-meta">{ago(note.created)}</span>
+        </button>
+      );
+    }
+    const h = en.h;
     return (
-      <button key={`${h.kind}:${h.sessionId ?? h.path}`} type="button" className={`finder-item ${i === hot ? 'hot' : ''}`} onPointerMove={() => setHot(i)} onClick={(e) => void open(h, e)}>
+      <button key={`${h.kind}:${h.sessionId ?? h.path}`} type="button" className={cls} {...pick}>
         <Icon name={h.kind === 'session' ? 'comment-discussion' : 'file'} />
         <span className="finder-item-main">
           <span className="finder-item-title">
@@ -229,45 +348,48 @@ function SearchOverlay({ initial, onClose }: { initial: string; onClose: () => v
     );
   };
 
+  let at = 0;
+  const empty =
+    mode === 'commands' ? 'No matching commands.' : !status?.built && mode !== 'sessions' ? 'Indexing sessions and files…' : q ? 'Nothing matches.' : mode === 'files' ? 'No files yet.' : 'Type to search.';
   return (
     <Modal onClose={onClose} className="finder" width={660}>
       <div className="finder-input">
-        <Icon name="search" />
-        <input autoFocus value={query} placeholder="Search notes, sessions, conversations and files" onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
-        {status?.building && <span className="spinner sm" data-tip="Updating the index" />}
+        <Icon name={mode === 'commands' ? 'terminal-cmd' : mode === 'sessions' ? 'list-flat' : mode === 'files' ? 'file' : 'search'} />
+        <input autoFocus value={query} placeholder={PLACEHOLDER[mode]} aria-label="Search or run a command" onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
+        {status?.building && mode !== 'commands' && <span className="spinner sm" data-tip="Updating the index" />}
       </div>
       <div className="finder-list" ref={list}>
-        {total === 0 && <div className="finder-empty">{status?.built ? (query ? 'Nothing matches.' : 'No sessions or files yet.') : 'Indexing sessions and files…'}</div>}
-        {notes.length > 0 && <div className="finder-group section-label">Notes</div>}
-        {notes.map(({ note }, i) => (
-          <button key={`note:${note.id}`} type="button" className={`finder-item ${i === hot ? 'hot' : ''}`} onPointerMove={() => setHot(i)} onClick={(e) => openNote(note.id, e)}>
-            <Icon name="bookmark" />
-            <span className="finder-item-main">
-              <span className="finder-item-title">{note.text.split('\n')[0]}</span>
-              {note.attachments.length > 0 && <span className="finder-item-sub">{note.attachments.map((a) => a.name).join(' · ')}</span>}
-            </span>
-            <span className="finder-item-meta">{ago(note.created)}</span>
-          </button>
+        {entries.length === 0 && <div className="finder-empty">{empty}</div>}
+        {sections.map((s) => (
+          <div key={s.title || 'all'}>
+            {s.title && <div className="finder-group section-label">{s.title}</div>}
+            {s.entries.map((en) => row(en, at++))}
+          </div>
         ))}
-        {sessions.length > 0 && <div className="finder-group section-label">Sessions</div>}
-        {sessions.map(row)}
-        {files.length > 0 && <div className="finder-group section-label">Files in sessions</div>}
-        {files.map(row)}
       </div>
       <div className="finder-foot">
         <span>
-          <Kbd keys={['↵']} /> Open
+          <Kbd keys={['↵']} /> {current?.kind === 'command' ? (current.c.group === 'Tabs' ? 'Go' : 'Run') : 'Open'}
         </span>
-        <span>
-          <Kbd keys={['Ctrl', '↵']} /> {hot < notes.length ? 'Ask Copilot' : 'Reveal file'}
-        </span>
-        {focusedAgent != null && hot >= notes.length && (
+        {current?.kind === 'note' && (
+          <span>
+            <Kbd keys={['Ctrl', '↵']} /> Ask Copilot
+          </span>
+        )}
+        {current?.kind === 'hit' && current.h.kind === 'file' && (
+          <span>
+            <Kbd keys={['Ctrl', '↵']} /> Reveal file
+          </span>
+        )}
+        {focusedAgent != null && current?.kind === 'hit' && current.h.kind === 'file' && (
           <span>
             <Kbd keys={['Shift', '↵']} /> Attach file
           </span>
         )}
         <span className="grow" />
-        {status && <span>{status.built ? `${plural(status.sessions, 'session')}${status.files ? ` · ${plural(status.files, 'file')}` : ''}` : 'Indexing…'}</span>}
+        <span>
+          <Kbd keys={['>']} /> commands <Kbd keys={['@']} /> sessions <Kbd keys={['#']} /> files
+        </span>
       </div>
     </Modal>
   );
@@ -305,6 +427,12 @@ export function fuzzy(query: string, text: string): number {
     ti = at + 1;
   }
   return score;
+}
+
+/** The text of the last finished answer in items. */
+function lastAnswer(items: (ItemDto | undefined)[] | undefined): string | null {
+  const it = items?.findLast((i) => i?.type === 'assistant' && i.done && i.text.trim());
+  return it?.type === 'assistant' ? it.text : null;
 }
 
 function useCommands(): Command[] {
@@ -358,6 +486,17 @@ function useCommands(): Command[] {
       const agent = focused.agent;
       cmds.push(
         { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: here, run: () => void changeFolder(focused.id) },
+        ...(agent.status.busy ? [{ id: 'stop', label: 'Stop the agent', icon: 'debug-stop', group: here, keys: ['Esc'], run: () => void act({ type: 'abort', bay: focused.id }) }] : []),
+        { id: 'approve-all', label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', group: here, run: () => void setAutoApprove(focused.id, !agent.autoApprove) },
+        ...(['interactive', 'plan', 'autopilot'] as const)
+          .filter((m) => m !== agent.mode)
+          .map((m) => ({ id: `mode-${m}`, label: `Mode: ${{ interactive: 'Ask', plan: 'Plan', autopilot: 'Autopilot' }[m]}`, icon: { interactive: 'comment', plan: 'checklist', autopilot: 'rocket' }[m], group: here, keys: ['Shift', 'Tab'], run: () => void setMode(focused.id, m) })),
+        { id: 'rename', label: 'Rename…', icon: 'edit', group: here, run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-rename', { detail: focused.id }))) },
+        { id: 'attach', label: 'Attach files…', icon: 'attach', group: here, run: () => void pickFiles().then((paths) => paths.length && act({ type: 'attach', bay: focused.id, paths })) },
+        { id: 'show-files', label: 'Show files', icon: 'files', group: here, run: () => setDock(focused.id, { open: true, tab: 'files' }) },
+        { id: 'show-changes', label: 'Show changes', icon: 'diff', group: here, run: () => setDock(focused.id, { open: true, tab: 'changes' }) },
+        ...(lastAnswer(s.transcripts[focused.id]) ? [{ id: 'copy-answer', label: 'Copy the last answer', icon: 'copy', group: here, run: () => void copyText(lastAnswer(useUi.getState().transcripts[focused.id]) ?? '') }] : []),
+        ...(agent.sessionId && !agent.deferred ? [{ id: 'fork', label: 'Fork this conversation', icon: 'repo-forked', group: here, run: () => void act({ type: 'fork', bay: focused.id }) }] : []),
         ...(s.transcripts[focused.id]?.length
           ? [{ id: 'find', label: 'Find in conversation', icon: 'search', group: here, keys: ['Ctrl', 'F'], run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }))) }]
           : []),
@@ -417,69 +556,14 @@ export function zoomBy(delta: number) {
   void changeSettings({ zoom: next });
 }
 
-/** The command palette; with `tabs`, the list of open tabs to go to (the strip's All tabs). */
-function Palette({ tabs = false, onClose }: { tabs?: boolean; onClose: () => void }) {
-  const [query, setQuery] = useState('');
-  const commands = useCommands();
-  const all = useMemo(() => (tabs ? commands.filter((c) => c.group === 'Tabs') : commands), [commands, tabs]);
-  const list = useRef<HTMLDivElement>(null);
-  const shown = useMemo(() => {
-    const q = query.replace(/^>\s*/, '');
-    if (!q && tabs) return all;
-    if (!q) return all.filter((c) => c.group !== 'Sessions' && c.group !== 'Recent folders' && c.group !== 'Model' && c.group !== 'Tabs').concat(all.filter((c) => c.group === 'Recent folders').slice(0, 4));
-    return all
-      .map((c) => ({ c, score: fuzzy(q, `${c.label} ${c.detail ?? ''} ${c.group}`) }))
-      .filter((x) => x.score >= 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 40)
-      .map((x) => x.c);
-  }, [all, query, tabs]);
-  const run = (i: number) => {
-    onClose();
-    shown[i]?.run();
-  };
-  const { hot, setHot, onKeyDown } = useListKeys(shown.length, (i) => run(i));
-  useEffect(() => scrollHot(list.current), [hot]);
-  let lastGroup = '';
-  return (
-    <Modal onClose={onClose} className="finder" width={600}>
-      <div className="finder-input">
-        <Icon name={tabs ? 'list-flat' : 'terminal-cmd'} />
-        <input autoFocus value={query} placeholder={tabs ? 'Go to a tab' : 'Type a command, folder or session'} aria-label={tabs ? 'Go to a tab' : 'Command'} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
-      </div>
-      <div className="finder-list" ref={list}>
-        {shown.length === 0 && <div className="finder-empty">{tabs ? 'No matching tabs.' : 'No matching commands.'}</div>}
-        {shown.map((c, i) => {
-          const head = !query && !tabs && c.group !== lastGroup ? <div className="finder-group section-label">{c.group}</div> : null;
-          lastGroup = c.group;
-          return (
-            <div key={c.id}>
-              {head}
-              <button type="button" className={`finder-item ${i === hot ? 'hot' : ''}`} onPointerMove={() => setHot(i)} onClick={() => run(i)}>
-                {c.dot ? <span className={`dot ${c.dot}`} /> : <Icon name={c.icon} />}
-                <span className="finder-item-main">
-                  <span className="finder-item-title">{c.label}</span>
-                  {c.detail && <span className="finder-item-sub">{c.detail}</span>}
-                </span>
-                {query && !tabs && <span className="finder-item-meta">{c.group}</span>}
-                {c.keys && <Kbd keys={c.keys} />}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </Modal>
-  );
-}
-
 // ------------------------------------------------------------------ shortcuts
 
 const SHEET: [string, [string[], string][]][] = [
   [
     'General',
     [
-      [['Ctrl', 'K'], 'Search sessions and files'],
-      [['Ctrl', 'Shift', 'P'], 'Command palette'],
+      [['Ctrl', 'K'], 'Search everything: > commands, @ sessions, # files'],
+      [['Ctrl', 'Shift', 'P'], 'Commands'],
       [['Ctrl', '/'], 'Keyboard shortcuts'],
       [['Ctrl', 'Shift', 'B'], 'Toggle the side panel'],
       [['Ctrl', 'Shift', 'H'], 'Sessions'],

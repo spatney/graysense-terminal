@@ -45,7 +45,7 @@ describe('many tabs', () => {
       </>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'All tabs' }));
-    const find = screen.getByRole('textbox', { name: 'Go to a tab' });
+    const find = screen.getByRole('textbox', { name: 'Search or run a command' });
     expect(screen.getAllByRole('button').filter((b) => b.classList.contains('finder-item')).map((b) => b.textContent)).toEqual(['buildweb', 'testsapi', 'deployinfra']);
     // A tab's folder finds it too.
     fireEvent.change(find, { target: { value: 'infra' } });
