@@ -562,6 +562,9 @@ pub struct TranscriptPatch {
     pub bay: BayId,
     /// The transcript's length now (the UI drops anything past it).
     pub len: usize,
+    /// The first item the UI holds: a long conversation's earlier items stay in the core until
+    /// they're asked for (the UI drops anything before it).
+    pub from: usize,
     pub items: Vec<(usize, ItemDto)>,
     /// Text added to the end of items the UI has, as they stream in.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -619,20 +622,58 @@ fn split(item: &Item) -> (u64, Option<(&'static str, std::borrow::Cow<'_, str>)>
     }
 }
 
-/// What the UI has of one transcript.
+/// How many of a conversation's latest items the UI holds: earlier ones load when asked for.
+const WINDOW: usize = 300;
+
+/// Where the UI's window on a transcript starts: about its last `WINDOW` items, from the start of
+/// the turn there (a message of yours), so no turn is cut.
+fn window_start(items: &[Item]) -> usize {
+    let target = items.len().saturating_sub(WINDOW);
+    if target == 0 {
+        return 0;
+    }
+    items[..=target].iter().rposition(|i| matches!(i, Item::User { .. })).unwrap_or(0)
+}
+
+/// What the UI has of one transcript: the items it holds (from `from` on), as they were sent.
 #[derive(Default)]
-pub struct SentItems(Vec<SentItem>);
+pub struct SentItems {
+    sent: Vec<Option<SentItem>>,
+    from: usize,
+    /// The window was chosen by the UI (earlier messages were asked for): it stays put.
+    pinned: bool,
+}
 
 impl SentItems {
+    /// Hold the transcript from `from` on (asked for by the UI: earlier messages, or all of them to
+    /// find in). Never moves the window forward.
+    pub fn show_from(&mut self, from: usize) {
+        self.from = self.from.min(from);
+        self.pinned = true;
+    }
+
     /// The items that changed since the last patch (all of them when `full`); None when nothing did.
     /// An item whose only change is text added to its end (an answer or a command's output as it
-    /// streams in) is sent as that text.
+    /// streams in) is sent as that text. Only the window's items go: the latest few hundred,
+    /// moving forward a few hundred at a time as the conversation grows (unless the UI chose it).
     pub fn patch(&mut self, bay: BayId, items: &[Item], full: bool) -> Option<TranscriptPatch> {
+        let before_from = self.from;
+        if full {
+            self.pinned = false;
+        }
+        if full || (!self.pinned && items.len().saturating_sub(self.from) > 2 * WINDOW) || (self.sent.is_empty() && !self.pinned) {
+            self.from = window_start(items);
+        }
+        self.from = self.from.min(items.len());
+        let from = self.from;
+        for s in self.sent.iter_mut().take(from) {
+            *s = None;
+        }
         let mut out = Vec::new();
         let mut appends = Vec::new();
-        for (i, item) in items.iter().enumerate() {
+        for (i, item) in items.iter().enumerate().skip(from) {
             let fp = fingerprint(item);
-            let before = self.0.get(i).copied();
+            let before = self.sent.get(i).copied().flatten();
             if !full && before.is_some_and(|s| s.fp == fp) {
                 continue;
             }
@@ -649,15 +690,14 @@ impl SentItems {
                 None => out.push((i, item_dto(item))),
             }
             let now = SentItem { fp, meta, text: text.map(|(_, t)| (t.len(), hash_all(&t))) };
-            if i < self.0.len() {
-                self.0[i] = now;
-            } else {
-                self.0.push(now);
+            if i >= self.sent.len() {
+                self.sent.resize(i + 1, None);
             }
+            self.sent[i] = Some(now);
         }
-        let shrank = self.0.len() > items.len();
-        self.0.truncate(items.len());
-        (full || shrank || !out.is_empty() || !appends.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), items: out, appends })
+        let shrank = self.sent.len() > items.len();
+        self.sent.truncate(items.len());
+        (full || shrank || from != before_from || !out.is_empty() || !appends.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), from, items: out, appends })
     }
 }
 
@@ -1570,7 +1610,10 @@ mod tests {
 
     /// What the UI has of `items` after `patch` (as the store folds it in).
     fn fold(ui: &mut Vec<Value>, p: &TranscriptPatch) {
-        ui.truncate(p.len);
+        ui.resize(p.len, Value::Null);
+        for v in ui.iter_mut().take(p.from) {
+            *v = Value::Null;
+        }
         for (i, item) in &p.items {
             let v = serde_json::to_value(item).unwrap();
             if *i < ui.len() {
@@ -1583,6 +1626,48 @@ mod tests {
             let s = ui[a.i][a.field].as_str().unwrap().to_owned() + &a.text;
             ui[a.i][a.field] = Value::String(s);
         }
+    }
+
+    #[test]
+    fn a_long_conversation_goes_out_from_its_latest_turns_and_earlier_ones_when_asked() {
+        let turn = |n: usize| [Item::User { text: format!("Question {n}"), files: vec![], took: None, event_id: None }, Item::Assistant { text: format!("Answer {n}"), done: true }];
+        let mut items: Vec<Item> = (0..500).flat_map(turn).collect();
+        let mut sent = SentItems::default();
+        let mut ui = Vec::new();
+        // The latest 300 items, from the start of a turn.
+        let p = sent.patch(1, &items, false).unwrap();
+        assert_eq!((p.from, p.items.len(), p.len), (700, 300, 1000));
+        assert!(matches!(items[p.from], Item::User { .. }));
+        fold(&mut ui, &p);
+        // New items go out as before; the window stays.
+        items.extend(turn(500));
+        let p = sent.patch(1, &items, false).unwrap();
+        assert_eq!((p.from, p.items.len()), (700, 2));
+        fold(&mut ui, &p);
+        // Asked for everything (to find in it): the earlier items go out, and only those.
+        sent.show_from(0);
+        let p = sent.patch(1, &items, false).unwrap();
+        assert_eq!((p.from, p.items.len()), (0, 700));
+        assert!(p.items.iter().all(|(i, _)| *i < 700));
+        fold(&mut ui, &p);
+        assert!(ui.iter().all(|v| !v.is_null()));
+        // A UI starting over gets the latest turns again.
+        let p = sent.patch(1, &items, true).unwrap();
+        assert_eq!(p.from, 702);
+        // As the conversation grows, the window moves on a few hundred items at a time.
+        let mut from = 702;
+        let mut moves = 0;
+        for n in 501..1000 {
+            items.extend(turn(n));
+            let p = sent.patch(1, &items, false).unwrap();
+            if p.from != from {
+                assert!(p.from > from + WINDOW / 2, "moved from {from} to {}", p.from);
+                from = p.from;
+                moves += 1;
+            }
+            assert!(p.len - p.from <= 2 * WINDOW + 2);
+        }
+        assert!((2..=4).contains(&moves), "{moves} moves");
     }
 
     #[test]

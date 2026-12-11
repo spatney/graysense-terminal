@@ -783,10 +783,14 @@ function HandoffCard({ bayId, handoff }: { bayId: number; handoff: HandoffDto })
 // ------------------------------------------------------------------ transcript
 
 const PAGE = 60;
+/** How many earlier items to ask the core for at a time. */
+const EARLIER = 300;
 
 export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDto[]; visible: boolean }) {
   const agent = bay.agent!;
   const showReasoning = useUi((s) => s.settings?.show_reasoning ?? true);
+  // A long conversation's earlier items stay in the core until asked for.
+  const from = useUi((s) => s.transcriptFrom[bay.id] ?? 0);
   const live = agent.status.busy || agent.status.attention || agent.status.kind === 'booting';
   const blocks = useMemo(() => group(items, live, showReasoning), [items, live, showReasoning]);
   const [limit, setLimit] = useState(PAGE);
@@ -832,6 +836,12 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
     window.addEventListener('gs-chat-find', open);
     return () => window.removeEventListener('gs-chat-find', open);
   }, [bay.id]);
+
+  // Finding needs the whole conversation.
+  const finding = find != null;
+  useEffect(() => {
+    if (finding && from > 0) void act({ type: 'transcriptWindow', bay: bay.id, from: 0 });
+  }, [finding, from, bay.id]);
 
   useEffect(() => {
     const re = find == null ? null : matcher(find);
@@ -957,7 +967,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
             }}
           />
           <span className="find-count" aria-live="polite">
-            {!find.trim() ? '' : hits.length ? `${at + 1} of ${hits.length}` : 'No results'}
+            {!find.trim() ? '' : from > 0 ? 'Loading the whole conversation…' : hits.length ? `${at + 1} of ${hits.length}` : 'No results'}
           </span>
           <button type="button" className="icon-btn sm" data-tip="Previous" data-keys="Shift+Enter" aria-label="Previous match" disabled={!hits.length} onClick={() => go(-1)}>
             <Icon name="arrow-up" />
@@ -972,8 +982,16 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
       )}
       <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
         <div className="chat-feed" ref={feed}>
-          {shown.length < blocks.length && (
-            <button type="button" className="btn ghost sm chat-earlier" onClick={() => setLimit(lim + PAGE)}>
+          {(shown.length < blocks.length || from > 0) && (
+            <button
+              type="button"
+              className="btn ghost sm chat-earlier"
+              onClick={() => {
+                // Past what's here, the core sends the turns before it.
+                if (shown.length >= blocks.length) void act({ type: 'transcriptWindow', bay: bay.id, from: Math.max(0, from - EARLIER) });
+                setLimit(lim + PAGE);
+              }}
+            >
               Show earlier messages
             </button>
           )}

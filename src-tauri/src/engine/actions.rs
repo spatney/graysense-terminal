@@ -30,6 +30,8 @@ pub enum Action {
     MaximizeBay { bay: BayId },
     MoveBay { bay: BayId, to: usize },
     ShellTitle { bay: BayId, title: String },
+    /// Send a transcript from item `from` on (earlier messages, or all of them to find in).
+    TranscriptWindow { bay: BayId, from: usize },
     // agents
     /// `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it.
     Send { bay: BayId, text: String, #[serde(default)] queue: bool },
@@ -242,6 +244,10 @@ impl Core {
             }
             Action::WindowVisible { visible } => {
                 self.window_visible.store(visible, std::sync::atomic::Ordering::Relaxed);
+                ok
+            }
+            Action::TranscriptWindow { bay, from } => {
+                self.sent.items.entry(bay).or_default().show_from(from);
                 ok
             }
             Action::CloseBay { bay, worktree } => {

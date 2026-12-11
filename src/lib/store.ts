@@ -47,6 +47,8 @@ interface UiState {
   settings: Settings | null;
   bays: BayDto[];
   transcripts: Record<BayId, ItemDto[]>;
+  /** Where each transcript the store holds starts: items before it are still in the core (holes here). */
+  transcriptFrom: Record<BayId, number>;
   missions: MissionDto[];
   sessions: SessionsDto;
   memory: MemoryStateDto;
@@ -86,6 +88,7 @@ export const useUi = create<UiState>(() => ({
   settings: null,
   bays: [],
   transcripts: {},
+  transcriptFrom: {},
   missions: [],
   sessions: empty.sessions,
   memory: empty.memory,
@@ -131,17 +134,27 @@ export function applyUpdate(u: UiUpdate) {
     }
     if (u.transcripts?.length || u.full || (u.bays && Object.keys(s.transcripts).some((k) => !u.bays!.some((b) => b.id === Number(k))))) {
       const t: Record<BayId, ItemDto[]> = u.full ? {} : { ...s.transcripts };
+      const from: Record<BayId, number> = u.full ? {} : { ...s.transcriptFrom };
       for (const p of u.transcripts ?? []) {
         const arr = (t[p.bay] ?? []).slice(0, p.len);
+        if (arr.length < p.len) arr.length = p.len;
+        // The window moved on: what's before it goes (it's still in the core).
+        for (let i = from[p.bay] ?? 0; i < Math.min(p.from ?? 0, arr.length); i++) delete arr[i];
         for (const [i, item] of p.items) arr[i] = item;
         for (const a of p.appends ?? []) if (arr[a.i]) arr[a.i] = appended(arr[a.i], a.field, a.text);
         t[p.bay] = arr;
+        from[p.bay] = p.from ?? 0;
       }
       if (u.bays) {
         const open = new Set(u.bays.map((b) => b.id));
-        for (const k of Object.keys(t)) if (!open.has(Number(k))) delete t[Number(k)];
+        for (const k of Object.keys(t)) {
+          if (open.has(Number(k))) continue;
+          delete t[Number(k)];
+          delete from[Number(k)];
+        }
       }
       next.transcripts = t;
+      next.transcriptFrom = from;
     }
     if (u.full) next.activity = (u.activity ?? []).slice().reverse();
     else if (u.activity?.length) next.activity = [...u.activity.slice().reverse(), ...s.activity].slice(0, 300);

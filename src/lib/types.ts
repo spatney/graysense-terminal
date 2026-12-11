@@ -354,6 +354,8 @@ export type ItemDto =
 export interface TranscriptPatch {
   bay: BayId;
   len: number;
+  /** The first item the store holds: a long conversation's earlier items load when asked for. */
+  from: number;
   items: [number, ItemDto][];
   /** Text added to the end of items the store has, as they stream in. */
   appends?: { i: number; field: 'text' | 'output'; text: string }[];
@@ -777,6 +779,7 @@ export type Action =
   | { type: 'maximizeBay'; bay: BayId }
   | { type: 'moveBay'; bay: BayId; to: number }
   | { type: 'shellTitle'; bay: BayId; title: string }
+  | { type: 'transcriptWindow'; bay: BayId; from: number }
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   | { type: 'send'; bay: BayId; text: string; queue?: boolean }
   | { type: 'abort'; bay: BayId }
