@@ -39,6 +39,7 @@ export function useShortcuts() {
       else if (ctrl && e.shiftKey && k === 'i') captureIdea();
       else if (ctrl && e.shiftKey && k === 's') captureNote();
       else if (ctrl && e.shiftKey && k === 'a') goToWaiting();
+      else if (ctrl && e.shiftKey && k === 'o') openOverlay({ kind: 'agents' });
       else if (ctrl && e.shiftKey && k === 'n') void newSession();
       else if (ctrl && e.shiftKey && k === 't') void newShell(focused && !focused.agent?.deferred ? focused.cwd : null);
       else if (ctrl && e.shiftKey && k === 'w' && focused) void closeBay(focused.id);

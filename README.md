@@ -35,6 +35,10 @@ back; **Settings > Agents** shows the account Copilot works as.
   for the session, N denies (type why, then Enter), 1–9 pick an answer, Enter takes the plan's
   recommended step and Esc goes back to your message. A card never takes the keyboard while
   you're typing elsewhere, and ignores keys for a moment after it appears.
+- **Every agent at a glance** (Ctrl+Shift+O, or *agents working* in the status bar): what each is
+  doing and for how long, its tokens and premium requests, messages waiting to send and files
+  changed. Show the ones that need you or are working, stop one or all of them, switch Approve all,
+  or go to one.
 - **Settings > Agents > Approve all tool calls by default** lets new sessions run tools without
   asking, including commands and file changes. Off by default; existing and resumed sessions
   are unchanged. Each session still has its own approval toggle.

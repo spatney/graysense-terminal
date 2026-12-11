@@ -9,6 +9,7 @@ import { THEMES } from '../lib/theme';
 import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
 import { SetupCard } from './agent/SetupCard';
+import { AgentsOverview } from './AgentsOverview';
 import { statusClass } from './Strip';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { WorktreeDialog } from './lazy';
@@ -26,6 +27,8 @@ export function Overlays() {
       return <Shortcuts onClose={close} />;
     case 'setup':
       return <SetupOverlay onClose={close} />;
+    case 'agents':
+      return <AgentsOverview onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -450,6 +453,7 @@ function useCommands(): Command[] {
     { id: 'p-notes', label: 'Show notes', icon: 'archive', group: 'Go', run: () => { localStorage.setItem('gs-memory-tab', 'notes'); void setSide('memory'); } },
     { id: 'search', label: 'Search sessions and files', icon: 'search', group: 'Go', keys: ['Ctrl', 'K'], run: () => setTimeout(() => openOverlay({ kind: 'search' })) },
     ...(waitingPrompts(s.bays, s.transcripts).length ? [{ id: 'waiting', label: 'Go to what needs you', icon: 'bell-dot', group: 'Go', keys: ['Ctrl', 'Shift', 'A'], run: () => setTimeout(() => nextWaiting()) }] : []),
+    { id: 'agents', label: 'Show all agents', icon: 'organization', group: 'Go', keys: ['Ctrl', 'Shift', 'O'], run: () => setTimeout(() => openOverlay({ kind: 'agents' })) },
     { id: 'p-sessions', label: 'Show sessions', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => void setSide('sessions') },
     { id: 'p-missions', label: 'Show missions', icon: 'rocket', group: 'Go', run: () => void setSide('missions') },
     { id: 'p-memory', label: 'Show memory', icon: 'lightbulb-sparkle', group: 'Go', keys: ['Ctrl', 'Shift', 'M'], run: () => void setSide('memory') },
@@ -566,6 +570,7 @@ const SHEET: [string, [string[], string][]][] = [
       [['Ctrl', 'Shift', 'P'], 'Commands'],
       [['Ctrl', '/'], 'Keyboard shortcuts'],
       [['Ctrl', 'Shift', 'B'], 'Toggle the side panel'],
+      [['Ctrl', 'Shift', 'O'], 'All agents'],
       [['Ctrl', 'Shift', 'H'], 'Sessions'],
       [['Ctrl', 'Shift', 'M'], 'Memory'],
       [['Ctrl', 'Shift', 'I'], 'Capture an idea'],

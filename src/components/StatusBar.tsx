@@ -104,9 +104,9 @@ export function StatusBar() {
           <span className="dot attention" /> {waiting.length === 1 ? `${waiting[0].title} needs you` : `${waiting.length} agents need you`}
         </button>
       ) : working.length > 0 ? (
-        <span className="status-item accent">
+        <button type="button" className="status-item accent" data-tip="Show all agents" data-keys="Ctrl+Shift+O" onClick={() => openOverlay({ kind: 'agents' })}>
           <span className="dot busy" /> {working.length === 1 ? '1 agent working' : `${working.length} agents working`}
-        </span>
+        </button>
       ) : null}
       {focused && (
         <button type="button" className="status-item" data-tip={`${focused.cwd} · reveal in File Explorer`} onClick={() => void act({ type: 'revealPath', path: focused.cwd })}>
