@@ -1,4 +1,5 @@
-import { renderToString } from 'react-dom/server';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import type { ItemDto } from '../../lib/types';
 import { Markdown } from '../Markdown';
@@ -64,13 +65,17 @@ function transcript(turns: number): ItemDto[] {
 
 describe('performance', () => {
   perf(`streaming a ${Math.round(longAnswer.length / 1024)} KB answer`, () => {
-    // The core sends an update every 40 ms: about 180 characters each.
+    // The core sends an update every 40 ms: about 180 characters each. GRAYSENSE_PERF=whole renders the whole answer each time (as before).
+    const streaming = process.env.GRAYSENSE_PERF !== 'whole';
+    const root = createRoot(document.createElement('div'));
     const updates: number[] = [];
-    for (let n = 180; n < longAnswer.length + 180; n += 180) updates.push(time(() => renderToString(<Markdown text={longAnswer.slice(0, n)} />)));
+    for (let n = 180; n < longAnswer.length + 180; n += 180) updates.push(time(() => flushSync(() => root.render(<Markdown text={longAnswer.slice(0, n)} streaming={streaming} />))));
+    const done = time(() => flushSync(() => root.render(<Markdown text={longAnswer} />)));
+    root.unmount();
     const total = updates.reduce((a, b) => a + b, 0);
     const slowest = Math.max(...updates);
     const last = updates.slice(-10).reduce((a, b) => a + b, 0) / 10;
-    console.log(`PERF markdown: ${updates.length} updates, ${total.toFixed(0)} ms in all, the last ones ${last.toFixed(1)} ms each, the slowest ${slowest.toFixed(1)} ms`);
+    console.log(`PERF markdown (${streaming ? 'block by block' : 'whole'}): ${updates.length} updates, ${total.toFixed(0)} ms in all, the last ones ${last.toFixed(1)} ms each, the slowest ${slowest.toFixed(1)} ms; done in ${done.toFixed(1)} ms`);
     expect(updates.length).toBeGreaterThan(100);
   });
 

@@ -258,7 +258,7 @@ function Step({ part, now, cwd }: { part: Part; now: number; cwd: string | null 
   if (part.t === 'note' && it.type === 'assistant') {
     return (
       <div className="worklog-note" data-find={part.i}>
-        <Markdown text={it.text} />
+        <Markdown text={it.text} streaming={!it.done} />
       </div>
     );
   }
@@ -283,7 +283,7 @@ function Step({ part, now, cwd }: { part: Part; now: number; cwd: string | null 
       state = it.done ? 'ok' : 'running';
       detail = (
         <div className="step-detail">
-          <Markdown className="worklog-note" text={it.text} />
+          <Markdown className="worklog-note" text={it.text} streaming={!it.done} />
         </div>
       );
       break;
@@ -578,7 +578,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
       ))}
       {answer && (
         <div className="answer" data-find={answer.i}>
-          <Markdown text={answer.item.text} />
+          <Markdown text={answer.item.text} streaming={!answer.item.done} />
           {streaming && <span className="stream-caret" />}
         </div>
       )}

@@ -1,7 +1,8 @@
-import { memo, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { openLink } from '../lib/api';
+import { splitBlocks } from '../lib/blocks';
 import { highlight } from '../lib/highlight';
 import { Icon, copyText } from './ui';
 
@@ -36,8 +37,12 @@ const LANG_NAMES: Record<string, string> = {
   c: 'C',
 };
 
+/** Inside the block of an answer that's still streaming in: its code shows plain until the block is done. */
+const Growing = createContext(false);
+
 export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: string; maxHeight?: number }) {
-  const html = useMemo(() => highlight(code, lang), [code, lang]);
+  const growing = useContext(Growing);
+  const html = useMemo(() => (growing ? null : highlight(code, lang)), [code, lang, growing]);
   const [wrap, setWrap] = useState(false);
   return (
     <div className="codeblock">
@@ -86,13 +91,27 @@ const components: Components = {
   img: ({ alt }) => <span className="faint">[{alt || 'image'}]</span>,
 };
 
-/** Markdown as the transcript shows it: GitHub-flavoured, with highlighted, copyable code. */
-export const Markdown = memo(function Markdown({ text, className = '' }: { text: string; className?: string }) {
+/** One stretch of markdown, rendered again only when its text changes. */
+const Block = memo(function Block({ text, growing = false }: { text: string; growing?: boolean }) {
   return (
-    <div className={`md selectable ${className}`}>
+    <Growing.Provider value={growing}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
+    </Growing.Provider>
+  );
+});
+
+/**
+ * Markdown as the transcript shows it: GitHub-flavoured, with highlighted, copyable code. While
+ * `streaming`, it renders block by block, so only the block being written renders again as text
+ * arrives; once done it renders whole.
+ */
+export const Markdown = memo(function Markdown({ text, className = '', streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+  const blocks = useMemo(() => (streaming ? splitBlocks(text) : null), [text, streaming]);
+  return (
+    <div className={`md selectable ${className}`}>
+      {blocks ? blocks.map((b, i) => <Block key={i} text={b} growing={i === blocks.length - 1} />) : <Block text={text} />}
     </div>
   );
 });

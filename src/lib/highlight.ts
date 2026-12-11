@@ -1,7 +1,25 @@
 import hljs from 'highlight.js/lib/common';
 
+/** Highlighted code by language and text: the same block often renders again (an answer finishing, a turn scrolled back to). */
+const cache = new Map<string, string | null>();
+const CACHE_MAX = 300;
+
 /** `code` as highlighted HTML, or null to show it as plain text. Without a known language, a long enough snippet is recognized. */
 export function highlight(code: string, lang: string | undefined): string | null {
+  const key = `${lang ?? ''}\u0000${code}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const html = highlightNow(code, lang);
+  cache.set(key, html);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  return html;
+}
+
+function highlightNow(code: string, lang: string | undefined): string | null {
   try {
     if (lang && hljs.getLanguage(lang)) return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
     if (code.length < 20_000) {
