@@ -3,6 +3,8 @@ import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickF
 import { contextLabel, effortLabel, human } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
 import { activeMention, completionQuery, insertMention, mentionedFiles } from '../../lib/mentions';
+import { used } from '../../lib/tips';
+import { TipLine } from './TipLine';
 import { fileIcon } from '../../lib/notes';
 import { setDraft, toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, ContextSize, DirEntry, ModeId, ModelDto } from '../../lib/types';
@@ -69,6 +71,8 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   const agent = bay?.agent ?? null;
   const text = useUi((s) => s.drafts[id] ?? '');
   const focusTick = useUi((s) => s.focusTick[id] ?? 0);
+  // Tips show under the message box of the tab you're in (or the home screen's).
+  const here = useUi((s) => (bay ? s.app?.focused === bay.id : !s.bays.length));
   const models = useUi((s) => s.app?.models ?? NO_MODELS);
   const defaultDir = useUi((s) => s.app?.defaultDir ?? '');
   const home = useUi((s) => s.app?.home ?? '');
@@ -143,6 +147,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   const chooseFile = (entry: DirEntry) => {
     if (!mention) return;
     const next = insertMention(text, mention, entry);
+    used('mention');
     set(next.text);
     setSelection({ start: next.caret, end: next.caret });
     setHistory(null);
@@ -283,6 +288,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
       if (paths.length && await act({ type: 'attach', bay: target, paths }) === undefined) return;
       if (useUi.getState().drafts[target] === (bay ? text : value)) setDraft(target, '');
       window.dispatchEvent(new CustomEvent('gs-sent', { detail: target }));
+      used('sent');
       const ok = await act({ type: 'send', bay: target, text: value, queue });
       // Sending failed (the error is shown): give the text back.
       if (ok === undefined && !useUi.getState().drafts[target]) setDraft(target, value);
@@ -580,6 +586,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           )}
         </div>
       </div>
+      {here && <TipLine />}
     </div>
   );
 }

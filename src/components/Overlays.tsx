@@ -8,6 +8,9 @@ import { focusComposer, openOverlay, type Overlay, setDock, toast, useUi } from 
 import { THEMES } from '../lib/theme';
 import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
+import { changelog, notesIn } from '../lib/changelog';
+import { used } from '../lib/tips';
+import { Markdown } from './Markdown';
 import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
 import { statusClass } from './Strip';
@@ -29,6 +32,8 @@ export function Overlays() {
       return <SetupOverlay onClose={close} />;
     case 'agents':
       return <AgentsOverview onClose={close} />;
+    case 'whatsNew':
+      return <WhatsNew version={overlay.version} onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -42,6 +47,31 @@ export function Overlays() {
         </Suspense>
       );
   }
+}
+
+/** A version's notes, from the changelog built in. */
+function WhatsNew({ version, onClose }: { version?: string; onClose: () => void }) {
+  const [notes, setNotes] = useState<{ version: string; notes: string } | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void changelog().then((c) => live && setNotes(notesIn(c, version) ?? notesIn(c)));
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return (
+    <Modal onClose={onClose} width={680} labelledBy="whats-new-title">
+      <div className="modal-body row" style={{ paddingBottom: 6 }}>
+        <h3 id="whats-new-title" className="grow" style={{ margin: 0 }}>
+          What's new{notes ? ` in ${notes.version}` : ''}
+        </h3>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="modal-body whats-new selectable">{notes === undefined ? <span className="spinner" /> : notes ? <Markdown text={notes.notes} /> : <p>No notes for this version.</p>}</div>
+    </Modal>
+  );
 }
 
 /** The setup card over the window (from the status bar), until Copilot can be used. */
@@ -218,6 +248,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const commands = useCommands();
   const [recent] = useState(recentCommands);
   const list = useRef<HTMLDivElement>(null);
+  useEffect(() => used('bar'), []);
 
   useEffect(() => {
     if (mode === 'commands') return setHits([]);
@@ -473,6 +504,7 @@ function useCommands(): Command[] {
       group: 'Memory',
       run: () => void act({ type: 'setSettings', changes: { 'memory.enabled': !s.settings?.['memory.enabled'] } }),
     },
+    { id: 'whats-new', label: `What's new in Graysense${s.app?.version ? ` ${s.app.version}` : ''}`, icon: 'megaphone', group: 'Graysense', run: () => setTimeout(() => openOverlay({ kind: 'whatsNew', version: s.app?.version })) },
     { id: 'updates', label: 'Check for updates', icon: 'cloud-download', group: 'Graysense', run: () => void act({ type: 'updateCheck' }) },
     ...(s.update?.phase === 'ready' ? [{ id: 'restart', label: `Restart to update to ${s.update.nextVersion ?? 'the new version'}`, icon: 'debug-restart', group: 'Graysense', run: () => void restartToUpdate() }] : []),
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', group: 'Graysense', keys: ['Ctrl', '/'], run: () => setTimeout(() => openOverlay({ kind: 'shortcuts' })) },

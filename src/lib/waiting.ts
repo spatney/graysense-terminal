@@ -1,5 +1,6 @@
 import { focusBay } from './api';
 import { revealPrompt, toast, useUi } from './store';
+import { used } from './tips';
 import type { BayDto, BayId, ItemDto } from './types';
 
 export interface Waiting {
@@ -48,5 +49,6 @@ export function nextWaiting(): boolean {
 
 /** Ctrl+Shift+A: the next prompt waiting for you, or a word that there's none. */
 export function goToWaiting() {
+  used('jump');
   if (!nextWaiting()) toast('info', 'Nothing needs you right now.');
 }

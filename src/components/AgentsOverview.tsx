@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { act, closeBay, focusBay, setAutoApprove } from '../lib/api';
 import { duration, human, plural } from '../lib/format';
 import { focusComposer, useUi } from '../lib/store';
+import { used } from '../lib/tips';
 import type { BayDto } from '../lib/types';
 import { statusClass } from './Strip';
 import { Icon, Modal, Seg } from './ui';
@@ -28,6 +29,7 @@ export function AgentsOverview({ onClose }: { onClose: () => void }) {
   const bays = useUi((s) => s.bays);
   const agents = useMemo(() => bays.filter((b) => b.agent), [bays]);
   const [filter, setFilter] = useState<Filter>(() => (agents.some(needs) ? 'needs' : 'all'));
+  useEffect(() => used('overview'), []);
   const shown = agents.filter(SHOWS[filter]);
   const busy = agents.filter((b) => b.agent!.status.busy);
   const now = useSecond(busy.length > 0);

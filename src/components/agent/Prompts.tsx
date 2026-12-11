@@ -2,6 +2,7 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 import { act, openLink } from '../../lib/api';
 import { isEditable, useArmed, useJumpTarget, usePromptFocus } from '../../lib/focus';
 import { focusComposer } from '../../lib/store';
+import { used } from '../../lib/tips';
 import type { AskItem, ElicitItem, FormField, ItemDto, PermissionDto, PlanItem, Reply, SwitchItem } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { Icon, Kbd, Toggle } from '../ui';
@@ -12,6 +13,7 @@ export function isPrompt(it: ItemDto): it is PermissionDto | AskItem | ElicitIte
 }
 
 function reply(bay: number, index: number, r: Reply) {
+  used('answered');
   return act({ type: 'reply', bay, index, reply: r });
 }
 

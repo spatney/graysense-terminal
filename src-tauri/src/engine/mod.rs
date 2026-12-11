@@ -1135,7 +1135,7 @@ impl Core {
             return;
         }
         if self.settings.last_version.is_some() {
-            self.toast_with(Level::Ok, format!("Graysense updated to {now}."), Some(("What's new".into(), json!({ "type": "openUrl", "url": self.updater.notes_url() }))));
+            self.toast_with(Level::Ok, format!("Graysense updated to {now}."), Some(("What's new".into(), json!({ "type": "whatsNew", "version": now }))));
         }
         self.settings.last_version = Some(now);
         self.settings_dirty = true;

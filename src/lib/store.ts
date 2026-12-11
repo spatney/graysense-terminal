@@ -25,6 +25,8 @@ export type Overlay =
   | { kind: 'shortcuts' }
   | { kind: 'setup' }
   | { kind: 'agents' }
+  /** A version's notes (this one's when left out). */
+  | { kind: 'whatsNew'; version?: string }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */

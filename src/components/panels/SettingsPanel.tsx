@@ -883,6 +883,13 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           toggle: { on: settings.smooth_streaming, onChange: (on) => void change({ smooth_streaming: on }) },
         },
         {
+          id: 'tips',
+          label: 'Tips',
+          desc: "Now and then, a tip under the message box about something you haven't used yet. At most one new tip a day.",
+          keywords: 'hints help learn shortcuts',
+          toggle: { on: settings.show_tips, onChange: (on) => void change({ show_tips: on }) },
+        },
+        {
           id: 'stats',
           label: 'System stats in status bar',
           desc: 'Show CPU and memory use, and how quickly Graysense keeps up with its agents (hover it for the details).',

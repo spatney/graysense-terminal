@@ -696,6 +696,7 @@ export interface Settings {
   side_panel_width: number;
   show_reasoning: boolean;
   smooth_streaming: boolean;
+  show_tips: boolean;
   cursor_blink: boolean;
   performance_hud: boolean;
   desktop_notifications: boolean;

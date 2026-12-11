@@ -213,6 +213,9 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
   match, interface zoom (Ctrl+= / Ctrl+-), commands from the keyboard (Ctrl+Shift+P) and every shortcut on
   one sheet (Ctrl+/).
+- **What's new** after an update opens that version's notes right in Graysense (also from the
+  command bar), and now and then a **tip** under the message box points out something you haven't
+  used yet, at most one new tip a day (**Settings > Appearance > Tips**).
 - Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes and
   the side panel glide into place when the layout changes, and new turns and tabs ease in. With
   Windows set to show fewer animations, everything appears in place.
