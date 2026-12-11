@@ -859,6 +859,7 @@ export type Action =
   | { type: 'noteAsk'; question: string; ids: number[] }
   | { type: 'setSettings'; changes: Partial<Record<keyof Settings, any>> }
   | { type: 'setSide'; panel: PanelId | 'hidden' | null }
+  | { type: 'windowVisible'; visible: boolean }
   | { type: 'mcpRefresh' }
   | { type: 'mcpSave'; name: string; config: any; update: boolean }
   | { type: 'mcpRemove'; name: string }

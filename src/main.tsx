@@ -6,7 +6,7 @@ import './styles/base.css';
 import './styles/app.css';
 import './styles/chat.css';
 import { App } from './App';
-import { connect } from './lib/api';
+import { act, connect } from './lib/api';
 import { installDrafts } from './lib/drafts';
 import { installKeyClock } from './lib/focus';
 
@@ -31,6 +31,8 @@ createRoot(document.getElementById('root')!).render(
 
 installDrafts();
 installKeyClock();
+// Minimized or covered, nobody sees updates: the core sends fewer, bigger ones.
+document.addEventListener('visibilitychange', () => void act({ type: 'windowVisible', visible: document.visibilityState === 'visible' }));
 void connect().catch((e) => {
   console.error('could not reach the Graysense core', e);
 });

@@ -76,9 +76,12 @@ export function useArmed(): () => boolean {
  */
 export function usePromptFocus(bay: BayId, card: React.RefObject<HTMLElement | null>, target: React.RefObject<HTMLElement | null>): () => boolean {
   const armed = useArmed();
+  const tried = useRef(false);
   useEffect(() => {
+    // Only when the prompt appears, not when its bay is shown again.
+    if (tried.current) return;
+    tried.current = true;
     if (target.current && mayClaimFocus(bay, card.current)) target.current.focus();
-    // Only when the prompt appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return armed;

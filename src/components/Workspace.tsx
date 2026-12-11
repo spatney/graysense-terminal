@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { Activity, memo } from 'react';
 import { useUi } from '../lib/store';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
@@ -44,7 +44,16 @@ const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: B
         if (!focused) void act({ type: 'focusBay', bay: bay.id });
       }}
     >
-      <Boundary label={bay.kind === 'agent' ? 'This session' : 'This terminal'}>{bay.kind === 'agent' ? <AgentBay bay={bay} visible={!hidden} /> : <TerminalBay bay={bay} visible={!hidden} focused={focused} />}</Boundary>
+      <Boundary label={bay.kind === 'agent' ? 'This session' : 'This terminal'}>
+        {bay.kind === 'agent' ? (
+          // A session out of sight keeps its state, but its updates wait (React renders them when there's time).
+          <Activity mode={hidden ? 'hidden' : 'visible'}>
+            <AgentBay bay={bay} visible={!hidden} />
+          </Activity>
+        ) : (
+          <TerminalBay bay={bay} visible={!hidden} focused={focused} />
+        )}
+      </Boundary>
       <DropHint bay={bay} />
     </div>
   );

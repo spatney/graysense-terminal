@@ -1,7 +1,8 @@
 import { act as reactAct, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, changeFolder, completePath, newSession, savePastedImage } from '../../lib/api';
-import { useUi } from '../../lib/store';
+import { focusComposer, useUi } from '../../lib/store';
 import type { BayDto, DirEntry } from '../../lib/types';
 import { Composer } from './Composer';
 
@@ -139,6 +140,32 @@ describe('composer steering', () => {
     await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'send', bay: 1, text: 'Use tabs', queue: false }));
     fireEvent.keyDown(type('Then run it'), { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'send', bay: 1, text: 'Then run it', queue: true }));
+  });
+});
+
+describe('composer focus', () => {
+  it('takes the keyboard when asked, and not again when its bay is shown again', async () => {
+    const { rerender } = render(
+      <Activity mode="visible">
+        <Composer bay={bay} />
+      </Activity>,
+    );
+    const box = screen.getByRole('combobox', { name: 'Message' });
+    reactAct(() => focusComposer(1));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    box.blur();
+    rerender(
+      <Activity mode="hidden">
+        <Composer bay={bay} />
+      </Activity>,
+    );
+    rerender(
+      <Activity mode="visible">
+        <Composer bay={bay} />
+      </Activity>,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).not.toBe(box);
   });
 });
 

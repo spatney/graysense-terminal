@@ -155,6 +155,9 @@ pub enum Action {
     // settings and panels
     SetSettings { changes: Map<String, Value> },
     SetSide { panel: Option<String> },
+    /// The window was minimized or covered (`visible: false`), or shown again: updates come less
+    /// often while nobody sees them.
+    WindowVisible { visible: bool },
     // MCP servers and plugins
     McpRefresh,
     McpSave { name: String, config: Value, update: bool },
@@ -235,6 +238,10 @@ impl Core {
             }
             Action::FocusBay { bay } => {
                 self.focus(bay);
+                ok
+            }
+            Action::WindowVisible { visible } => {
+                self.window_visible.store(visible, std::sync::atomic::Ordering::Relaxed);
                 ok
             }
             Action::CloseBay { bay, worktree } => {

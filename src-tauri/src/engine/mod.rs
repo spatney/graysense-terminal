@@ -312,6 +312,8 @@ pub struct Core {
     quit: bool,
     /// The window has keyboard focus (set from window events without taking the core's lock).
     pub window_focused: Arc<AtomicBool>,
+    /// The window can be seen (not minimized or covered): while it can't, updates come less often.
+    pub window_visible: Arc<AtomicBool>,
     dirty: Dirty,
     seq: u64,
     sent: Sent,
@@ -342,6 +344,8 @@ pub struct Core {
 
 /// How long nothing may change before a flush stops waiting to batch more changes.
 const FLUSH_GAP: Duration = Duration::from_millis(40);
+/// The same while the window is minimized or covered: nobody sees the updates, so fewer, bigger ones.
+const HIDDEN_FLUSH_GAP: Duration = Duration::from_millis(250);
 const TICK: Duration = Duration::from_millis(100);
 /// How often the performance HUD's numbers go to the window (only while it shows them).
 const STATS_EVERY: Duration = Duration::from_secs(2);
@@ -391,6 +395,7 @@ impl Core {
             attention: false,
             quit: false,
             window_focused: Arc::new(AtomicBool::new(true)),
+            window_visible: Arc::new(AtomicBool::new(true)),
             dirty: Dirty { sessions: true, memory: true, mcp: true, plugins: true },
             seq: 0,
             sent: Sent::default(),
@@ -1974,8 +1979,9 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
         let mut last_tick = Instant::now();
         let mut last_flush = Instant::now();
         let mut pending = true;
+        let mut gap = FLUSH_GAP;
         loop {
-            let wait = if pending { FLUSH_GAP.saturating_sub(last_flush.elapsed()) } else { TICK.saturating_sub(last_tick.elapsed()) };
+            let wait = if pending { gap.saturating_sub(last_flush.elapsed()) } else { TICK.saturating_sub(last_tick.elapsed()) };
             let first = match rx.recv_timeout(wait.max(Duration::from_millis(1))) {
                 Ok(e) => Some(e),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -1983,6 +1989,7 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
             };
             let mut c = core.lock();
             let held = Instant::now();
+            gap = if c.window_visible.load(Ordering::Relaxed) { FLUSH_GAP } else { HIDDEN_FLUSH_GAP };
             if let Some(e) = first {
                 c.handle_event(e);
                 while let Ok(e) = rx.try_recv() {
@@ -1994,7 +2001,7 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
                 pending |= c.tick();
                 last_tick = Instant::now();
             }
-            if pending && last_flush.elapsed() >= FLUSH_GAP {
+            if pending && last_flush.elapsed() >= gap {
                 pending = false;
                 last_flush = Instant::now();
                 drop(c.send_out());

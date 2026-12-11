@@ -121,9 +121,14 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
     fileMenu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [fileHot, results]);
 
+  // Focus when asked (a new tick, or one from before it mounted), or on mount with `autoFocus`;
+  // not again when a hidden bay is shown.
+  const handledTick = useRef(autoFocus ? -1 : 0);
   useEffect(() => {
-    if (autoFocus || focusTick) requestAnimationFrame(() => ref.current?.focus());
-  }, [focusTick, autoFocus]);
+    if (focusTick === handledTick.current) return;
+    handledTick.current = focusTick;
+    requestAnimationFrame(() => ref.current?.focus());
+  }, [focusTick]);
 
   const busy = !!agent?.status.busy;
   const slash = useMemo(() => {

@@ -14,6 +14,11 @@ import { Icon, type MenuItem, showMenu } from '../ui';
 
 const HIGH_WATER = 256 * 1024;
 const LOW_WATER = 32 * 1024;
+/** Terminals drawing with the GPU, the most recently seen last. The browser keeps only so many GPU
+ * contexts (about 16) and drops the oldest past that, seen or not; past this many, hidden
+ * terminals give theirs up first (and draw without the GPU until they're seen again). */
+const WEBGL_MAX = 8;
+const drawing: Session[] = [];
 // Cascadia first; the Nerd Fonts after it supply the icons prompts like oh-my-posh and Starship draw
 // (fallback is per glyph, so only the icons come from them).
 const FONT =
@@ -32,6 +37,7 @@ class Session {
   private sending = false;
   private resizeTimer = 0;
   private generation = 0;
+  private hidden = false;
   disposed = false;
   onExit: (code: number | null) => void = () => {};
   onTitle: (title: string) => void = () => {};
@@ -62,16 +68,7 @@ class Session {
     this.term.unicode.activeVersion = '11';
     this.term.loadAddon(new WebLinksAddon((e, uri) => (e.ctrlKey ? openLink(uri) : undefined)));
     this.term.open(host);
-    try {
-      this.webgl = new WebglAddon();
-      this.webgl.onContextLoss(() => {
-        this.webgl?.dispose();
-        this.webgl = null;
-      });
-      this.term.loadAddon(this.webgl);
-    } catch {
-      this.webgl = null;
-    }
+    this.useWebgl();
     this.term.onData((d) => this.input(d));
     this.term.onTitleChange((t) => this.onTitle(t));
     this.term.onResize(({ cols, rows }) => this.resized(cols, rows));
@@ -198,11 +195,47 @@ class Session {
     return true;
   }
 
+  /** Draw with the GPU when a context is to be had: past the limit, the hidden terminal seen least recently gives its up. */
+  private useWebgl() {
+    if (this.webgl || this.disposed) return;
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => this.dropWebgl());
+      this.term.loadAddon(gl);
+      this.webgl = gl;
+    } catch {
+      return;
+    }
+    drawing.push(this);
+    while (drawing.length > WEBGL_MAX) {
+      const spare = drawing.find((s) => s.hidden && s !== this);
+      if (!spare) break;
+      spare.dropWebgl();
+    }
+  }
+
+  /** Draw without the GPU (xterm's DOM renderer). */
+  private dropWebgl() {
+    this.webgl?.dispose();
+    this.webgl = null;
+    const at = drawing.indexOf(this);
+    if (at >= 0) drawing.splice(at, 1);
+  }
+
+  /** The bay was shown or hidden. */
+  shown(visible: boolean) {
+    this.hidden = !visible;
+    if (!visible) return;
+    const at = drawing.indexOf(this);
+    if (at >= 0) drawing.push(...drawing.splice(at, 1));
+    this.useWebgl();
+  }
+
   dispose() {
     this.disposed = true;
     this.generation++;
     window.clearTimeout(this.resizeTimer);
-    this.webgl?.dispose();
+    this.dropWebgl();
     this.term.dispose();
   }
 }
@@ -261,8 +294,9 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
   }, [theme]);
 
   useEffect(() => {
-    if (!visible) return;
     const s = session.current;
+    s?.shown(visible);
+    if (!visible) return;
     requestAnimationFrame(() => {
       s?.fitNow();
       if (focused) s?.term.focus();
