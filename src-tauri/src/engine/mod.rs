@@ -1323,6 +1323,20 @@ impl Core {
                     v.premium_cost = Some(cost);
                 }
             }
+            Evt::EventsLagged { bay, missed } => {
+                if let Some(v) = self.agent_mut(bay) {
+                    v.resync_due = true;
+                }
+                tracing::warn!(bay, missed, "missed session events; the conversation is read again once nothing is going on in it");
+            }
+            Evt::Resynced { bay, events } => {
+                let Some(v) = self.agent_mut(bay) else { return };
+                v.rebuild(&events);
+                if !v.status.is_busy() {
+                    v.settle();
+                }
+                v.notice(Level::Info, "Read this conversation again: Graysense had fallen behind Copilot's updates.");
+            }
             Evt::Sessions(s) => {
                 self.sessions = s;
                 self.sessions_loaded = true;
@@ -1532,9 +1546,28 @@ impl Core {
         self.tidy_tick();
         self.worktree_tick();
         self.quota_tick();
+        self.resync_tick();
         if self.last_save.elapsed() > Duration::from_secs(3) {
             self.save();
             self.last_save = Instant::now();
+        }
+    }
+
+    /// Read conversations that missed events again, once nothing is going on in them.
+    fn resync_tick(&mut self) {
+        let due: Vec<BayId> = self
+            .bays
+            .iter_mut()
+            .filter_map(|b| match &mut b.kind {
+                BayKind::Agent(v) if v.resync_due && v.can_rebuild() => {
+                    v.resync_due = false;
+                    Some(b.id)
+                }
+                _ => None,
+            })
+            .collect();
+        for bay in due {
+            self.backend.send(Cmd::Resync { bay });
         }
     }
 

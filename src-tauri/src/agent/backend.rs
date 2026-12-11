@@ -141,6 +141,8 @@ pub enum Cmd {
     Quota,
     /// Ask what a session has cost so far, in premium requests.
     SessionCost { bay: BayId },
+    /// Read a session's whole history again (its events were missed): answered with [`Evt::Resynced`].
+    Resync { bay: BayId },
     /// Name an open session: `user` names stick; otherwise only applied until the user names it.
     NameSession { bay: BayId, name: String, user: bool },
     /// Delete a session's history (its folder is left alone).
@@ -346,6 +348,10 @@ pub enum Evt {
     CwdChanged { bay: BayId, dir: PathBuf },
     Event { bay: BayId, ev: Box<SessionEvent> },
     History { bay: BayId, events: Vec<SessionEvent> },
+    /// Graysense fell behind a session's events and skipped `missed` of them.
+    EventsLagged { bay: BayId, missed: u64 },
+    /// A session's whole history, read again after events were missed.
+    Resynced { bay: BayId, events: Vec<SessionEvent> },
     Notice { bay: BayId, error: bool, text: String },
     /// A message (`text`, as sent) didn't reach the agent.
     SendFailed { bay: BayId, text: String, error: String },
@@ -446,7 +452,7 @@ fn needs_client(cmd: &Cmd) -> bool {
 fn bay_of(cmd: &Cmd) -> Option<BayId> {
     match cmd {
         Cmd::Send { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
-        Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } => Some(*bay),
+        Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } | Cmd::Resync { bay } => Some(*bay),
         Cmd::App(AppCmd::CallTool { bay, .. }) | Cmd::App(AppCmd::ReadResource { bay, .. }) => Some(*bay),
         Cmd::Mcp(McpCmd::Tools { bay, .. }) | Cmd::Mcp(McpCmd::Restart { bay, .. }) | Cmd::Mcp(McpCmd::Stop { bay, .. }) | Cmd::Mcp(McpCmd::Start { bay, .. }) => Some(*bay),
         _ => None,
@@ -493,7 +499,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                     ui.send(Evt::RewindPreview { bay, event_id, result: Err(OFFLINE.into()) });
                 } else if let Cmd::Rewind { event_id, .. } = cmd {
                     ui.send(Evt::Rewound { bay, event_id, result: Err(OFFLINE.into()) });
-                } else if !matches!(cmd, Cmd::Close { .. } | Cmd::SessionCost { .. }) {
+                } else if !matches!(cmd, Cmd::Close { .. } | Cmd::SessionCost { .. } | Cmd::Resync { .. }) {
                     ui.send(Evt::Notice { bay, error: true, text: OFFLINE.into() });
                 }
                 continue;
@@ -744,6 +750,16 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                     }
                 });
             }
+            Cmd::Resync { bay } => {
+                let Some(s) = sessions.get(&bay).cloned() else { continue };
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    match s.get_events().await {
+                        Ok(events) => ui.send(Evt::Resynced { bay, events }),
+                        Err(e) => tracing::warn!("couldn't read the conversation again: {e}"),
+                    }
+                });
+            }
             Cmd::ListModels => {
                 let c = client.clone().unwrap();
                 let ui = ui.clone();
@@ -955,6 +971,10 @@ fn canvas_identity() -> github_copilot_sdk::CanvasProviderIdentity {
     id
 }
 
+/// How many of a session's events wait for Graysense to read them (the SDK's default is 512): a
+/// burst of streamed output while the core is busy must never skip any.
+const EVENT_BUFFER: usize = 4096;
+
 async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, self_tx: mpsc::UnboundedSender<Cmd>) -> Result<Session, String> {
     let bridge = Arc::new(Bridge {
         bay,
@@ -979,6 +999,7 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
         let mut config = ResumeSessionConfig::new(SessionId::from(id))
             .with_client_name("graysense")
             .with_streaming(true)
+            .with_event_buffer_capacity(EVENT_BUFFER)
             .with_permission_handler(bridge.clone())
             .with_elicitation_handler(bridge.clone())
             .with_ask_user_variant(AskUserVariant::Elicitation)
@@ -1012,6 +1033,7 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
             .with_trust_working_directory(WorkingDirectoryTrust::Session)
             .with_enable_config_discovery(true)
             .with_streaming(true)
+            .with_event_buffer_capacity(EVENT_BUFFER)
             .with_permission_handler(bridge.clone())
             .with_elicitation_handler(bridge.clone())
             .with_ask_user_variant(AskUserVariant::Elicitation)
@@ -1060,7 +1082,12 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
             match sub.recv().await {
                 Ok(ev) => pump.send(Evt::Event { bay, ev: Box::new(ev) }),
                 Err(err) => match err.kind() {
-                    RecvErrorKind::Lagged(_) => continue,
+                    // Events were skipped: the transcript is read again from the history once the
+                    // turn is over.
+                    RecvErrorKind::Lagged(lag) => {
+                        tracing::warn!(bay, missed = lag.skipped(), "fell behind the session's events");
+                        pump.send(Evt::EventsLagged { bay, missed: lag.skipped() });
+                    }
                     _ => break,
                 },
             }

@@ -480,6 +480,9 @@ pub struct AgentView {
     /// Other agents were changing files where this one started (or moved to); shown until its
     /// first message.
     pub overlap: Option<Overlap>,
+    /// Graysense skipped some of the session's events: the transcript is read again from the
+    /// history once nothing is going on in it (see [`Self::rebuild`]).
+    pub resync_due: bool,
 }
 
 /// Agents changing files in the same place as another one (see `engine::overlap`).
@@ -653,6 +656,7 @@ impl AgentView {
             worktree_from: None,
             worktree_busy: None,
             overlap: None,
+            resync_due: false,
         }
     }
 
@@ -819,6 +823,65 @@ impl AgentView {
             && matches!(self.status, Status::Idle | Status::Error(_))
             && self.local_echo.iter().all(|e| e.dropped)
             && self.pending_prompts() == 0
+    }
+
+    /// The transcript can be read again from the history now (as for a rewind, and none is under way).
+    pub fn can_rebuild(&self) -> bool {
+        self.can_rewind() && self.rewind.is_none()
+    }
+
+    /// Read the whole history again after some of its events were missed: the transcript and
+    /// what it counts are rebuilt from it. What Graysense added itself (memory chips) stays under
+    /// the message it followed; the status is left as it is.
+    pub fn rebuild(&mut self, events: &[SessionEvent]) {
+        let mut kept: Vec<(Option<String>, Item)> = Vec::new();
+        let mut after: Option<String> = None;
+        for item in std::mem::take(&mut self.items) {
+            match &item {
+                Item::User { event_id, .. } => after = event_id.clone(),
+                Item::Memory { .. } | Item::Recall { .. } => kept.push((after.clone(), item)),
+                _ => {}
+            }
+        }
+        let (status, intent, cursor) = (self.status.clone(), self.intent.clone(), self.learn_cursor);
+        self.index.clear();
+        self.intents.clear();
+        self.sub_by_agent.clear();
+        self.seen.clear();
+        self.files.clear();
+        (self.tokens_in, self.tokens_out, self.tool_count, self.turns) = (0, 0, 0, 0);
+        for e in self.local_echo.iter_mut() {
+            e.item = None;
+        }
+        for ev in events {
+            let _ = self.apply(ev);
+        }
+        for (after, item) in kept {
+            // At the end of the turn its message started.
+            let message = after.and_then(|id| self.items.iter().position(|i| matches!(i, Item::User { event_id: Some(e), .. } if *e == id)));
+            let at = message.map_or(self.items.len(), |u| self.items[u + 1..].iter().position(|i| matches!(i, Item::User { .. })).map_or(self.items.len(), |n| u + 1 + n));
+            self.insert(at, item);
+        }
+        self.status = status;
+        self.intent = intent;
+        if cursor != usize::MAX {
+            self.learn_cursor = cursor.min(self.items.len());
+        }
+    }
+
+    /// Put an item at `at`, keeping what points into the transcript on the same items.
+    fn insert(&mut self, at: usize, item: Item) {
+        self.items.insert(at, item);
+        for i in self.index.values_mut().chain(self.sub_by_agent.values_mut()) {
+            if *i >= at {
+                *i += 1;
+            }
+        }
+        for i in self.local_echo.iter_mut().filter_map(|e| e.item.as_mut()) {
+            if *i >= at {
+                *i += 1;
+            }
+        }
     }
 
     /// The message at `index` (its `user.message` event, text and attached files), to rewind the
@@ -1444,6 +1507,42 @@ mod tests {
 
     fn ev_at(id: &str, ty: &str, at: &str, data: Value) -> SessionEvent {
         serde_json::from_value(json!({ "id": id, "timestamp": at, "type": ty, "data": data })).unwrap()
+    }
+
+    #[test]
+    fn reading_the_history_again_restores_what_was_missed_and_keeps_memory_chips() {
+        let history = [
+            ev("1", "user.message", json!({ "content": "Fix the build" })),
+            ev("2", "assistant.message", json!({ "messageId": "a", "content": "Fixed: it builds." })),
+            ev("3", "assistant.usage", json!({ "inputTokens": 100, "outputTokens": 20 })),
+            ev("4", "user.message", json!({ "content": "Thanks" })),
+            ev("5", "assistant.message", json!({ "messageId": "b", "content": "Any time." })),
+        ];
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
+        v.apply(&history[0]);
+        // What Graysense gave the agent with the first message...
+        v.push(Item::Recall { entries: vec![(7, "Build with pnpm".into())] });
+        // ...and the answer to it was missed.
+        for e in &history[2..] {
+            v.apply(e);
+        }
+        v.rebuild(&history);
+        let shown: Vec<String> = v
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::User { text, .. } => format!("you: {text}"),
+                Item::Assistant { text, .. } => format!("copilot: {text}"),
+                Item::Recall { .. } => "recall".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(shown, ["you: Fix the build", "copilot: Fixed: it builds.", "recall", "you: Thanks", "copilot: Any time."]);
+        // Counted once, not again.
+        assert_eq!((v.tokens_in, v.tokens_out, v.turns), (100, 20, 0));
+        // Later events for the rebuilt answer still find it.
+        v.apply(&ev("6", "assistant.message", json!({ "messageId": "b", "content": "Any time!" })));
+        assert!(matches!(v.items.last(), Some(Item::Assistant { text, .. }) if text == "Any time!"));
     }
 
     #[test]
