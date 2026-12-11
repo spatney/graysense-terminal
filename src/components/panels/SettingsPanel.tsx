@@ -879,8 +879,8 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
         {
           id: 'stats',
           label: 'System stats in status bar',
-          desc: 'Show CPU and memory use.',
-          keywords: 'performance hud ram usage',
+          desc: 'Show CPU and memory use, and how quickly Graysense keeps up with its agents (hover it for the details).',
+          keywords: 'performance hud ram usage speed slow lag',
           toggle: { on: settings.performance_hud, onChange: (on) => void change({ performance_hud: on }) },
         },
         {

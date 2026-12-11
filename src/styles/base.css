@@ -743,6 +743,11 @@ button.badge:hover {
   gap: 8px;
 }
 
+/* A tip can run over a few lines. */
+.tooltip > span {
+  white-space: pre-line;
+}
+
 .tooltip .kbd > kbd {
   height: 18px;
   min-width: 18px;

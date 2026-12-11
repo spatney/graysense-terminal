@@ -4,6 +4,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { applyUpdate, fillDraft, focusComposer, openOverlay, toast, useUi } from './store';
 import { plural, shortPath } from './format';
+import { applied } from './perf';
 import type { Action, BayId, DirEntry, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
@@ -27,7 +28,11 @@ export async function connect() {
   let synced = false;
   await listen<UiUpdate>('ui', (e) => {
     if (!synced) early.push(e.payload);
-    else if (e.payload.seq > useUi.getState().seq) applyUpdate(e.payload);
+    else if (e.payload.seq > useUi.getState().seq) {
+      const t = performance.now();
+      applyUpdate(e.payload);
+      applied(performance.now() - t);
+    }
   });
   const snap = await invoke<UiUpdate>('snapshot');
   applyUpdate(snap);

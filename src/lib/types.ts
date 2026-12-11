@@ -631,6 +631,16 @@ export interface StatsDto {
   memUsed: number;
   memTotal: number;
   appMem: number;
+  /** How long the numbers below cover (ms). */
+  windowMs: number;
+  /** Updates the core sent the window (counted while the performance HUD is on). */
+  updates: number;
+  /** Their size as JSON. */
+  uiBytes: number;
+  /** The slowest flush (ms). */
+  flushMaxMs: number;
+  /** The longest the core's lock was held (ms): actions wait that long. */
+  lockMaxMs: number;
 }
 
 export interface LogLineDto {

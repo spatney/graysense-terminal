@@ -558,6 +558,31 @@ pub struct TranscriptPatch {
     pub items: Vec<(usize, ItemDto)>,
 }
 
+/// What the UI has of one transcript: each item's fingerprint when it was last sent.
+#[derive(Default)]
+pub struct SentItems(Vec<u64>);
+
+impl SentItems {
+    /// The items that changed since the last patch (all of them when `full`); None when nothing did.
+    pub fn patch(&mut self, bay: BayId, items: &[Item], full: bool) -> Option<TranscriptPatch> {
+        let mut out = Vec::new();
+        for (i, item) in items.iter().enumerate() {
+            let fp = fingerprint(item);
+            if full || self.0.get(i) != Some(&fp) {
+                out.push((i, item_dto(item)));
+                if i < self.0.len() {
+                    self.0[i] = fp;
+                } else {
+                    self.0.push(fp);
+                }
+            }
+        }
+        let shrank = self.0.len() > items.len();
+        self.0.truncate(items.len());
+        (full || shrank || !out.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), items: out })
+    }
+}
+
 // ------------------------------------------------------------------ bays
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -1300,6 +1325,16 @@ pub struct StatsDto {
     pub mem_used: u64,
     pub mem_total: u64,
     pub app_mem: u64,
+    /// How long the numbers below cover (ms).
+    pub window_ms: u64,
+    /// Updates sent to the window (counted while the performance HUD is on).
+    pub updates: u32,
+    /// Their size as JSON.
+    pub ui_bytes: u64,
+    /// The slowest flush (ms).
+    pub flush_max_ms: f32,
+    /// The longest the core's lock was held (ms): the UI's actions wait that long.
+    pub lock_max_ms: f32,
 }
 
 /// One message to the UI: the domains that changed, transcript patches, and new toasts.

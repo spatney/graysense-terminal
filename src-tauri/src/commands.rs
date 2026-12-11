@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -13,7 +14,7 @@ use tauri::State;
 use crate::agent::BayId;
 use crate::engine::actions::Action;
 use crate::engine::dto::{UiUpdate, utf16_ranges};
-use crate::engine::{Core, terminal_id};
+use crate::engine::{Core, perf, terminal_id};
 use crate::terminal::{Launch, TerminalEvent, TerminalInfo, TerminalShell, Terminals, shells};
 
 pub struct CoreState(pub Arc<Mutex<Core>>);
@@ -21,8 +22,17 @@ pub struct CoreState(pub Arc<Mutex<Core>>);
 /// Everything the UI shows, for a UI that's starting (or reloading).
 #[tauri::command(async)]
 pub fn snapshot(core: State<'_, CoreState>) -> UiUpdate {
-    let (pending, full) = core.0.lock().snapshot();
+    let (pending, full) = {
+        let mut c = core.0.lock();
+        let held = Instant::now();
+        let out = c.snapshot();
+        perf::held(held);
+        out
+    };
     pending.wait();
+    if tracing::enabled!(tracing::Level::DEBUG) {
+        tracing::debug!(bytes = perf::json_size(&full), transcripts = full.transcripts.len(), "snapshot");
+    }
     full
 }
 
@@ -31,8 +41,11 @@ pub fn snapshot(core: State<'_, CoreState>) -> UiUpdate {
 pub fn act(core: State<'_, CoreState>, action: Action) -> Result<Value, String> {
     let (result, out) = {
         let mut c = core.0.lock();
+        let held = Instant::now();
         let result = c.act(action);
-        (result, c.send_out())
+        let out = c.send_out();
+        perf::held(held);
+        (result, out)
     };
     out.wait();
     result

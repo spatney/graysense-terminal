@@ -7,6 +7,7 @@ pub mod dto;
 mod fork;
 mod learn;
 mod overlap;
+pub mod perf;
 mod rewind;
 mod syncer;
 mod tidy;
@@ -193,7 +194,7 @@ struct Sent {
     sync: u64,
     memory: Option<u64>,
     update: Option<crate::update::UpdateStatus>,
-    items: HashMap<BayId, Vec<u64>>,
+    items: HashMap<BayId, SentItems>,
     title: String,
 }
 
@@ -321,6 +322,8 @@ pub struct Core {
     mcp_refresh_at: Option<Instant>,
     sys: Arc<Mutex<SysStats>>,
     last_stats: Instant,
+    /// The updates sent to the window, for the performance HUD.
+    meter: perf::Meter,
     pub terminals: Terminals,
     courier: Courier,
     /// See [`Workspace::runtime_model`].
@@ -395,6 +398,7 @@ impl Core {
             mcp_refresh_at: None,
             sys: sysmon::spawn(),
             last_stats: Instant::now() - Duration::from_secs(10),
+            meter: perf::Meter::default(),
             terminals,
             courier,
             runtime_model: settings::read_json::<Workspace>(&Self::workspace_path()).and_then(|w| w.runtime_model),
@@ -1247,6 +1251,7 @@ impl Core {
                 self.apply_effects(bay, effects);
             }
             Evt::History { bay, events } => {
+                let started = Instant::now();
                 let Some(v) = self.agent_mut(bay) else { return };
                 // A message sent before the history came back may have started a turn that's still going.
                 let live = v.status.clone();
@@ -1254,6 +1259,7 @@ impl Core {
                 for ev in &events {
                     let _ = v.apply(ev);
                 }
+                tracing::info!(bay, events = events.len(), items = v.items.len(), ms = started.elapsed().as_millis() as u64, "replayed the conversation");
                 // Learning picks up from here: the history was read when it happened.
                 if v.learn_cursor == usize::MAX {
                     v.learn_cursor = v.items.len();
@@ -1716,9 +1722,20 @@ impl Core {
         }
     }
 
-    fn stats_dto(&self) -> StatsDto {
+    fn stats_dto(&mut self) -> StatsDto {
+        let r = self.meter.take();
         let s = self.sys.lock();
-        StatsDto { cpu: s.cpu, mem_used: s.mem_used, mem_total: s.mem_total, app_mem: s.app_mem }
+        StatsDto {
+            cpu: s.cpu,
+            mem_used: s.mem_used,
+            mem_total: s.mem_total,
+            app_mem: s.app_mem,
+            window_ms: r.window.as_millis() as u64,
+            updates: r.updates,
+            ui_bytes: r.bytes,
+            flush_max_ms: r.flush_max.as_secs_f32() * 1000.0,
+            lock_max_ms: r.lock_max.as_secs_f32() * 1000.0,
+        }
     }
 
     /// New and changed transcript items, per agent bay (all of them when `full`).
@@ -1726,24 +1743,7 @@ impl Core {
         let mut out = Vec::new();
         for b in &self.bays {
             let BayKind::Agent(v) = &b.kind else { continue };
-            let sent = self.sent.items.entry(b.id).or_default();
-            let mut items = Vec::new();
-            for (i, item) in v.items.iter().enumerate() {
-                let fp = fingerprint(item);
-                if full || sent.get(i) != Some(&fp) {
-                    items.push((i, item_dto(item)));
-                    if i < sent.len() {
-                        sent[i] = fp;
-                    } else {
-                        sent.push(fp);
-                    }
-                }
-            }
-            let shrank = sent.len() > v.items.len();
-            sent.truncate(v.items.len());
-            if full || shrank || !items.is_empty() {
-                out.push(TranscriptPatch { bay: b.id, len: v.items.len(), items });
-            }
+            out.extend(self.sent.items.entry(b.id).or_default().patch(b.id, &v.items, full));
         }
         out
     }
@@ -1756,6 +1756,7 @@ impl Core {
 
     /// Everything that changed since the last flush.
     fn flush(&mut self) -> Outbox {
+        let started = Instant::now();
         for p in settings::take_file_problems() {
             self.toast_with(Level::Warn, p.text, Some(("Show file".into(), json!({ "type": "revealPath", "path": p.path.display().to_string() }))));
         }
@@ -1838,6 +1839,9 @@ impl Core {
         if !u.is_empty() {
             self.seq += 1;
             u.seq = self.seq;
+            if self.settings.perf_hud {
+                self.meter.flushed(perf::json_size(&u), started.elapsed());
+            }
             out.update = Some(u);
         }
         out
@@ -1954,6 +1958,7 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             let mut c = core.lock();
+            let held = Instant::now();
             if let Some(e) = first {
                 c.handle_event(e);
                 while let Ok(e) = rx.try_recv() {
@@ -1971,6 +1976,7 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
                 last_flush = Instant::now();
                 drop(c.send_out());
             }
+            perf::held(held);
         }
     });
     if let Err(e) = spawned {

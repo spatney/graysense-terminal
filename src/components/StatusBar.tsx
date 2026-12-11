@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { act, restartToUpdate, setSide } from '../lib/api';
-import { agoLong, bytes, human, modelLabel } from '../lib/format';
+import { agoLong, bytes, human, modelLabel, plural } from '../lib/format';
+import { type PagePerf, readPage, watchPage } from '../lib/perf';
 import { quotaStatus } from '../lib/quota';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
-import type { QuotaDto } from '../lib/types';
+import type { QuotaDto, StatsDto } from '../lib/types';
 import { showSyncSettings } from './panels/SyncCard';
 import { Icon } from './ui';
 
@@ -23,6 +25,28 @@ function Quota({ quota, cost }: { quota: QuotaDto; cost?: number | null }) {
   return (
     <span className={`status-item ${s.low ? 'warn' : ''}`} data-tip={s.tip}>
       <Icon name="dashboard" /> {s.text}
+    </span>
+  );
+}
+
+/** Settings › Appearance › System stats: CPU and memory, and how the core and the page keep up. */
+function PerfHud({ stats, cpu }: { stats: StatsDto; cpu: number[] }) {
+  const [page, setPage] = useState<PagePerf | null>(null);
+  useEffect(() => watchPage(), []);
+  useEffect(() => setPage(readPage()), [stats]);
+  const secs = Math.max(0.001, stats.windowMs / 1000);
+  const rate = stats.updates / secs;
+  const slow = stats.lockMaxMs > 100 || (page?.longTasks ?? 0) > 0;
+  const tip = [
+    `CPU ${stats.cpu.toFixed(0)}% · memory ${bytes(stats.memUsed)} of ${bytes(stats.memTotal)} · Graysense ${bytes(stats.appMem)}`,
+    `Core: ${rate.toFixed(1)} updates/s, ${bytes(Math.round(stats.uiBytes / secs))}/s · slowest update ${stats.flushMaxMs.toFixed(1)} ms · busy for up to ${stats.lockMaxMs.toFixed(0)} ms at a time`,
+    page ? `Page: slowest update applied in ${page.applyMax.toFixed(1)} ms · ${plural(page.longTasks, 'long task')} (${page.longMs.toFixed(0)} ms) · ${plural(page.slowFrames, 'late frame')}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <span className={`status-item ${slow ? 'warn' : ''}`} data-tip={tip}>
+      <Spark values={cpu} /> {stats.cpu.toFixed(0)}% · {bytes(stats.appMem)} · {rate.toFixed(0)}/s
     </span>
   );
 }
@@ -126,11 +150,7 @@ export function StatusBar() {
           <Icon name="cloud-download" /> Updating {Math.round((update.progress ?? 0) * 100)}%
         </button>
       )}
-      {settings.performance_hud && stats && (
-        <span className="status-item" data-tip={`CPU ${stats.cpu.toFixed(0)}% · memory ${bytes(stats.memUsed)} of ${bytes(stats.memTotal)} · Graysense ${bytes(stats.appMem)}`}>
-          <Spark values={cpu} /> {stats.cpu.toFixed(0)}% · {bytes(stats.appMem)}
-        </span>
-      )}
+      {settings.performance_hud && stats && <PerfHud stats={stats} cpu={cpu} />}
       <button type="button" className="status-item" data-tip="Keyboard shortcuts" data-keys="Ctrl+/" onClick={() => openOverlay({ kind: 'shortcuts' })}>
         <Icon name="keyboard" />
       </button>

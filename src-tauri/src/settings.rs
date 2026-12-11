@@ -219,7 +219,7 @@ impl Settings {
         add("side_panel_width", json!(self.side_width), json!("number from 260 to 620"), "Side panel width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
         add("cursor_blink", json!(self.cursor_blink), json!("boolean"), "Blink the terminal cursor.");
-        add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use in the status bar.");
+        add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, in the status bar.");
         add("desktop_notifications", json!(self.desktop_notifications), json!("boolean"), "Show a Windows notification when an agent finishes or needs the user while Graysense is in the background.");
         add("zoom", json!(self.zoom), json!("number from 0.7 to 1.6"), "Interface zoom (1 = 100%).");
         add("default_model", json!(self.default_model), model_choice.clone(), "Model new agents start with.");
