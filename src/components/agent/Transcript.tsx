@@ -3,6 +3,7 @@ import { act, captureNote, revealMemory } from '../../lib/api';
 import { agoLong, baseName, duration, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
+import { reducedMotion, useSmoothText } from '../../lib/motion';
 import { setDraft, fillDraft, focusComposer, useUi } from '../../lib/store';
 import type { AgentDto, AssistantItem, BayDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
@@ -536,6 +537,8 @@ interface AgentTurnProps {
   cwd: string | null;
   /** The message this turn answered, when it can be retried (the last turn, settled). */
   retry: number | null;
+  /** It came after the conversation was shown (it fades in). */
+  fresh: boolean;
 }
 
 const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
@@ -545,13 +548,14 @@ const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
   a.sessionTitle === b.sessionTitle &&
   a.cwd === b.cwd &&
   a.retry === b.retry &&
+  a.fresh === b.fresh &&
   a.turn.live === b.turn.live &&
   a.turn.took === b.turn.took &&
   a.turn.answer?.item === b.turn.answer?.item &&
   a.turn.parts.length === b.turn.parts.length &&
   a.turn.parts.every((p, i) => p.item === b.turn.parts[i].item && p.t === b.turn.parts[i].t && p.n === b.turn.parts[i].n);
 
-const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry }: AgentTurnProps) {
+const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, fresh }: AgentTurnProps) {
   const now = useNow(turn.live);
   const prompts = turn.parts.filter((p) => p.t === 'prompt');
   const notices = turn.parts.filter((p) => p.t === 'notice');
@@ -569,7 +573,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
     [turn, cwd],
   );
   return (
-    <div className="turn">
+    <div className={fresh ? 'turn turn--new' : 'turn'}>
       <WorkLog turn={turn} agent={agent} now={now} cwd={cwd} />
       {prompts.map((p) => (
         <div key={p.i} className="find-wrap" data-find={p.i}>
@@ -578,7 +582,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
       ))}
       {answer && (
         <div className="answer" data-find={answer.i}>
-          <Markdown text={answer.item.text} streaming={!answer.item.done} />
+          <Answer text={answer.item.text} done={answer.item.done} />
           {streaming && <span className="stream-caret" />}
         </div>
       )}
@@ -649,6 +653,7 @@ const UserTurnView = memo(function UserTurnView({
   canRewind,
   sessionId,
   sessionTitle,
+  fresh,
 }: {
   bayId: number;
   i: number;
@@ -656,10 +661,11 @@ const UserTurnView = memo(function UserTurnView({
   canRewind: boolean;
   sessionId: string | null;
   sessionTitle: string;
+  fresh: boolean;
 }) {
   const rewindable = canRewind && !!it.eventId;
   return (
-    <div className="turn turn--user">
+    <div className={fresh ? 'turn turn--user turn--new' : 'turn turn--user'}>
       <UserMessage text={it.text} files={it.files} find={i} />
       <div className="msg-actions">
         <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(it.text)}>
@@ -735,7 +741,7 @@ function retryMenu(anchor: Element, bay: number, index: number) {
 /** A message sent mid-turn, until the agent reads it. */
 function QueuedTurnView({ m }: { m: QueuedMessage }) {
   return (
-    <div className="turn turn--user">
+    <div className="turn turn--user turn--new">
       <UserMessage text={m.text} files={m.files} queued />
       <span className="turn-queued">{m.steer ? 'Steering: Copilot reads this at its next step' : 'Queued: sends when the agent is ready'}</span>
     </div>
@@ -786,6 +792,29 @@ const PAGE = 60;
 /** How many earlier items to ask the core for at a time. */
 const EARLIER = 300;
 
+/** More items than this arriving at once is the conversation being read in, not a new turn. */
+const BURST = 20;
+
+/**
+ * Where turns that fade in start: the conversation's length when it was first shown. What's read in
+ * at once (a resumed session's history) or taken back (undo) moves it, so only turns that come as
+ * you watch fade in.
+ */
+function useFreshFrom(len: number): number {
+  const from = useRef(len);
+  const last = useRef(len);
+  if (len - last.current > BURST || len < last.current) from.current = len;
+  last.current = len;
+  return from.current;
+}
+
+/** An answer as it streams in, revealed smoothly (Settings › Appearance › Smooth streaming). */
+function Answer({ text, done }: { text: string; done: boolean }) {
+  const smooth = useUi((s) => s.settings?.smooth_streaming ?? true);
+  const shown = useSmoothText(text, smooth && !done && !reducedMotion());
+  return <Markdown text={shown} streaming={!done} />;
+}
+
 export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDto[]; visible: boolean }) {
   const agent = bay.agent!;
   const showReasoning = useUi((s) => s.settings?.show_reasoning ?? true);
@@ -793,6 +822,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
   const from = useUi((s) => s.transcriptFrom[bay.id] ?? 0);
   const live = agent.status.busy || agent.status.attention || agent.status.kind === 'booting';
   const blocks = useMemo(() => group(items, live, showReasoning), [items, live, showReasoning]);
+  const since = useFreshFrom(items.length);
   const [limit, setLimit] = useState(PAGE);
   const scroller = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -998,7 +1028,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
           <FindReveal.Provider value={revealed}>
             {shown.map((b) =>
               b.kind === 'user' ? (
-                <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} />
+                <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} fresh={b.i >= since} />
               ) : (
                 <AgentTurnView
                   key={b.key}
@@ -1009,6 +1039,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
                   sessionTitle={title}
                   cwd={cwd}
                   retry={b === lastBlock ? retryAt : null}
+                  fresh={Number(b.key.slice(1)) >= since}
                 />
               ),
             )}

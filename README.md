@@ -199,6 +199,9 @@ signed in (`copilot login`).
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
   match, interface zoom (Ctrl+= / Ctrl+-), a command palette (Ctrl+Shift+P) and every shortcut on
   one sheet (Ctrl+/).
+- Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), bays and
+  the side panel glide into place when the layout changes, and new turns and tabs ease in. With
+  Windows set to show fewer animations, everything appears in place.
 
 ## How it's built
 

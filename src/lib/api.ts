@@ -4,8 +4,9 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { applyUpdate, fillDraft, focusComposer, holdApp, openOverlay, patchAgent, releaseApp, toast, useUi } from './store';
 import { plural, shortPath } from './format';
+import { movingAsync } from './motion';
 import { applied } from './perf';
-import type { Action, AppDto, BayId, DirEntry, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
+import type { Action, AppDto, BayId, DirEntry, LayoutId, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
 export async function act<T = unknown>(action: Action): Promise<T | undefined> {
@@ -118,8 +119,10 @@ export function captureNote(prefill: { text?: string; files?: string[]; session?
   openOverlay({ kind: 'note', ...prefill });
 }
 
+/** Open a side panel, or hide it. */
 export function setSide(panel: PanelId | 'hidden') {
-  return act({ type: 'setSide', panel });
+  if ((useUi.getState().settings?.side_panel ?? 'hidden') === panel) return act({ type: 'setSide', panel });
+  return movingAsync(() => shownSettings({ side_panel: panel }, { type: 'setSide', panel }));
 }
 
 // Changes shown right away, before the core confirms them (put back if it says no), so a busy core
@@ -127,13 +130,17 @@ export function setSide(panel: PanelId | 'hidden') {
 
 /** Go to a bay. */
 export function focusBay(bay: BayId) {
-  return shown({ focused: bay }, { type: 'focusBay', bay });
+  const s = useUi.getState();
+  const go = () => shown({ focused: bay }, { type: 'focusBay', bay });
+  // Where one bay shows at a time, the one shown changes.
+  const swaps = s.app && s.app.focused !== bay && (s.settings?.layout === 'focus' || s.app.maximized);
+  return swaps ? movingAsync(go) : go();
 }
 
 /** Show a bay alone, or all of them again. */
 export function maximizeBay(bay: BayId) {
   const s = useUi.getState();
-  return shown({ focused: bay, maximized: !s.app?.maximized && s.bays.length > 1 }, { type: 'maximizeBay', bay });
+  return movingAsync(() => shown({ focused: bay, maximized: !s.app?.maximized && s.bays.length > 1 }, { type: 'maximizeBay', bay }));
 }
 
 /** Run `action`, showing what it does to the app (`patch`) before the core confirms it. */
@@ -166,10 +173,20 @@ export async function setAutoApprove(bay: BayId, on: boolean) {
 }
 
 /** Change settings that show at once (layout, theme, zoom…). */
-export async function changeSettings(changes: Partial<Settings>) {
+export function changeSettings(changes: Partial<Settings>) {
+  return shownSettings(changes, { type: 'setSettings', changes });
+}
+
+/** How bays are tiled, gliding from one layout to the next. */
+export function setLayout(layout: LayoutId) {
+  return movingAsync(() => changeSettings({ layout }));
+}
+
+/** Run ction, showing the settings it changes (changes) before the core confirms them. */
+async function shownSettings(changes: Partial<Settings>, action: Action) {
   const before = useUi.getState().settings;
   if (before) useUi.setState({ settings: { ...before, ...changes } });
-  const r = await act({ type: 'setSettings', changes });
+  const r = await act(action);
   if (r === undefined && before) {
     const back = Object.fromEntries(Object.keys(changes).map((k) => [k, before[k as keyof Settings]]));
     useUi.setState((s) => (s.settings ? { settings: { ...s.settings, ...back } } : {}));

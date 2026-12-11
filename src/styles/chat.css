@@ -102,6 +102,10 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+/* A turn that came while you watched (not the ones there when the conversation opened). */
+.turn--new {
   animation: riseIn 0.22s var(--ease-out) both;
 }
 

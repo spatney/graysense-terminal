@@ -876,6 +876,13 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           toggle: { on: settings.show_reasoning, onChange: (on) => void change({ show_reasoning: on }) },
         },
         {
+          id: 'smooth',
+          label: 'Smooth streaming',
+          desc: 'Reveal answers smoothly as they arrive, instead of a chunk at a time. Off when Windows is set to show fewer animations.',
+          keywords: 'animation motion typing stream text answer reduce',
+          toggle: { on: settings.smooth_streaming, onChange: (on) => void change({ smooth_streaming: on }) },
+        },
+        {
           id: 'stats',
           label: 'System stats in status bar',
           desc: 'Show CPU and memory use, and how quickly Graysense keeps up with its agents (hover it for the details).',

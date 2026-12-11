@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { captureIdea, toggleSidePanel, zoomBy } from '../components/Overlays';
-import { captureNote, changeSettings, closeBay, focusBay, maximizeBay, newSession, newShell, setSide, toggleSide } from './api';
+import { captureNote, changeSettings, closeBay, focusBay, maximizeBay, newSession, newShell, setLayout, setSide, toggleSide } from './api';
 import { focusComposer, openOverlay, useUi } from './store';
 import { goToWaiting } from './waiting';
 import type { LayoutId } from './types';
@@ -45,7 +45,7 @@ export function useShortcuts() {
       else if (ctrl && e.shiftKey && k === 'enter' && focused) void maximizeBay(focused.id);
       else if (ctrl && e.shiftKey && k === 'l') {
         const now = s.settings?.layout ?? 'grid';
-        void changeSettings({ layout: LAYOUTS[(LAYOUTS.indexOf(now) + 1) % LAYOUTS.length] });
+        void setLayout(LAYOUTS[(LAYOUTS.indexOf(now) + 1) % LAYOUTS.length]);
       } else if (ctrl && k === 'tab' && s.bays.length > 1) focusBayAt((focusedIndex + (e.shiftKey ? -1 : 1) + s.bays.length) % s.bays.length);
       else if (ctrl && e.altKey && /^[1-9]$/.test(e.key)) focusBayAt(Number(e.key) - 1);
       else if (ctrl && !e.altKey && (k === '=' || k === '+')) {

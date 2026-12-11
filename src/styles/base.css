@@ -622,6 +622,64 @@ button.badge:hover {
   }
 }
 
+/* Less motion asked for: things appear and change in place. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Layout, maximize, one-at-a-time and the side panel change as one transition (see `moving`):
+   the window switches at once while the bays and the panel glide from where they were. */
+::view-transition-group(*) {
+  animation-duration: 0.18s;
+  animation-timing-function: var(--ease-out);
+  overflow: clip;
+}
+
+::view-transition-old(*),
+::view-transition-new(*) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-new(side):only-child {
+  animation: sideIn 0.16s var(--ease-out) both;
+}
+
+::view-transition-old(side):only-child {
+  animation: sideOut 0.12s ease-in both;
+}
+
+@keyframes sideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes sideOut {
+  to {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
 /* A live label: a light sweep runs across the text. */
 .shimmer {
   background: linear-gradient(90deg, var(--text-dim) 0%, var(--text-dim) 40%, var(--text) 50%, var(--text-dim) 60%, var(--text-dim) 100%);

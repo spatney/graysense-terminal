@@ -74,6 +74,8 @@ pub struct Settings {
     /// Custom shell program for terminal bays (defaults to pwsh, then powershell).
     pub shell: Option<String>,
     pub show_reasoning: bool,
+    /// Reveal streaming answers smoothly instead of a chunk at a time.
+    pub smooth_streaming: bool,
     /// The terminal cursor blinks.
     pub cursor_blink: bool,
     /// CPU and memory use in the status bar.
@@ -150,6 +152,7 @@ impl Default for Settings {
             track_file_changes: true,
             shell: None,
             show_reasoning: true,
+            smooth_streaming: true,
             cursor_blink: true,
             perf_hud: true,
             desktop_notifications: true,
@@ -218,6 +221,7 @@ impl Settings {
         add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which side panel is open.");
         add("side_panel_width", json!(self.side_width), json!("number from 260 to 620"), "Side panel width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
+        add("smooth_streaming", json!(self.smooth_streaming), json!("boolean"), "Reveal agents' answers smoothly as they stream in, instead of a chunk at a time.");
         add("cursor_blink", json!(self.cursor_blink), json!("boolean"), "Blink the terminal cursor.");
         add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, in the status bar.");
         add("desktop_notifications", json!(self.desktop_notifications), json!("boolean"), "Show a Windows notification when an agent finishes or needs the user while Graysense is in the background.");
@@ -304,6 +308,7 @@ impl Settings {
                 "side_panel" => next.side_panel = if v.is_null() { None } else { parse_panel(&text()?).ok_or_else(bad)? },
                 "side_panel_width" => next.side_width = number(260.0, 620.0)?,
                 "show_reasoning" => next.show_reasoning = flag()?,
+                "smooth_streaming" => next.smooth_streaming = flag()?,
                 "cursor_blink" => next.cursor_blink = flag()?,
                 "zoom" => next.zoom = number(0.7, 1.6)?,
                 "performance_hud" => next.perf_hud = flag()?,
@@ -375,7 +380,7 @@ pub const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "ma
 pub const CONTEXT_TIERS: [&str; 2] = ["default", "long_context"];
 
 /// Settings an agent may change without asking: appearance and layout only.
-pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "cursor_blink", "performance_hud", "desktop_notifications", "zoom"];
+pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "cursor_blink", "performance_hud", "desktop_notifications", "zoom"];
 
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
@@ -385,6 +390,7 @@ pub const SYNCED_KEYS: &[&str] = &[
     "theme",
     "layout",
     "show_reasoning",
+    "smooth_streaming",
     "cursor_blink",
     "desktop_notifications",
     "default_model",

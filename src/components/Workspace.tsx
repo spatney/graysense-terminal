@@ -38,7 +38,7 @@ const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: B
   return (
     <div
       className={`bay ${focused ? 'focused' : ''} ${hidden ? 'hidden' : ''}`}
-      style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
+      style={{ viewTransitionName: `bay-${bay.id}`, gridColumn: span > 1 ? `span ${span}` : undefined }}
       data-bay-drop={bay.id}
       onPointerDownCapture={() => {
         if (!focused) void focusBay(bay.id);

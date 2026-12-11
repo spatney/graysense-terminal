@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setLayout, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, plural, shortPath } from '../lib/format';
@@ -306,7 +306,7 @@ function useCommands(): Command[] {
     { id: 'p-settings', label: 'Open settings', icon: 'settings-gear', group: 'Go', keys: ['Ctrl', ','], run: () => void setSide('settings') },
     { id: 'p-toggle', label: 'Toggle side panel', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidePanel() },
     ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),
-    ...(['grid', 'focus', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Layout: ${{ grid: 'Grid', focus: 'One at a time', columns: 'Columns', rows: 'Rows' }[l]}`, icon: 'layout', group: 'View', run: () => void changeSettings({ layout: l }) })),
+    ...(['grid', 'focus', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Layout: ${{ grid: 'Grid', focus: 'One at a time', columns: 'Columns', rows: 'Rows' }[l]}`, icon: 'layout', group: 'View', run: () => void setLayout(l) })),
     { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', group: 'View', keys: ['Ctrl', '='], run: () => zoomBy(0.1) },
     { id: 'zoom-out', label: 'Zoom out', icon: 'zoom-out', group: 'View', keys: ['Ctrl', '-'], run: () => zoomBy(-0.1) },
     { id: 'zoom-reset', label: 'Reset zoom', icon: 'screen-normal', group: 'View', keys: ['Ctrl', '0'], run: () => void changeSettings({ zoom: 1 }) },

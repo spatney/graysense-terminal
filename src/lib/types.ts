@@ -673,6 +673,7 @@ export interface Settings {
   side_panel: PanelId | 'hidden';
   side_panel_width: number;
   show_reasoning: boolean;
+  smooth_streaming: boolean;
   cursor_blink: boolean;
   performance_hud: boolean;
   desktop_notifications: boolean;

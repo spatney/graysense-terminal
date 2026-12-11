@@ -710,6 +710,7 @@ impl Core {
                 let before = self.settings.clone();
                 self.settings.apply_patch(&changes, &[])?;
                 self.settings_changed(&before);
+                self.sent.settings = 0;
                 ok
             }
             Action::McpRefresh => {

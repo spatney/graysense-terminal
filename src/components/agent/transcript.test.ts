@@ -411,3 +411,40 @@ describe('finding in a conversation', () => {
     expect(document.body.textContent).toContain('missing import');
   });
 });
+
+describe('turns that fade in', () => {
+  const bay: BayDto = {
+    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    agent: {
+      sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
+      status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
+      intent: null, name: null, deferred: false, incognito: false, tokensIn: 0, tokensOut: 0,
+      context: null, toolCount: 0, turns: 1, changedFiles: [], busySince: null, mission: null,
+      canvases: [], apps: [], attachments: [], autoApprove: false, pending: 0, memoryUsed: 0,
+      subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], queued: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
+    },
+  };
+  const turn = (q: string): ItemDto[] => [
+    { type: 'user', text: q, files: [] },
+    { type: 'assistant', text: `answer to ${q}`, done: true },
+  ];
+  const fresh = () => Array.from(document.querySelectorAll('.turn--new')).map((t) => t.textContent);
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('are the ones that come while you watch, not those there already or read in at once', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const first = turn('first');
+    const { rerender } = render(createElement(Transcript, { bay, items: first, visible: true }));
+    expect(fresh()).toEqual([]);
+    const next = [...first, ...turn('second')];
+    rerender(createElement(Transcript, { bay, items: next, visible: true }));
+    expect(fresh()).toEqual([expect.stringContaining('second'), expect.stringContaining('answer to second')]);
+    const history = [...next, ...Array.from({ length: 12 }, (_, i) => turn(`old ${i}`)).flat()];
+    rerender(createElement(Transcript, { bay, items: history, visible: true }));
+    expect(fresh()).toEqual([]);
+  });
+});

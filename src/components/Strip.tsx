@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, useState } from 'react';
-import { act, changeSettings, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn } from '../lib/api';
+import { act, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, setLayout } from '../lib/api';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { BayDto, LayoutId } from '../lib/types';
 import { folderSubmenu } from './folders';
@@ -35,7 +35,7 @@ export function newMenu(anchor: Element) {
 }
 
 /** A bay's tab. Renders again only when its bay, or how it shows, changes. */
-const Tab = memo(function Tab({ b, on, index, onDragStart, dropSide }: { b: BayDto; on: boolean; index: number; onDragStart: (e: React.PointerEvent, b: BayDto) => void; dropSide: 'before' | 'after' | null }) {
+const Tab = memo(function Tab({ b, on, index, fresh, onDragStart, dropSide }: { b: BayDto; on: boolean; index: number; fresh: boolean; onDragStart: (e: React.PointerEvent, b: BayDto) => void; dropSide: 'before' | 'after' | null }) {
   const icon = b.kind === 'shell' ? 'terminal' : b.agent?.incognito ? 'eye-closed' : null;
   const branch = b.agent?.worktree && !b.agent.worktree.pending ? ` · ${b.agent.worktree.branch}` : '';
   const tip = b.kind === 'shell' ? `${b.title} · ${b.folder}` : `${b.title}${b.agent ? ` · ${b.agent.status.label}` : ''}${branch}`;
@@ -56,7 +56,7 @@ const Tab = memo(function Tab({ b, on, index, onDragStart, dropSide }: { b: BayD
       role="tab"
       aria-selected={on}
       tabIndex={0}
-      className={`tab ${on ? 'on' : ''} ${dropSide ? `drop-${dropSide}` : ''}`}
+      className={`tab ${on ? 'on' : ''} ${fresh ? 'tab--new' : ''} ${dropSide ? `drop-${dropSide}` : ''}`}
       data-tab-index={index}
       data-tip={tip}
       onPointerDown={(e) => onDragStart(e, b)}
@@ -91,6 +91,8 @@ export function Strip() {
   const focused = useUi((s) => s.app?.focused);
   const layout = useUi((s) => s.settings?.layout ?? 'grid');
   const [drag, setDrag] = useState<{ id: number; over: number; side: 'before' | 'after' } | null>(null);
+  // Tabs there when the window opened show as they are; ones opened later grow in.
+  const [first] = useState(() => new Set(useUi.getState().bays.map((b) => b.id)));
   const dragRef = useRef(drag);
   dragRef.current = drag;
 
@@ -130,7 +132,7 @@ export function Strip() {
       anchor,
       [
         { section: 'Layout' },
-        ...LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, checked: layout === l.id, onSelect: () => void changeSettings({ layout: l.id }) })),
+        ...LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, checked: layout === l.id, onSelect: () => void setLayout(l.id) })),
       ],
       { alignRight: true },
     );
@@ -139,7 +141,7 @@ export function Strip() {
     <header className="strip">
       <div className="tabs" role="tablist">
         {bays.map((b, i) => (
-          <Tab key={b.id} b={b} index={i} on={b.id === focused} onDragStart={startDrag} dropSide={drag && drag.over === i && drag.id !== b.id ? drag.side : null} />
+          <Tab key={b.id} b={b} index={i} on={b.id === focused} fresh={!first.has(b.id)} onDragStart={startDrag} dropSide={drag && drag.over === i && drag.id !== b.id ? drag.side : null} />
         ))}
       </div>
       <div className="strip-actions">
