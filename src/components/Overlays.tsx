@@ -157,7 +157,7 @@ function Compare({ o, onClose }: { o: Extract<Overlay, { kind: 'compare' }>; onC
             }
           }}
         />
-        <div className="compare-models" role="group" aria-label={`Models (up to ${MOST_MODELS})`}>
+        <div className="compare-models" role="group" aria-label="Models (up to four)">
           {models.map((m) => {
             const on = picked.includes(m.id);
             return (
@@ -181,7 +181,7 @@ function Compare({ o, onClose }: { o: Extract<Overlay, { kind: 'compare' }>; onC
         ) : null}
         <div className="row" style={{ gap: 8 }}>
           <span className="faint grow" aria-live="polite">
-            {picked.length < 2 ? `Pick two to ${MOST_MODELS} models.` : cost > 0 ? `About ${plural(cost, 'premium request')} for this message.` : 'No premium requests for this message.'}
+            {picked.length < 2 ? 'Pick two to four models.' : cost > 0 ? `About ${plural(cost, 'premium request')} for this message.` : 'No premium requests for this message.'}
           </span>
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
