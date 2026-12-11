@@ -6,6 +6,7 @@ import { type PagePerf, readPage, watchPage } from '../lib/perf';
 import { quotaStatus } from '../lib/quota';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { QuotaDto, StatsDto } from '../lib/types';
+import { nextWaiting } from '../lib/waiting';
 import { Icon } from './ui';
 
 function Spark({ values }: { values: number[] }) {
@@ -88,8 +89,9 @@ export function StatusBar() {
         <button
           type="button"
           className="status-item warn"
-          data-tip="Show the agent that needs you"
+          data-tip="Go to what needs you" data-keys="Ctrl+Shift+A"
           onClick={() => {
+            if (nextWaiting()) return;
             void focusBay(waiting[0].id);
             focusComposer(waiting[0].id);
           }}

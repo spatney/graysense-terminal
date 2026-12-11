@@ -27,6 +27,11 @@ signed in (`copilot login`).
   "Worked for 2m · 14 steps" when the turn is done.
 - Inline cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
   exact command, diff, path or URL), **questions**, **forms** and **plan reviews**.
+- **Answer from the keyboard**: **Ctrl+Shift+A** goes to the next approval or question waiting
+  for you, in any tab (so does clicking "needs you" in the status bar). There, Y allows, A allows
+  for the session, N denies (type why, then Enter), 1–9 pick an answer, Enter takes the plan's
+  recommended step and Esc goes back to your message. A card never takes the keyboard while
+  you're typing elsewhere, and ignores keys for a moment after it appears.
 - **Settings > Agents > Approve all tool calls by default** lets new sessions run tools without
   asking, including commands and file changes. Off by default; existing and resumed sessions
   are unchanged. Each session still has its own approval toggle.

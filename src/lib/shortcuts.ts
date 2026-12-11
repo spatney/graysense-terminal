@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { captureIdea, toggleSidePanel, zoomBy } from '../components/Overlays';
 import { captureNote, changeSettings, closeBay, focusBay, maximizeBay, newSession, newShell, setSide, toggleSide } from './api';
 import { focusComposer, openOverlay, useUi } from './store';
+import { goToWaiting } from './waiting';
 import type { LayoutId } from './types';
 
 const LAYOUTS: LayoutId[] = ['grid', 'focus', 'columns', 'rows'];
@@ -37,6 +38,7 @@ export function useShortcuts() {
       else if (ctrl && e.shiftKey && k === 'm') void toggleSide('memory');
       else if (ctrl && e.shiftKey && k === 'i') captureIdea();
       else if (ctrl && e.shiftKey && k === 's') captureNote();
+      else if (ctrl && e.shiftKey && k === 'a') goToWaiting();
       else if (ctrl && e.shiftKey && k === 'n') void newSession();
       else if (ctrl && e.shiftKey && k === 't') void newShell(focused && !focused.agent?.deferred ? focused.cwd : null);
       else if (ctrl && e.shiftKey && k === 'w' && focused) void closeBay(focused.id);

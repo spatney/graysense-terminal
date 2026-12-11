@@ -7,6 +7,7 @@ import { useImageUrl } from '../lib/images';
 import { focusComposer, openOverlay, type Overlay, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
 import type { SearchHit } from '../lib/types';
+import { nextWaiting, waitingPrompts } from '../lib/waiting';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { WorktreeDialog } from './lazy';
 
@@ -296,6 +297,7 @@ function useCommands(): Command[] {
     { id: 'note', label: 'Save a note', icon: 'bookmark', group: 'Start', keys: ['Ctrl', 'Shift', 'S'], run: () => setTimeout(() => captureNote()) },
     { id: 'p-notes', label: 'Show notes', icon: 'archive', group: 'Go', run: () => { localStorage.setItem('gs-memory-tab', 'notes'); void setSide('memory'); } },
     { id: 'search', label: 'Search sessions and files', icon: 'search', group: 'Go', keys: ['Ctrl', 'K'], run: () => setTimeout(() => openOverlay({ kind: 'search' })) },
+    ...(waitingPrompts(s.bays, s.transcripts).length ? [{ id: 'waiting', label: 'Go to what needs you', icon: 'bell-dot', group: 'Go', keys: ['Ctrl', 'Shift', 'A'], run: () => setTimeout(() => nextWaiting()) }] : []),
     { id: 'p-sessions', label: 'Show sessions', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => void setSide('sessions') },
     { id: 'p-missions', label: 'Show missions', icon: 'rocket', group: 'Go', run: () => void setSide('missions') },
     { id: 'p-memory', label: 'Show memory', icon: 'lightbulb-sparkle', group: 'Go', keys: ['Ctrl', 'Shift', 'M'], run: () => void setSide('memory') },
@@ -462,6 +464,17 @@ const SHEET: [string, [string[], string][]][] = [
       [['Ctrl', 'Alt', '1–9'], 'Go to bay'],
       [['Ctrl', 'Shift', '↵'], 'Maximize bay'],
       [['Ctrl', 'Shift', 'L'], 'Cycle layout'],
+    ],
+  ],
+  [
+    'Approvals and questions',
+    [
+      [['Ctrl', 'Shift', 'A'], 'Go to what needs you'],
+      [['Y'], 'Allow'],
+      [['A'], 'Allow for the session'],
+      [['N'], 'Deny, or say why'],
+      [['1–9'], 'Pick an answer'],
+      [['Esc'], 'Back to your message'],
     ],
   ],
   [

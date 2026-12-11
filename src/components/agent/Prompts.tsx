@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 import { act, openLink } from '../../lib/api';
-import { useArmed, usePromptFocus } from '../../lib/focus';
+import { isEditable, useArmed, useJumpTarget, usePromptFocus } from '../../lib/focus';
+import { focusComposer } from '../../lib/store';
 import type { AskItem, ElicitItem, FormField, ItemDto, PermissionDto, PlanItem, Reply, SwitchItem } from '../../lib/types';
 import { Markdown } from '../Markdown';
-import { Icon, Toggle } from '../ui';
+import { Icon, Kbd, Toggle } from '../ui';
 import { DiffView } from './DiffView';
 
 export function isPrompt(it: ItemDto): it is PermissionDto | AskItem | ElicitItem | PlanItem | SwitchItem {
@@ -14,20 +15,56 @@ function reply(bay: number, index: number, r: Reply) {
   return act({ type: 'reply', bay, index, reply: r });
 }
 
+type Keys = Record<string, (() => void) | false | undefined>;
+
+/** Answer a prompt from the keyboard while it has it (not while you type in one of its boxes). Esc goes back to the message box. */
+function promptKeys(bay: number, keys: Keys) {
+  return (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return;
+    const target = e.target as Element;
+    let run: (() => void) | false | undefined;
+    if (e.key === 'Escape') run = () => focusComposer(bay);
+    // A focused button answers Enter itself.
+    else if (!isEditable(target) && !(e.key === 'Enter' && target.closest('button, a'))) run = keys[e.key.toLowerCase()];
+    if (!run) return;
+    e.preventDefault();
+    e.stopPropagation();
+    run();
+  };
+}
+
+/** What a prompt's keys do, shown while it has the keyboard. */
+function KeyHints({ hints }: { hints: [string, string][] }) {
+  return (
+    <div className="qcard-keys" aria-hidden>
+      {hints.map(([k, what]) => (
+        <span key={k}>
+          <Kbd keys={[k]} /> {what}
+        </span>
+      ))}
+      <span>
+        <Kbd keys={['Esc']} /> Back to your message
+      </span>
+    </div>
+  );
+}
+
 function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: PermissionDto; cwd: string | null }) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const allow = useRef<HTMLButtonElement>(null);
-  const armed = usePromptFocus(bay, card, allow);
+  const why = useRef<HTMLInputElement>(null);
+  const armed = usePromptFocus(bay, index, card, allow);
   const decide = async (decision: 'once' | 'session' | 'reject') => {
-    if (!armed()) return;
+    if (!armed() || busy) return;
     setBusy(true);
     await reply(bay, index, { kind: 'permission', decision, feedback: decision === 'reject' ? feedback : null });
     setBusy(false);
   };
+  const keys = promptKeys(bay, { y: () => void decide('once'), a: p.canSession && (() => void decide('session')), n: () => why.current?.focus() });
   return (
-    <div ref={card} className="qcard attention" role="group" aria-label="Approval needed">
+    <div ref={card} className="qcard attention" role="group" aria-label="Approval needed" data-prompt={`${bay}:${index}`} onKeyDown={keys}>
       <div className="qcard-head">
         <Icon name="shield" />
         <span>
@@ -82,18 +119,20 @@ function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: Per
           </button>
         )}
         <input
+          ref={why}
           className="input"
           placeholder="Or tell Copilot what to do instead…"
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && feedback.trim()) void decide('reject');
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) void decide('reject');
           }}
         />
         <button type="button" className="btn danger" disabled={busy} onClick={() => void decide('reject')}>
           {feedback.trim() ? 'Deny and tell' : 'Deny'}
         </button>
       </div>
+      <KeyHints hints={[['Y', 'Allow'], ...(p.canSession ? [['A', 'Allow for session'] as [string, string]] : []), ['N', 'Deny, or say why']]} />
     </div>
   );
 }
@@ -103,10 +142,11 @@ function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
   const card = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const armed = usePromptFocus(bay, card, a.freeform ? input : first);
+  const armed = usePromptFocus(bay, index, card, a.freeform && !a.choices.length ? input : first);
   const send = (text: string, freeform: boolean) => armed() && text.trim() && void reply(bay, index, { kind: 'ask', answer: text.trim(), freeform });
+  const keys = promptKeys(bay, Object.fromEntries(a.choices.slice(0, 9).map((c, i) => [String(i + 1), () => send(c, false)])));
   return (
-    <div ref={card} className="qcard ask" role="group" aria-label="Copilot is asking">
+    <div ref={card} className="qcard ask" role="group" aria-label="Copilot is asking" data-prompt={`${bay}:${index}`} onKeyDown={keys}>
       <div className="qcard-head">
         <Icon name="question" />
         <span>Copilot is asking</span>
@@ -117,6 +157,11 @@ function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
           <div className="qcard-choices">
             {a.choices.map((c, i) => (
               <button key={c} ref={i === 0 ? first : undefined} type="button" className="qcard-choice" onClick={() => send(c, false)}>
+                {i < 9 && (
+                  <span className="qcard-num" aria-hidden>
+                    {i + 1}
+                  </span>
+                )}
                 {c}
               </button>
             ))}
@@ -138,6 +183,7 @@ function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
           </button>
         </div>
       )}
+      <KeyHints hints={a.choices.length ? [[a.choices.length > 1 ? `1–${Math.min(9, a.choices.length)}` : '1', 'Choose']] : []} />
     </div>
   );
 }
@@ -207,7 +253,10 @@ function FieldInput({ f, value, set }: { f: FormField; value: any; set: (v: any)
 function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }) {
   const [values, setValues] = useState<Record<string, any>>(() => Object.fromEntries(e.fields.map((f) => [f.key, initialValue(f)])));
   const [error, setError] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const none = useRef<HTMLElement>(null);
   const armed = useArmed();
+  useJumpTarget(bay, index, card, none);
   const answer = (r: Reply) => armed() && void reply(bay, index, r);
   const submit = () => {
     const content: Record<string, any> = {};
@@ -219,8 +268,21 @@ function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }
     }
     answer({ kind: 'elicit', action: 'accept', content });
   };
+  const keys = promptKeys(bay, {});
   return (
-    <div className="qcard ask" role="group" aria-label="Input requested">
+    <div
+      ref={card}
+      className="qcard ask"
+      role="group"
+      aria-label="Input requested"
+      data-prompt={`${bay}:${index}`}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && !e.url) {
+          ev.preventDefault();
+          submit();
+        } else keys(ev);
+      }}
+    >
       <div className="qcard-head">
         <Icon name="edit" />
         <span>
@@ -273,6 +335,7 @@ function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }
           </>
         )}
       </div>
+      <KeyHints hints={e.url ? [] : [['Ctrl+↵', 'Submit']]} />
     </div>
   );
 }
@@ -286,10 +349,16 @@ const ACTION_LABEL: Record<string, string> = {
 function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
   const [feedback, setFeedback] = useState('');
   const [full, setFull] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
   const armed = useArmed();
+  useJumpTarget(bay, index, card, main);
   const answer = (r: Reply) => armed() && void reply(bay, index, r);
+  const best = p.actions.includes(p.recommended ?? '') ? p.recommended! : p.actions[0];
+  const approve = () => best && answer({ kind: 'plan', approved: true, action: best, feedback });
+  const keys = promptKeys(bay, { enter: approve });
   return (
-    <div className="qcard ask" role="group" aria-label="Plan ready">
+    <div ref={card} className="qcard ask" role="group" aria-label="Plan ready" data-prompt={`${bay}:${index}`} onKeyDown={keys}>
       <div className="qcard-head">
         <Icon name="checklist" />
         <span>Plan ready for review</span>
@@ -301,11 +370,23 @@ function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
             {full ? 'Show the summary' : 'Read the full plan'}
           </button>
         )}
-        <textarea className="textarea" rows={2} placeholder="Feedback, or what to change (optional)" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+        <textarea
+          className="textarea"
+          rows={2}
+          placeholder="Feedback, or what to change (optional)"
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              approve();
+            }
+          }}
+        />
       </div>
       <div className="qcard-foot">
         {p.actions.map((a) => (
-          <button key={a} type="button" className={`btn ${a === p.recommended || (!p.recommended && a === p.actions[0]) ? 'primary' : ''}`} onClick={() => answer({ kind: 'plan', approved: true, action: a, feedback })}>
+          <button key={a} ref={a === best ? main : undefined} type="button" className={`btn ${a === best ? 'primary' : ''}`} onClick={() => answer({ kind: 'plan', approved: true, action: a, feedback })}>
             {ACTION_LABEL[a] ?? `Approve · ${a}`}
           </button>
         ))}
@@ -313,15 +394,20 @@ function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
           Keep planning
         </button>
       </div>
+      <KeyHints hints={best ? [['↵', ACTION_LABEL[best] ?? 'Approve']] : []} />
     </div>
   );
 }
 
 function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }) {
+  const card = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
   const armed = useArmed();
+  useJumpTarget(bay, index, card, main);
   const answer = (r: Reply) => armed() && void reply(bay, index, r);
+  const keys = promptKeys(bay, { y: () => answer({ kind: 'switch', choice: 'yes' }), n: () => answer({ kind: 'switch', choice: 'no' }) });
   return (
-    <div className="qcard attention" role="group" aria-label="Model unavailable">
+    <div ref={card} className="qcard attention" role="group" aria-label="Model unavailable" data-prompt={`${bay}:${index}`} onKeyDown={keys}>
       <div className="qcard-head">
         <Icon name="arrow-swap" />
         <span>Switch models?</span>
@@ -330,7 +416,7 @@ function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }
         <Markdown text={s.text} />
       </div>
       <div className="qcard-foot">
-        <button type="button" className="btn primary" onClick={() => answer({ kind: 'switch', choice: 'yes' })}>
+        <button ref={main} type="button" className="btn primary" onClick={() => answer({ kind: 'switch', choice: 'yes' })}>
           Switch to Auto
         </button>
         <button type="button" className="btn" onClick={() => answer({ kind: 'switch', choice: 'always' })}>
@@ -340,6 +426,7 @@ function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }
           No
         </button>
       </div>
+      <KeyHints hints={[['Y', 'Switch to Auto'], ['N', 'No']]} />
     </div>
   );
 }

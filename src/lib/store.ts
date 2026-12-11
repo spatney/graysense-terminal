@@ -75,6 +75,8 @@ interface UiState {
   captureTick: number;
   /** Focus a bay's composer (bumped to re-trigger). */
   focusTick: Record<BayId, number>;
+  /** A waiting prompt to scroll to and give the keyboard (Ctrl+Shift+A, the status bar). */
+  promptTick: { bay: BayId; index: number; n: number } | null;
 }
 
 const empty = {
@@ -108,6 +110,7 @@ export const useUi = create<UiState>(() => ({
   revealEdit: false,
   captureTick: 0,
   focusTick: {},
+  promptTick: null,
 }));
 
 /** App fields shown ahead of the core (the latest change asked for), and the core's own latest app. */
@@ -237,6 +240,11 @@ export function setDraft(bay: BayId, text: string) {
 
 export function focusComposer(bay: BayId) {
   useUi.setState((s) => ({ focusTick: { ...s.focusTick, [bay]: (s.focusTick[bay] ?? 0) + 1 } }));
+}
+
+/** Scroll to the prompt at `index` in `bay` and give it the keyboard. */
+export function revealPrompt(bay: BayId, index: number) {
+  useUi.setState((s) => ({ promptTick: { bay, index, n: (s.promptTick?.n ?? 0) + 1 } }));
 }
 
 /** Put `text` in a bay's message box, above anything being written there, and focus it. */

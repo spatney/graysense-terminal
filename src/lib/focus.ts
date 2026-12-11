@@ -74,7 +74,7 @@ export function useArmed(): () => boolean {
  * just as it appears (the page shifting under the pointer, Enter meant for the message box) is
  * ignored.
  */
-export function usePromptFocus(bay: BayId, card: React.RefObject<HTMLElement | null>, target: React.RefObject<HTMLElement | null>): () => boolean {
+export function usePromptFocus(bay: BayId, index: number, card: React.RefObject<HTMLElement | null>, target: React.RefObject<HTMLElement | null>): () => boolean {
   const armed = useArmed();
   const tried = useRef(false);
   useEffect(() => {
@@ -84,5 +84,23 @@ export function usePromptFocus(bay: BayId, card: React.RefObject<HTMLElement | n
     if (target.current && mayClaimFocus(bay, card.current)) target.current.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useJumpTarget(bay, index, card, target);
   return armed;
+}
+
+/** Scroll to a prompt and give its main control the keyboard when you jump to it (`revealPrompt`). */
+export function useJumpTarget(bay: BayId, index: number, card: React.RefObject<HTMLElement | null>, target: React.RefObject<HTMLElement | null>) {
+  const jump = useUi((s) => (s.promptTick?.bay === bay && s.promptTick.index === index ? s.promptTick.n : 0));
+  useEffect(() => {
+    if (!jump) return;
+    // After its bay is shown and the conversation has put its scroll back.
+    const f = requestAnimationFrame(() => {
+      const el = card.current;
+      el?.scrollIntoView?.({ block: 'nearest' });
+      (target.current ?? el?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus({ preventScroll: true });
+      useUi.setState((s) => (s.promptTick?.n === jump ? { promptTick: null } : {}));
+    });
+    return () => cancelAnimationFrame(f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump]);
 }
