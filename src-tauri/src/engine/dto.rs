@@ -13,8 +13,12 @@ use crate::agent::forms::Field;
 use crate::agent::{self, AgentView, BayId, Item, Level, Mode, Status, ToolState};
 use crate::memory::{Kind, Memory, Origin, Proposal, Scope, State as MemState};
 
-/// Longest tool output or result sent to the UI (the tail of output, the head of results).
+/// Longest tool result sent to the UI (its head).
 const MAX_OUTPUT: usize = 24 * 1024;
+/// Longest stretch of a tool's output the UI holds. Past it, the start is cut away a step at a
+/// time, so between cuts the output only grows and goes to the UI as what was added.
+const OUTPUT_WINDOW: usize = 32 * 1024;
+const OUTPUT_STEP: usize = 16 * 1024;
 /// Longest string inside tool arguments or permission requests.
 const MAX_ARG: usize = 16 * 1024;
 
@@ -145,16 +149,19 @@ fn hunk_counts(line: &str) -> Option<(u32, u32)> {
     Some((count(old)?, count(new)?))
 }
 
-/// `s` cut to at most `max` bytes (on a character boundary), keeping the end.
-pub fn clip_tail(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.to_owned();
+/// The end of a tool's output that the UI shows, `dropped` bytes having been cut from the start of
+/// `output` already. The cut is a multiple of a step, so it stays put while the output grows.
+pub fn output_view(output: &str, dropped: usize) -> String {
+    let total = dropped + output.len();
+    if total <= OUTPUT_WINDOW {
+        return output.to_owned();
     }
-    let mut start = s.len() - max;
-    while !s.is_char_boundary(start) {
+    let cut = ((total - OUTPUT_WINDOW) / OUTPUT_STEP + 1) * OUTPUT_STEP;
+    let mut start = cut.saturating_sub(dropped).min(output.len());
+    while !output.is_char_boundary(start) {
         start += 1;
     }
-    format!("… ({start} earlier characters)\n{}", &s[start..])
+    format!("… ({cut} earlier characters)\n{}", &output[start..])
 }
 
 /// A copy of `v` with long strings clipped, for showing arguments.
@@ -434,7 +441,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
                     ToolState::Failed => "failed",
                 },
                 progress: c.progress.clone(),
-                output: clip_tail(&c.output, MAX_OUTPUT),
+                output: output_view(&c.output, c.dropped),
                 result: if diff.is_some() { None } else { c.result.as_deref().map(|r| clip_head(r, MAX_OUTPUT)) },
                 error: c.error.clone(),
                 files: c.files.clone(),
@@ -556,30 +563,101 @@ pub struct TranscriptPatch {
     /// The transcript's length now (the UI drops anything past it).
     pub len: usize,
     pub items: Vec<(usize, ItemDto)>,
+    /// Text added to the end of items the UI has, as they stream in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub appends: Vec<Append>,
 }
 
-/// What the UI has of one transcript: each item's fingerprint when it was last sent.
+/// `text` goes on the end of item `i`'s `field`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Append {
+    pub i: usize,
+    pub field: &'static str,
+    pub text: String,
+}
+
+/// What the UI has of one item.
+#[derive(Clone, Copy)]
+struct SentItem {
+    /// The item's fingerprint when it was sent.
+    fp: u64,
+    /// A fingerprint of everything but the text that streams into it.
+    meta: u64,
+    /// That text's length, and a hash of it.
+    text: Option<(usize, u64)>,
+}
+
+fn hash_all(s: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+/// A fingerprint of everything in an item but the text that streams into it, and that text as
+/// the UI has it (its field and value), for items that have one.
+fn split(item: &Item) -> (u64, Option<(&'static str, std::borrow::Cow<'_, str>)>) {
+    let mut h = DefaultHasher::new();
+    std::mem::discriminant(item).hash(&mut h);
+    match item {
+        Item::Assistant { text, done } | Item::Reasoning { text, done } => {
+            done.hash(&mut h);
+            (h.finish(), Some(("text", text.as_str().into())))
+        }
+        Item::Tool(c) => {
+            (c.state as u8).hash(&mut h);
+            c.progress.hash(&mut h);
+            c.result.as_ref().map(|r| r.len()).hash(&mut h);
+            c.error.hash(&mut h);
+            c.files.len().hash(&mut h);
+            c.lines.hash(&mut h);
+            c.elapsed.map(f32::to_bits).hash(&mut h);
+            c.has_app.hash(&mut h);
+            c.intention.hash(&mut h);
+            (h.finish(), Some(("output", output_view(&c.output, c.dropped).into())))
+        }
+        _ => (fingerprint(item), None),
+    }
+}
+
+/// What the UI has of one transcript.
 #[derive(Default)]
-pub struct SentItems(Vec<u64>);
+pub struct SentItems(Vec<SentItem>);
 
 impl SentItems {
     /// The items that changed since the last patch (all of them when `full`); None when nothing did.
+    /// An item whose only change is text added to its end (an answer or a command's output as it
+    /// streams in) is sent as that text.
     pub fn patch(&mut self, bay: BayId, items: &[Item], full: bool) -> Option<TranscriptPatch> {
         let mut out = Vec::new();
+        let mut appends = Vec::new();
         for (i, item) in items.iter().enumerate() {
             let fp = fingerprint(item);
-            if full || self.0.get(i) != Some(&fp) {
-                out.push((i, item_dto(item)));
-                if i < self.0.len() {
-                    self.0[i] = fp;
-                } else {
-                    self.0.push(fp);
-                }
+            let before = self.0.get(i).copied();
+            if !full && before.is_some_and(|s| s.fp == fp) {
+                continue;
+            }
+            let (meta, text) = split(item);
+            let grown = match (before, &text) {
+                (Some(b), Some((field, t))) if !full && b.meta == meta => match b.text {
+                    Some((len, hash)) if t.len() > len && t.is_char_boundary(len) && hash_all(&t[..len]) == hash => Some(Append { i, field, text: t[len..].to_owned() }),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match grown {
+                Some(a) => appends.push(a),
+                None => out.push((i, item_dto(item))),
+            }
+            let now = SentItem { fp, meta, text: text.map(|(_, t)| (t.len(), hash_all(&t))) };
+            if i < self.0.len() {
+                self.0[i] = now;
+            } else {
+                self.0.push(now);
             }
         }
         let shrank = self.0.len() > items.len();
         self.0.truncate(items.len());
-        (full || shrank || !out.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), items: out })
+        (full || shrank || !out.is_empty() || !appends.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), items: out, appends })
     }
 }
 
@@ -1410,8 +1488,12 @@ mod tests {
     fn clipping_keeps_the_right_end_on_char_boundaries() {
         let s = "héllo wörld";
         assert!(clip_head(s, 2).starts_with('h'));
-        assert!(clip_tail(s, 3).ends_with("rld"));
         assert_eq!(clip_head("short", 10), "short");
+        // A long output keeps its end, cut where a character starts (here "ö" straddles the cut).
+        let long = format!("{}ö{}", "a".repeat(OUTPUT_STEP - 1), "b".repeat(OUTPUT_WINDOW - 2));
+        let shown = output_view(&long, 0);
+        assert_eq!(shown, format!("… ({OUTPUT_STEP} earlier characters)\n{}", "b".repeat(OUTPUT_WINDOW - 2)));
+        assert_eq!(output_view("short", 0), "short");
     }
 
     #[test]
@@ -1419,6 +1501,76 @@ mod tests {
         // "é" is 2 bytes but 1 UTF-16 unit; "🐟" is 4 bytes and 2 units.
         assert_eq!(utf16_ranges("é ab", &[3..5]), vec![(2, 4)]);
         assert_eq!(utf16_ranges("🐟x", &[4..5]), vec![(2, 3)]);
+    }
+
+    /// What the UI has of `items` after `patch` (as the store folds it in).
+    fn fold(ui: &mut Vec<Value>, p: &TranscriptPatch) {
+        ui.truncate(p.len);
+        for (i, item) in &p.items {
+            let v = serde_json::to_value(item).unwrap();
+            if *i < ui.len() {
+                ui[*i] = v;
+            } else {
+                ui.push(v);
+            }
+        }
+        for a in &p.appends {
+            let s = ui[a.i][a.field].as_str().unwrap().to_owned() + &a.text;
+            ui[a.i][a.field] = Value::String(s);
+        }
+    }
+
+    #[test]
+    fn a_streaming_answer_goes_out_as_what_was_added() {
+        let mut items = vec![Item::User { text: "Explain".into(), files: vec![], took: None, event_id: None }, Item::Assistant { text: "The build".into(), done: false }];
+        let mut sent = SentItems::default();
+        let mut ui = Vec::new();
+        fold(&mut ui, &sent.patch(1, &items, true).unwrap());
+        // More text: only what was added goes out.
+        let Item::Assistant { text, .. } = &mut items[1] else { unreachable!() };
+        text.push_str(" runs in three stages.");
+        let p = sent.patch(1, &items, false).unwrap();
+        assert!(p.items.is_empty());
+        assert_eq!(p.appends, vec![Append { i: 1, field: "text", text: " runs in three stages.".into() }]);
+        fold(&mut ui, &p);
+        // Nothing new: nothing goes out.
+        assert!(sent.patch(1, &items, false).is_none());
+        // Done (and its text replaced by the final one): the whole answer goes out once.
+        items[1] = Item::Assistant { text: "The build runs in 3 stages.".into(), done: true };
+        let p = sent.patch(1, &items, false).unwrap();
+        assert_eq!((p.items.len(), p.appends.len()), (1, 0));
+        fold(&mut ui, &p);
+        assert_eq!(ui[1]["text"], "The build runs in 3 stages.");
+    }
+
+    #[test]
+    fn a_command_s_output_goes_out_as_what_was_added_between_cuts() {
+        let mut items = vec![tool_card("powershell", ToolState::Running, "")];
+        let mut sent = SentItems::default();
+        let mut ui = Vec::new();
+        fold(&mut ui, &sent.patch(1, &items, true).unwrap());
+        let mut full = 0;
+        let mut bytes = 0;
+        for n in 0..200 {
+            let Item::Tool(c) = &mut items[0] else { unreachable!() };
+            c.output.push_str(&format!("line {n:03} {}\n", "x".repeat(1000)));
+            // As the core keeps its own copy short.
+            if c.output.len() > 96_000 {
+                let cut = c.output.len() - 64_000;
+                c.output.drain(..cut);
+                c.dropped += cut;
+            }
+            let p = sent.patch(1, &items, false).unwrap();
+            full += p.items.len();
+            bytes += p.appends.iter().map(|a| a.text.len()).sum::<usize>() + p.items.len() * OUTPUT_WINDOW;
+            fold(&mut ui, &p);
+            // What the UI has is always what it would get whole.
+            let Item::Tool(c) = &items[0] else { unreachable!() };
+            assert_eq!(ui[0]["output"], output_view(&c.output, c.dropped), "after line {n}");
+        }
+        // About 200 KB of output: the whole item went out only at the cuts, a step (16 KB) apart.
+        assert!(full <= 13, "{full} whole updates");
+        assert!(bytes < 650_000, "{bytes} bytes");
     }
 
     fn tool_card(name: &str, state: ToolState, result: &str) -> Item {
@@ -1431,6 +1583,7 @@ mod tests {
             state,
             progress: None,
             output: String::new(),
+            dropped: 0,
             result: Some(result.into()),
             error: None,
             exit_code: None,

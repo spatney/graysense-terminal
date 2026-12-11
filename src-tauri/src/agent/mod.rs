@@ -153,6 +153,8 @@ pub struct ToolCard {
     pub state: ToolState,
     pub progress: Option<String>,
     pub output: String,
+    /// Bytes cut from the start of `output` to keep it short.
+    pub dropped: usize,
     pub result: Option<String>,
     pub error: Option<String>,
     /// What a shell command exited with (the runtime counts a non-zero exit as a finished step).
@@ -1250,6 +1252,7 @@ impl AgentView {
                     state: ToolState::Running,
                     progress: None,
                     output: String::new(),
+                    dropped: 0,
                     result: None,
                     error: None,
                     exit_code: None,
@@ -1280,6 +1283,7 @@ impl AgentView {
                         let cut = card.output.len() - 64_000;
                         let cut = (cut..card.output.len()).find(|i| card.output.is_char_boundary(*i)).unwrap_or(cut);
                         card.output.drain(..cut);
+                        card.dropped += cut;
                     }
                 }
             }

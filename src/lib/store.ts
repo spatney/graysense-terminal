@@ -129,6 +129,7 @@ export function applyUpdate(u: UiUpdate) {
       for (const p of u.transcripts ?? []) {
         const arr = (t[p.bay] ?? []).slice(0, p.len);
         for (const [i, item] of p.items) arr[i] = item;
+        for (const a of p.appends ?? []) if (arr[a.i]) arr[a.i] = appended(arr[a.i], a.field, a.text);
         t[p.bay] = arr;
       }
       if (u.bays) {
@@ -161,6 +162,12 @@ export function applyUpdate(u: UiUpdate) {
 function mergeDraft(text: string, draft: string | undefined): string {
   if (!draft?.trim() || draft.trim() === text.trim()) return text;
   return `${text}\n\n${draft}`;
+}
+
+/** `item` with `text` added to the end of its `field` (an answer or a command's output streaming in). */
+function appended(item: ItemDto, field: string, text: string): ItemDto {
+  const fields = item as unknown as Record<string, unknown>;
+  return typeof fields[field] === 'string' ? ({ ...fields, [field]: fields[field] + text } as unknown as ItemDto) : item;
 }
 
 let localToast = -1;

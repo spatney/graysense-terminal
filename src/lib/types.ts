@@ -355,6 +355,8 @@ export interface TranscriptPatch {
   bay: BayId;
   len: number;
   items: [number, ItemDto][];
+  /** Text added to the end of items the store has, as they stream in. */
+  appends?: { i: number; field: 'text' | 'output'; text: string }[];
 }
 
 export type MissionStatus = 'idea' | 'active' | 'review' | 'done';
