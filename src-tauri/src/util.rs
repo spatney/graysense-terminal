@@ -218,6 +218,30 @@ fn prune_pasted_images(dir: &Path, keep: std::time::Duration) {
     }
 }
 
+/// A file attached with some of its lines is written the way people and tools name a place in a
+/// file: `C:\code\app.ts:12-30` (`:12` for one line). A Windows file name can't hold `:`, so a range
+/// after the last one is lines. Returns the file and its lines (1-based, inclusive).
+pub fn split_lines(p: &Path) -> (PathBuf, Option<(u32, u32)>) {
+    let s = p.to_string_lossy();
+    if let Some((file, range)) = s.rsplit_once(':') {
+        let (a, b) = range.split_once('-').unwrap_or((range, range));
+        let digits = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
+        if file.len() > 2 && digits(a) && digits(b) {
+            if let (Ok(start), Ok(end)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                if start >= 1 && end >= start {
+                    return (PathBuf::from(file), Some((start, end)));
+                }
+            }
+        }
+    }
+    (p.to_path_buf(), None)
+}
+
+/// `path` with lines `start`–`end` after it (see [`split_lines`]).
+pub fn with_lines(path: &str, start: u64, end: u64) -> String {
+    if start == end { format!("{path}:{start}") } else { format!("{path}:{start}-{end}") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,4 +330,15 @@ mod tests {
         assert!([&first, &second, &third, &other].iter().all(|p| p.exists()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
+
+    #[test]
+    fn lines_of_a_file_ride_after_its_path() {
+        assert_eq!(split_lines(Path::new(r"C:\code\app.ts:12-30")), (PathBuf::from(r"C:\code\app.ts"), Some((12, 30))));
+        assert_eq!(split_lines(Path::new(r"C:\code\app.ts:7")), (PathBuf::from(r"C:\code\app.ts"), Some((7, 7))));
+        // A plain path, a drive, a backwards range, line 0 or a sign aren't lines.
+        for p in [r"C:\code\app.ts", r"C:\code\app.ts:30-12", r"C:\code\app.ts:0", r"C:\code\app.ts:+4", "C:5"] {
+            assert_eq!(split_lines(Path::new(p)), (PathBuf::from(p), None), "{p}");
+        }
+        assert_eq!(with_lines(r"C:\a.rs", 3, 9), r"C:\a.rs:3-9");
+        assert_eq!(with_lines(r"C:\a.rs", 4, 4), r"C:\a.rs:4");
+    }}

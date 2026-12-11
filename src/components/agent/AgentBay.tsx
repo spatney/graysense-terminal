@@ -5,6 +5,7 @@ import type { BayDto, ItemDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
 import { statusClass } from '../Strip';
 import { Icon, type MenuItem, showMenu } from '../ui';
+import { InBay } from './bay';
 import { Composer } from './Composer';
 import { Dock } from '../lazy';
 import { Hero } from './Hero';
@@ -148,7 +149,7 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
 
   const empty = items.length === 0 && !agent.status.busy;
   return (
-    <>
+    <InBay.Provider value={bay.id}>
       <BayHead bay={bay} />
       <div className="agent">
         {empty ? (
@@ -166,6 +167,6 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
         )}
       </div>
       {agent.rewind && <RewindDialog key={`${agent.rewind.index}:${agent.rewind.then}:${agent.rewind.model ?? ''}`} bay={bay} rewind={agent.rewind} />}
-    </>
+    </InBay.Provider>
   );
 }

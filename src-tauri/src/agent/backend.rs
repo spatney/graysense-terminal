@@ -744,11 +744,14 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                         let attachments = files
                             .into_iter()
                             .map(|path| {
+                                // A file can come with some of its lines (`app.ts:12-30`).
+                                let (path, lines) = crate::util::split_lines(&path);
                                 let display_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                                 if path.is_dir() {
                                     github_copilot_sdk::Attachment::Directory { path, display_name }
                                 } else {
-                                    github_copilot_sdk::Attachment::File { path, display_name, line_range: None }
+                                    let line_range = lines.map(|(start, end)| github_copilot_sdk::AttachmentLineRange { start, end });
+                                    github_copilot_sdk::Attachment::File { path, display_name, line_range }
                                 }
                             })
                             .collect();

@@ -80,7 +80,10 @@ back; **Settings > Agents** shows the account Copilot works as.
   the session holds before compacting (Auto, the standard size such as 200K, or the long one
   such as 1M; the picker says when the long window costs more per token). Change them
   mid-session, or make them what new sessions start with (Settings > Agents has the defaults).
-- Attach files by dropping them on an agent, with the + button, or `/attach <path>`.
+- Attach files by dropping them on an agent, with the + button, or `/attach <path>`. To attach just
+  part of a file, select its lines in a diff or in the Files preview and choose **Attach lines
+  12–30**; the agent gets those lines. Select text in an answer or a step and **Quote in reply**
+  puts it in the message box, quoted (code and output as a code block).
   Type **@** in a message to autocomplete paths from the session folder (the default folder
   before a session has its own folder). Use Up/Down and Tab/Enter to select, navigate folders,
   or Esc to dismiss.

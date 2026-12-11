@@ -4,6 +4,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { applyUpdate, fillDraft, focusComposer, holdApp, openOverlay, patchAgent, releaseApp, toast, useUi } from './store';
 import { plural, shortPath } from './format';
+import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
 import { applied } from './perf';
 import type { Action, AppDto, BayId, DirEntry, LayoutId, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
@@ -109,6 +110,13 @@ export async function restartToUpdate() {
   }
 }
 
+/** Attach a file (or some of its `lines`) to the message being written in `bay`, and go to it. */
+export async function attachTo(bay: BayId, path: string, lines?: Lines | null) {
+  const p = lines ? withLines(path, lines) : path;
+  if ((await act({ type: 'attach', bay, paths: [p] })) === undefined) return;
+  focusComposer(bay);
+  toast('ok', `Attached ${chipName(p)}`);
+}
 /** Open a saved workspace beside the open tabs, or (`replace`) instead of them, asking first if agents are working. */
 export async function openWorkspace(name: string, replace = false) {
   const r = await act<{ working: number } | null>({ type: 'workspaceOpen', name, replace });

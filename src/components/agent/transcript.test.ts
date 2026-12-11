@@ -5,7 +5,7 @@ import { act } from '../../lib/api';
 import { applyUpdate, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, ItemDto, MemoryDto, ToolDto } from '../../lib/types';
 import { findHits, matcher, rangesIn } from './find';
-import { Transcript, group } from './Transcript';
+import { Transcript, group, quotable } from './Transcript';
 
 vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), act: vi.fn() }));
 
@@ -497,5 +497,35 @@ describe('a message waiting for the agent', () => {
       { type: 'queueEdit', bay: 1, key: 7 },
       { type: 'queueRemove', bay: 1, key: 7 },
     ]);
+  });
+});
+
+describe('quoting a selection in a reply', () => {
+  const select = (from: Node, a: number, to: Node, b: number) => {
+    const r = document.createRange();
+    r.setStart(from, a);
+    r.setEnd(to, b);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+    return sel;
+  };
+
+  it('quotes prose from an answer and fences output from a step, but not your messages or diffs', () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<div class="user-bubble">Fix the build</div>' +
+      '<div class="answer"><p>Clear the cache.</p><p>Then retry.</p></div>' +
+      '<div class="step-detail"><div class="well"><pre>npm ERR! missing script: build</pre></div><div class="diff-view"><pre>+ added</pre></div></div>';
+    document.body.append(root);
+    const [first, second] = root.querySelectorAll('.answer p');
+    expect(quotable(root, select(first.firstChild!, 0, second.firstChild!, 11))?.text).toBe('> Clear the cache.Then retry.');
+    const out = root.querySelector('.well pre')!.firstChild!;
+    expect(quotable(root, select(out, 0, out, 8))?.text).toBe('```\nnpm ERR!\n```');
+    const mine = root.querySelector('.user-bubble')!.firstChild!;
+    expect(quotable(root, select(mine, 0, mine, 3))).toBeNull();
+    const diff = root.querySelector('.diff-view pre')!.firstChild!;
+    expect(quotable(root, select(diff, 0, diff, 7))).toBeNull();
+    root.remove();
   });
 });

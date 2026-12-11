@@ -92,6 +92,30 @@
   background: var(--elev-2);
 }
 
+/* Quote a selection in your reply. */
+.quote-btn {
+  position: fixed;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--elev);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  animation: riseIn 0.12s var(--ease-out) both;
+}
+
+.quote-btn:hover {
+  color: var(--text);
+  background: var(--elev-2);
+}
 /* ------------------------------------------------------------------ turns */
 
 .turn {

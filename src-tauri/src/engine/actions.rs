@@ -372,7 +372,12 @@ impl Core {
             Action::Attach { bay, paths } => {
                 let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
                 let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-                if let Some(p) = paths.iter().find(|p| !p.exists()) {
+                // A file can come with some of its lines (`app.ts:12-30`).
+                let missing = |p: &PathBuf| match crate::util::split_lines(p) {
+                    (file, Some(_)) => !file.is_file(),
+                    (file, None) => !file.exists(),
+                };
+                if let Some(p) = paths.iter().find(|p| missing(p)) {
                     return Err(format!("Couldn't attach {}: the path doesn't exist or isn't accessible.", p.display()));
                 }
                 for p in paths {

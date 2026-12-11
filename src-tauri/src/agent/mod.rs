@@ -1159,7 +1159,16 @@ impl AgentView {
                     let files = d
                         .get("attachments")
                         .and_then(|a| a.as_array())
-                        .map(|list| list.iter().filter_map(|a| s(a, "path").or_else(|| s(a, "displayName"))).collect())
+                        .map(|list| {
+                            list.iter()
+                                .filter_map(|a| {
+                                    let p = s(a, "path").or_else(|| s(a, "displayName"))?;
+                                    // Some of a file's lines read as they were attached (`app.ts:12-30`).
+                                    let lines = a.get("lineRange").and_then(|r| Some((r.get("start")?.as_u64()?, r.get("end")?.as_u64()?)));
+                                    Some(lines.map_or_else(|| p.clone(), |(start, end)| crate::util::with_lines(&p, start, end)))
+                                })
+                                .collect()
+                        })
                         .unwrap_or_default();
                     // A reopened session is named after its first message, as it was when new.
                     if self.title.is_none() {
@@ -1667,9 +1676,10 @@ mod tests {
             json!({ "content": "What's wrong here?", "attachments": [
                 { "type": "file", "path": r"C:\shots\error.png", "displayName": "error.png" },
                 { "type": "selection", "filePath": r"C:\code\app\main.rs", "displayName": "main.rs:3-9" },
+                { "type": "file", "path": r"C:\code\app\lib.rs", "displayName": "lib.rs", "lineRange": { "start": 12, "end": 30 } },
             ] }),
         ));
-        assert!(matches!(v.items.first(), Some(Item::User { files, .. }) if files == &[r"C:\shots\error.png", "main.rs:3-9"]));
+        assert!(matches!(v.items.first(), Some(Item::User { files, .. }) if files == &[r"C:\shots\error.png", "main.rs:3-9", r"C:\code\app\lib.rs:12-30"]));
         // Moved to another folder (the runtime says so first, then again with the git details).
         v.apply(&ev("2", "session.context_changed", json!({ "cwd": r"C:\code\web", "pendingGitContext": true })));
         v.apply(&ev("3", "session.context_changed", json!({ "cwd": r"C:\code\web", "branch": "main" })));

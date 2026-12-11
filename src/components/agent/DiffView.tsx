@@ -1,7 +1,9 @@
-import { memo, useMemo, useState } from 'react';
-import { act } from '../../lib/api';
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { act, attachTo } from '../../lib/api';
+import { type Lines as LineRange, linesText } from '../../lib/lines';
 import { highlightLines, langOf, useHighlighter } from '../../lib/highlight';
 import { Icon, copyText } from '../ui';
+import { InBay } from './bay';
 import { DIFF_PREVIEW as PREVIEW, parseUnifiedDiff, shownPath, type DiffFile, type DiffHunk } from './diff';
 
 const STATUS: Record<DiffFile['status'], string | null> = { added: 'New file', deleted: 'Deleted', renamed: 'Renamed', modified: null };
@@ -50,7 +52,7 @@ function Hunk({ hunk, lang, limit }: { hunk: DiffHunk; lang: string | undefined;
             <td className="diff-code">{l.text}</td>
           </tr>
         ) : (
-          <tr key={i} className={`diff-row ${l.kind}`}>
+          <tr key={i} className={`diff-row ${l.kind}`} data-new={l.newNo ?? undefined}>
             <td className="diff-no">{l.oldNo}</td>
             <td className="diff-no">{l.newNo}</td>
             <td className="diff-code">
@@ -79,6 +81,33 @@ function Lines({ text }: { text: string }) {
   );
 }
 
+/** The lines of the changed file a selection in a diff covers (removed lines have none there). */
+export function selectedDiffLines(root: Element, sel: Selection | null): { file: number; lines: LineRange } | null {
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  const rowOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>('tr.diff-row') ?? null;
+  const first = rowOf(r.startContainer);
+  const last = rowOf(r.endContainer);
+  const table = first?.closest<HTMLElement>('table.diff-table');
+  if (!first || !last || !table || !root.contains(table) || last.closest('table') !== table) return null;
+  const rows = Array.from(table.querySelectorAll<HTMLElement>('tr.diff-row'));
+  const i = rows.indexOf(first);
+  let j = rows.indexOf(last);
+  // A drag that stops before a row's text (on its numbers, or just after its sign) leaves the row out.
+  const code = last.querySelector('.diff-code');
+  if (j > i && code) {
+    const lead = document.createRange();
+    lead.setStart(code, 0);
+    if (code.contains(r.endContainer)) lead.setEnd(r.endContainer, r.endOffset);
+    if (!code.contains(r.endContainer) || !lead.toString().slice(1)) j -= 1;
+  }
+  const nos = rows
+    .slice(i, j + 1)
+    .map((row) => Number(row.dataset.new))
+    .filter((n) => n > 0);
+  return nos.length ? { file: Number(table.dataset.file), lines: [Math.min(...nos), Math.max(...nos)] } : null;
+}
+
 interface DiffViewProps {
   diff: string;
   /** The session's folder: files in it show by their path in it. */
@@ -96,12 +125,28 @@ export const DiffView = memo(function DiffView({ diff, cwd, truncated, note, ope
   const files = useMemo(() => parseUnifiedDiff(diff), [diff]);
   const [all, setAll] = useState(false);
   const [wrap, setWrap] = useState(false);
+  // Lines picked out by selecting them, to attach to the session's message.
+  const bay = useContext(InBay);
+  const root = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState<{ file: number; lines: LineRange } | null>(null);
+  const pick = () => {
+    if (bay != null && openable && root.current) setPicked(selectedDiffLines(root.current, window.getSelection()));
+  };
+  useEffect(() => {
+    if (!picked) return;
+    const check = () => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !root.current?.contains(s.anchorNode)) setPicked(null);
+    };
+    document.addEventListener('selectionchange', check);
+    return () => document.removeEventListener('selectionchange', check);
+  }, [picked]);
   if (!files.length) return <Lines text={diff} />;
   const total = files.reduce((n, f) => n + f.hunks.reduce((m, h) => m + h.lines.length, 0), 0);
   let budget = all ? Number.POSITIVE_INFINITY : PREVIEW;
   const remark = note ?? (truncated ? (openable ? 'Diff shortened — open the file to see everything.' : "Diff shortened — the rest isn't shown.") : null);
   return (
-    <div className={`diff-view ${wrap ? 'wrap' : ''}`}>
+    <div ref={root} className={`diff-view ${wrap ? 'wrap' : ''}`} onMouseUp={pick} onKeyUp={pick}>
       {files.map((f, fi) => {
         const p = shownPath(f.path, cwd);
         const status = STATUS[f.status];
@@ -117,6 +162,21 @@ export const DiffView = memo(function DiffView({ diff, cwd, truncated, note, ope
               </span>
               <Stats added={f.added} removed={f.removed} />
               <span className="grow" />
+              {picked?.file === fi && bay != null && f.status !== 'deleted' && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  // Keep the selection while clicking.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    void attachTo(bay, p.full, picked.lines);
+                    window.getSelection()?.removeAllRanges();
+                    setPicked(null);
+                  }}
+                >
+                  <Icon name="attach" /> Attach lines {linesText(picked.lines)}
+                </button>
+              )}
               {openable && f.status !== 'deleted' && (
                 <button type="button" className="icon-btn sm" data-tip={`Open ${p.base}`} aria-label={`Open ${p.base}`} onClick={() => void act({ type: 'openPath', path: p.full })}>
                   <Icon name="go-to-file" />
@@ -125,7 +185,7 @@ export const DiffView = memo(function DiffView({ diff, cwd, truncated, note, ope
             </div>
             {budget > 0 && f.hunks.length > 0 && (
               <div className="diff-scroll">
-                <table className="diff-table">
+                <table className="diff-table" data-file={fi}>
                   <tbody>
                     {f.hunks.map((h, hi) => {
                       if (budget <= 0) return null;

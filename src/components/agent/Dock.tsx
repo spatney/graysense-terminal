@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { act, listDir, openLink, readText } from '../../lib/api';
+import { act, attachTo, listDir, openLink, readText } from '../../lib/api';
 import { ago, baseName, bytes } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
-import { focusComposer, setDock, toast, useUi } from '../../lib/store';
+import { type Lines, linesText, selectedLinesIn } from '../../lib/lines';
+import { setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
@@ -355,10 +356,7 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
 // ------------------------------------------------------------------ files
 
 function attachToBay(bay: number, path: string) {
-  void act({ type: 'attach', bay, paths: [path] }).then(() => {
-    focusComposer(bay);
-    toast('ok', `Attached ${baseName(path)}`);
-  });
+  void attachTo(bay, path);
 }
 
 function fileMenu(e: React.MouseEvent, bay: number, path: string, isDir: boolean) {
@@ -382,6 +380,23 @@ function FilesView({ bay }: { bay: BayDto }) {
   const [preview, setPreview] = useState<{ path: string; text: string | null; image?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const busy = bay.agent?.status.busy;
+  // Lines selected in the preview, to attach just those.
+  const [lines, setLines] = useState<Lines | null>(null);
+  const code = useRef<HTMLDivElement>(null);
+  const pickLines = () => {
+    const pre = code.current?.querySelector('pre');
+    setLines(pre ? selectedLinesIn(pre, window.getSelection()) : null);
+  };
+  useEffect(() => setLines(null), [preview?.path]);
+  useEffect(() => {
+    if (!lines) return;
+    const check = () => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !code.current?.contains(s.anchorNode)) setLines(null);
+    };
+    document.addEventListener('selectionchange', check);
+    return () => document.removeEventListener('selectionchange', check);
+  }, [lines]);
 
   useEffect(() => setDir(root), [root]);
   useEffect(() => {
@@ -449,9 +464,25 @@ function FilesView({ bay }: { bay: BayDto }) {
         <div className="file-preview">
           <div className="dock-head">
             <h3>{baseName(preview.path)}</h3>
-            <button type="button" className="icon-btn sm" data-tip="Attach to message" onClick={() => attachToBay(bay.id, preview.path)}>
-              <Icon name="attach" />
-            </button>
+            {lines ? (
+              <button
+                type="button"
+                className="btn sm"
+                // Keep the selection while clicking.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  void attachTo(bay.id, preview.path, lines);
+                  window.getSelection()?.removeAllRanges();
+                  setLines(null);
+                }}
+              >
+                <Icon name="attach" /> Attach lines {linesText(lines)}
+              </button>
+            ) : (
+              <button type="button" className="icon-btn sm" data-tip={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} onClick={() => attachToBay(bay.id, preview.path)}>
+                <Icon name="attach" />
+              </button>
+            )}
             <button type="button" className="icon-btn sm" data-tip="Open" onClick={() => void act({ type: 'openPath', path: preview.path })}>
               <Icon name="go-to-file" />
             </button>
@@ -466,7 +497,9 @@ function FilesView({ bay }: { bay: BayDto }) {
           ) : /\.md$/i.test(preview.path) ? (
             <Markdown text={preview.text} />
           ) : (
-            <CodeBlock code={preview.text} lang={preview.path.split('.').pop()} maxHeight={420} />
+            <div ref={code} onMouseUp={pickLines} onKeyUp={pickLines}>
+              <CodeBlock code={preview.text} lang={preview.path.split('.').pop()} maxHeight={420} />
+            </div>
           )}
         </div>
       )}

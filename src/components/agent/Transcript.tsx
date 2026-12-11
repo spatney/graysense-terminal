@@ -1,8 +1,10 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { act, captureNote, revealMemory } from '../../lib/api';
 import { agoLong, baseName, duration, human, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
+import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
 import { setDraft, fillDraft, focusComposer, openOverlay, useUi } from '../../lib/store';
 import type { AgentDto, AssistantItem, BayDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
@@ -632,7 +634,7 @@ function UserMessage({ text, files, queued, find }: { text: string; files: strin
   const others = files.filter((f) => !isImagePath(f));
   const chip = (f: string) => (
     <span key={f} className="file-chip" data-tip={f !== baseName(f) ? f : undefined}>
-      <Icon name="file" /> <span className="ellipsis">{baseName(f)}</span>
+      <Icon name="file" /> <span className="ellipsis">{chipName(f)}</span>
     </span>
   );
   return (
@@ -839,6 +841,73 @@ function Answer({ text, done }: { text: string; done: boolean }) {
   const smooth = useUi((s) => s.settings?.smooth_streaming ?? true);
   const shown = useSmoothText(text, smooth && !done && !reducedMotion());
   return <Markdown text={shown} streaming={!done} />;
+}
+
+/** Where a reply can quote from: answers, and the details and notes of steps (diffs attach lines instead). */
+const QUOTABLE = '.answer, .step-detail, .worklog-note';
+
+/** What a selection in the transcript gives a reply to quote (prose quoted, code and output fenced), and where it ends on screen. */
+export function quotable(root: Element, sel: Selection | null): { text: string; rect: DOMRect | null } | null {
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  const at = (n: Node) => (n instanceof Element ? n : n.parentElement);
+  const a = at(r.startContainer);
+  const b = at(r.endContainer);
+  if (!a || !b || !root.contains(a) || !root.contains(b)) return null;
+  if (!a.closest(QUOTABLE) || !b.closest(QUOTABLE) || a.closest('.diff-view') || b.closest('.diff-view')) return null;
+  const text = sel.toString();
+  if (!text.trim()) return null;
+  const pre = a.closest('pre');
+  const rects = r.getClientRects?.();
+  const rect = rects?.length ? rects[rects.length - 1] : (r.getBoundingClientRect?.() ?? null);
+  return { text: quoteFor(text, !!pre && pre === b.closest('pre')), rect };
+}
+
+/** Selecting text in an answer or a step offers to quote it in your reply. */
+function QuoteSelection({ bay, scroller }: { bay: number; scroller: React.RefObject<HTMLDivElement | null> }) {
+  const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const pick = () => {
+      const q = quotable(el, window.getSelection());
+      setQuote(q ? { text: q.text, x: q.rect?.right ?? 0, y: q.rect?.bottom ?? 0 } : null);
+    };
+    const changed = () => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed) setQuote(null);
+    };
+    const away = () => setQuote(null);
+    el.addEventListener('mouseup', pick);
+    el.addEventListener('keyup', pick);
+    el.addEventListener('scroll', away, { passive: true });
+    document.addEventListener('selectionchange', changed);
+    return () => {
+      el.removeEventListener('mouseup', pick);
+      el.removeEventListener('keyup', pick);
+      el.removeEventListener('scroll', away);
+      document.removeEventListener('selectionchange', changed);
+    };
+  }, [scroller]);
+  if (!quote) return null;
+  return createPortal(
+    <button
+      type="button"
+      className="quote-btn"
+      style={{ left: Math.min(Math.max(8, quote.x - 60), window.innerWidth - 160), top: Math.min(quote.y + 6, window.innerHeight - 40) }}
+      // Keep the selection while clicking.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        // Below the quote is where you write, unless you'd started already.
+        fillDraft(bay, useUi.getState().drafts[bay]?.trim() ? quote.text : `${quote.text}\n\n`);
+        window.getSelection()?.removeAllRanges();
+        setQuote(null);
+      }}
+    >
+      <Icon name="quote" /> Quote in reply
+    </button>,
+    document.body,
+  );
 }
 
 export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDto[]; visible: boolean }) {
@@ -1076,6 +1145,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
           {agent.handoff && !agent.status.busy && <HandoffCard bayId={bay.id} handoff={agent.handoff} />}
         </div>
       </div>
+      <QuoteSelection bay={bay.id} scroller={scroller} />
       {away && (
         <button
           type="button"

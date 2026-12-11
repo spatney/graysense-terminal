@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setAutoApprove, setMode } from '../../lib/api';
 import { contextLabel, effortLabel, human } from '../../lib/format';
+import { chipName, splitLines } from '../../lib/lines';
 import { isImagePath } from '../../lib/images';
 import { activeMention, completionQuery, insertMention, mentionedFiles } from '../../lib/mentions';
 import { used } from '../../lib/tips';
@@ -522,11 +523,14 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           <div className="composer-attachments">
             {agent.attachments.map((a) => {
               const detach = () => void act({ type: 'detach', bay: bay!.id, path: a.path });
+              // Some of a file's lines read "app.ts:12–30".
+              const ranged = !a.isDir && splitLines(a.path).lines != null;
+              const name = ranged ? chipName(a.path) : a.name;
               const chip = (
                 <span key={a.path} className="attach-chip" data-tip={a.path}>
-                  <Icon name={fileIcon(a.name, a.isDir ? 'folder' : 'file')} />
-                  <span className="ellipsis">{a.name}</span>
-                  <button type="button" className="icon-btn sm" aria-label={`Remove ${a.name}`} onClick={detach}>
+                  <Icon name={fileIcon(ranged ? splitLines(a.name).path : a.name, a.isDir ? 'folder' : 'file')} />
+                  <span className="ellipsis">{name}</span>
+                  <button type="button" className="icon-btn sm" aria-label={`Remove ${name}`} onClick={detach}>
                     <Icon name="close" />
                   </button>
                 </span>
