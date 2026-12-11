@@ -205,14 +205,14 @@ pub fn terminal_shells(core: State<'_, CoreState>) -> Vec<TerminalShell> {
 /// Start (or restart) a terminal bay's shell, streaming what it prints to `on_event`.
 #[tauri::command(async)]
 pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals>, bay: BayId, cols: u16, rows: u16, on_event: Channel<TerminalEvent>) -> Result<TerminalInfo, String> {
-    let (cwd, shell, custom) = {
-        let c = core.0.lock();
+    let (cwd, shell, custom, command) = {
+        let mut c = core.0.lock();
         let (cwd, shell) = c.shell_bay(bay).ok_or("That terminal is closed.")?;
-        (cwd, shell, c.settings.shell.clone())
+        (cwd, shell, c.settings.shell.clone(), c.take_shell_command(bay))
     };
     let cwd = if cwd.is_dir() { cwd } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")) };
     let shell = shells::resolve(shell.as_deref(), custom.as_deref()).ok_or("Graysense couldn't find a shell on this computer.")?;
-    terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows }, on_event)
+    terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows, command }, on_event)
 }
 
 /// Type into a terminal. Not async, so keystrokes arrive in order.

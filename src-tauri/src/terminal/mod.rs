@@ -5,7 +5,8 @@
 //! faster than it can be sent. One writes keystrokes in the order they came, and one waits for
 //! the shell to end, then says so after its last output. The UI pauses the output while xterm.js
 //! is behind (a command printing a flood): the reader stops reading, the PTY's buffer fills and
-//! the command waits, as in any terminal.
+//! the command waits, as in any terminal. A terminal can open with a command to run: it's typed
+//! once the shell has drawn its prompt.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -30,6 +31,10 @@ const READ_CHUNK: usize = 64 * 1024;
 const MAX_BATCH: usize = 256 * 1024;
 /// How long a shell that ended has to hand over the rest of its output.
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
+/// A command to run is typed once the shell has printed and then been quiet this long...
+const PROMPT_QUIET: Duration = Duration::from_millis(300);
+/// ...or, if it prints nothing, after this long.
+const PROMPT_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -67,6 +72,8 @@ pub struct Launch {
     pub shell: Shell,
     pub cols: u16,
     pub rows: u16,
+    /// A command to run once the shell is ready, as if typed.
+    pub command: Option<String>,
 }
 
 /// Every open terminal, by id (Tauri managed state).
@@ -137,10 +144,11 @@ impl Terminals {
         let (reading, sending, waiting) = (session.clone(), session.clone(), session.clone());
         let sessions = self.sessions.clone();
         let waiting_id = id.clone();
+        let command = launch.command;
         let threads: [(&str, Box<dyn FnOnce() + Send>); 4] = [
             ("input", Box::new(move || write_input(writer, keystrokes))),
             ("read", Box::new(move || read_output(reader, chunks, &reading.flow))),
-            ("output", Box::new(move || send_output(&sending, received, drained))),
+            ("output", Box::new(move || send_output(&sending, received, drained, command))),
             (
                 "wait",
                 Box::new(move || {
@@ -264,6 +272,13 @@ impl Session {
         }
     }
 
+    /// Type `command` and Enter, as if at the keyboard.
+    fn type_in(&self, command: &str) {
+        if let Some(input) = self.input.lock().unwrap().as_ref() {
+            let _ = input.send(format!("{command}\r").into_bytes());
+        }
+    }
+
     fn close_pty(&self) {
         let master = self.master.lock().unwrap().take();
         drop(master);
@@ -341,9 +356,28 @@ fn read_output(mut reader: Box<dyn Read + Send>, chunks: mpsc::Sender<Vec<u8>>, 
     }
 }
 
-fn send_output(session: &Session, received: mpsc::Receiver<Vec<u8>>, drained: mpsc::Sender<()>) {
+fn send_output(session: &Session, received: mpsc::Receiver<Vec<u8>>, drained: mpsc::Sender<()>, mut command: Option<String>) {
     let mut text = utf8::Utf8Stream::default();
-    while let Ok(mut bytes) = received.recv() {
+    let mut heard = false;
+    loop {
+        let mut bytes = if command.is_some() {
+            match received.recv_timeout(if heard { PROMPT_QUIET } else { PROMPT_WAIT }) {
+                Ok(bytes) => bytes,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if let Some(command) = command.take() {
+                        session.type_in(&command);
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match received.recv() {
+                Ok(bytes) => bytes,
+                Err(_) => break,
+            }
+        };
+        heard = true;
         while bytes.len() < MAX_BATCH {
             match received.try_recv() {
                 Ok(more) => bytes.extend_from_slice(&more),
@@ -371,4 +405,42 @@ fn wait_for_exit(session: &Session, mut child: Box<dyn Child + Send + Sync>, all
     session.close_pty();
     let _ = all_sent.recv_timeout(DRAIN_GRACE);
     session.end(code);
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    use tauri::ipc::InvokeResponseBody;
+
+    #[test]
+    fn a_terminal_opened_with_a_command_runs_it_once_its_shell_is_ready() {
+        let printed = Arc::new(Mutex::new(String::new()));
+        let heard = printed.clone();
+        let terminals = Terminals::default();
+        let screen = terminals.clone();
+        let events = Channel::new(move |body| {
+            let text = match body {
+                InvokeResponseBody::Json(json) => json,
+                InvokeResponseBody::Raw(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            };
+            // ConPTY asks where the cursor is before it goes on, and xterm.js would say.
+            if text.contains("\\u001b[6n") {
+                let _ = screen.write("run", "\x1b[1;1R");
+            }
+            heard.lock().unwrap().push_str(&text);
+            Ok(())
+        });
+        let comspec = std::env::var_os("ComSpec").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("cmd.exe"));
+        let shell = Shell::new("cmd", "Command Prompt", comspec, &["/D"]);
+        // The line typed shows %OS%; only running it prints what it stands for.
+        let launch = Launch { id: "run".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some("echo graysense-%OS%".into()) };
+        terminals.spawn(launch, events).unwrap();
+        let started = Instant::now();
+        while !printed.lock().unwrap().contains("graysense-Windows_NT") && started.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        terminals.kill("run");
+        assert!(printed.lock().unwrap().contains("graysense-Windows_NT"), "the command didn't run: {}", printed.lock().unwrap());
+    }
 }

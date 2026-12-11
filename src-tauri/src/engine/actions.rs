@@ -22,7 +22,8 @@ pub enum Action {
     NewSession { prompt: Option<String>, #[serde(default)] incognito: bool },
     /// `worktree`: the session gets a worktree of its own, made from `dir`'s repository.
     NewAgent { dir: String, prompt: Option<String>, #[serde(default)] worktree: bool },
-    NewShell { dir: Option<String>, shell: Option<String> },
+    /// `command`: run it once the shell is ready, as if typed.
+    NewShell { dir: Option<String>, shell: Option<String>, #[serde(default)] command: Option<String> },
     FocusBay { bay: BayId },
     /// `worktree`: what to do with the session's worktree: "keep" it, "discard" it (and its
     /// branch), or (left out) remove it only if nothing was done in it.
@@ -239,12 +240,12 @@ impl Core {
                 }
                 Ok(json!(self.new_agent(dir, prompt, None, None, false)))
             }
-            Action::NewShell { dir, shell } => {
+            Action::NewShell { dir, shell, command } => {
                 if let Some(gone) = dir.as_deref().map(PathBuf::from).filter(|d| !d.is_dir()) {
                     self.forget_dir(&gone);
                 }
                 let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
-                Ok(json!(self.new_shell(dir, shell)))
+                Ok(json!(self.new_shell(dir, shell, command)))
             }
             Action::FocusBay { bay } => {
                 self.focus(bay);

@@ -283,8 +283,9 @@ export async function changeFolder(bay: BayId, dir?: string) {
   if ((await act({ type: 'changeFolder', bay, dir: target })) !== undefined) focusComposer(bay);
 }
 
-export async function newShell(dir?: string | null) {
-  return act<BayId>({ type: 'newShell', dir: dir ?? null });
+/** A new terminal in `dir` (the focused tab's folder by default), running `command` once its shell is ready. */
+export async function newShell(dir?: string | null, command?: string) {
+  return act<BayId>({ type: 'newShell', dir: dir ?? null, ...(command ? { command } : {}) });
 }
 
 export async function newShellIn() {

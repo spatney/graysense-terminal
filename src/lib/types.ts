@@ -775,7 +775,8 @@ export type Action =
   | { type: 'newSession'; prompt?: string | null; incognito?: boolean }
   /** `worktree`: the session gets a worktree of its own, made from `dir`'s repository. */
   | { type: 'newAgent'; dir: string; prompt?: string | null; worktree?: boolean }
-  | { type: 'newShell'; dir?: string | null; shell?: string | null }
+  /** `command`: run it once the shell is ready, as if typed. */
+  | { type: 'newShell'; dir?: string | null; shell?: string | null; command?: string }
   | { type: 'focusBay'; bay: BayId }
   /** `worktree`: keep the session's worktree, discard it (and its branch), or (left out) remove it only if nothing was done in it. */
   | { type: 'closeBay'; bay: BayId; worktree?: 'keep' | 'discard' }

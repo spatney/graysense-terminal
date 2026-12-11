@@ -50,6 +50,8 @@ pub struct ShellBay {
     pub shell: Option<String>,
     /// The title the shell set (OSC 0/2), if any.
     pub title: Option<String>,
+    /// A command to run when its shell first starts (taken when it does).
+    pub command: Option<String>,
 }
 
 pub struct Bay {
@@ -437,7 +439,7 @@ impl Core {
         let cwd = startup.cwd.clone();
         if startup.shell {
             let dir = cwd.clone().unwrap_or_else(|| self.settings.default_dir());
-            self.new_shell(dir, None);
+            self.new_shell(dir, None, None);
         }
         match startup.agent {
             Some(prompt) => match cwd {
@@ -494,7 +496,7 @@ impl Core {
                 SavedBay::Shell { cwd, shell } => {
                     let cwd = PathBuf::from(cwd);
                     if cwd.is_dir() {
-                        self.new_shell(cwd, shell);
+                        self.new_shell(cwd, shell, None);
                     }
                 }
             }
@@ -581,6 +583,14 @@ impl Core {
     pub fn shell_bay(&self, id: BayId) -> Option<(PathBuf, Option<String>)> {
         self.bays.iter().find(|b| b.id == id).and_then(|b| match &b.kind {
             BayKind::Shell(s) => Some((s.cwd.clone(), s.shell.clone())),
+            BayKind::Agent(_) => None,
+        })
+    }
+
+    /// The command a terminal bay was opened to run, the first time its shell starts.
+    pub fn take_shell_command(&mut self, id: BayId) -> Option<String> {
+        self.bays.iter_mut().find(|b| b.id == id).and_then(|b| match &mut b.kind {
+            BayKind::Shell(s) => s.command.take(),
             BayKind::Agent(_) => None,
         })
     }
@@ -871,10 +881,12 @@ impl Core {
         }
     }
 
-    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>) -> BayId {
+    /// A new terminal in `cwd`, running `command` once its shell is ready.
+    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>, command: Option<String>) -> BayId {
         let id = self.alloc_bay();
         self.remember_dir(&cwd);
-        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None }) });
+        let command = command.filter(|c| !c.trim().is_empty());
+        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None, command }) });
         id
     }
 
