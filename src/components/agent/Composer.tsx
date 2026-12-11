@@ -455,6 +455,22 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
             }),
         },
         ...(text.trim() ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
+        ...(text.trim() && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
+      ],
+      { above: true },
+    );
+  };
+
+  /** More ways to send: queued after the turn, or to several models at once to compare. */
+  const sendMenu = (e: React.MouseEvent) => {
+    if (!bay || !agent) return;
+    e.preventDefault();
+    showMenu(
+      e,
+      [
+        { label: steering ? 'Steer Copilot now' : busy ? 'Queue message' : 'Send', icon: 'arrow-up', hint: 'Enter', onSelect: () => void submit(false) },
+        ...(steering ? [{ label: 'Queue for after this turn', icon: 'list-ordered', hint: 'Ctrl+Enter', onSelect: () => void submit(true) }] : []),
+        ...(!busy ? [{ sep: true } as const, { label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
@@ -638,7 +654,15 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
               <Icon name="debug-stop" />
             </button>
           ) : (
-            <button type="button" className="send-btn" disabled={!canSend} data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : 'Send'} data-keys="Enter" onClick={(e) => void submit(e.ctrlKey || e.metaKey)}>
+            <button
+              type="button"
+              className="send-btn"
+              disabled={!canSend}
+              data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : agent ? 'Send (right-click to send to several models)' : 'Send'}
+              data-keys="Enter"
+              onClick={(e) => void submit(e.ctrlKey || e.metaKey)}
+              onContextMenu={sendMenu}
+            >
               <Icon name="arrow-up" />
             </button>
           )}

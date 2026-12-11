@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { newSession } from '../lib/api';
+import { act, newSession } from '../lib/api';
 import { openOverlay, useUi } from '../lib/store';
 import type { AppDto, BayDto } from '../lib/types';
 import { Overlays, parseQuery, rankCommands, recentCommands } from './Overlays';
@@ -73,5 +73,24 @@ describe('the workspaces dialog', () => {
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'New name for Web' })).toBeNull();
     expect(useUi.getState().overlay?.kind).toBe('workspaces');
+  });
+});
+
+describe('sending to several models', () => {
+  it('takes two to four models, says what they cost, and sends the message to each', async () => {
+    const models = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({ id, name: `Model ${id.toUpperCase()}`, multiplier: i === 0 ? 0 : 1, category: null, efforts: [], defaultEffort: null, contexts: [] }));
+    useUi.setState({ app: { models } as unknown as AppDto, bays: [{ id: 3, cwd: 'C:\\code', agent: { model: 'a', deferred: true } }] as unknown as BayDto[], transcripts: {}, drafts: { 3: 'Fix it' } });
+    vi.mocked(act).mockResolvedValue(null);
+    openOverlay({ kind: 'compare', bay: 3, text: 'Fix it' });
+    render(<Overlays />);
+    // The session's own model is picked to start with: one more is needed.
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true);
+    for (const n of ['B', 'C', 'D']) fireEvent.click(screen.getByRole('checkbox', { name: `Model ${n}, 1×` }));
+    expect(screen.getByRole('checkbox', { name: 'Model E, 1×' })).toHaveProperty('disabled', true);
+    expect(screen.getByText('About 3 premium requests for this message.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 4 models' }));
+    await waitFor(() => expect(useUi.getState().overlay).toBeNull());
+    expect(act).toHaveBeenCalledWith({ type: 'compare', bay: 3, text: 'Fix it', models: ['a', 'b', 'c', 'd'], worktrees: false });
+    expect(useUi.getState().drafts[3]).toBe('');
   });
 });

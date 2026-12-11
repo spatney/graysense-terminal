@@ -33,6 +33,8 @@ export type Overlay =
   | { kind: 'usage'; bay: BayId }
   /** Saved workspaces (`save`: to save the open tabs as one). */
   | { kind: 'workspaces'; save?: boolean }
+  /** Send a message to several models at once, from a session. */
+  | { kind: 'compare'; bay: BayId; text: string }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */

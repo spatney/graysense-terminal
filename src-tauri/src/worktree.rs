@@ -271,6 +271,10 @@ pub struct Created {
 /// checked out where `from` is. With `carry`, the changes not committed there (new files too)
 /// come along.
 pub fn create(from: &Path, hint: &str, carry: bool, forked_from: Option<&Path>) -> Result<Created, String> {
+    // One at a time (several are made at once to compare models): git locks the repository's refs,
+    // and its index to carry changes, and two picking a name at once could pick the same one.
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     let ran = exec(from, &["rev-parse", "--show-toplevel", "--show-prefix"], 30)?;
     if !ran.ok {
         return Err(if ran.stderr.to_lowercase().contains("not a git repository") { format!("{} isn't in a Git repository.", short_path(from)) } else { failure(&ran) });

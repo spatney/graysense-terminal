@@ -66,6 +66,8 @@ export interface AgentDto {
   skills?: SkillChoice[];
   /** Tokens by model. */
   usage?: ModelUsage[];
+  /** The session this one is a copy of, while models are compared (the copies show side by side). */
+  compare?: BayId | null;
   model: string | null;
   /** Thinking effort chosen for the session (null: the model's default). */
   effort: string | null;
@@ -877,6 +879,11 @@ export type Action =
   | { type: 'workspaceOpen'; name: string; replace?: boolean; confirmed?: boolean }
   | { type: 'workspaceRename'; name: string; to: string }
   | { type: 'workspaceDelete'; name: string }
+  /** Send a message to 2–4 models, each in a copy of the session (`worktrees`: each in a worktree of its own). */
+  | { type: 'compare'; bay: BayId; text: string; models: string[]; worktrees?: boolean }
+  | { type: 'compareKeep'; bay: BayId }
+  | { type: 'compareEnd'; bay: BayId }
+  | { type: 'inRepo'; path: string }
   | { type: 'queueRemove'; bay: BayId; key: number }
   | { type: 'queueEdit'; bay: BayId; key: number }
   | { type: 'queueSendNow'; bay: BayId; key: number }

@@ -93,6 +93,7 @@ export function runToastAction(action: any) {
   } else if (action.type === 'updateRestart') void restartToUpdate();
   else if (action.type === 'revealMemory') revealMemory(action.id);
   else if (action.type === 'whatsNew') openOverlay({ kind: 'whatsNew', version: action.version });
+  else if (action.type === 'worktreeDialog') openOverlay({ kind: 'worktree', bay: action.bay });
   else void act(action as Action);
 }
 

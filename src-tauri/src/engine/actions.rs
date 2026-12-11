@@ -69,6 +69,15 @@ pub enum Action {
     WorkspaceOpen { name: String, #[serde(default)] replace: bool, #[serde(default)] confirmed: bool },
     WorkspaceRename { name: String, to: String },
     WorkspaceDelete { name: String },
+    /// Send a message to several models at once, each in a copy of the session (in worktrees of
+    /// their own with `worktrees`), to compare.
+    Compare { bay: BayId, text: String, models: Vec<String>, #[serde(default)] worktrees: bool },
+    /// Keep one copy of a comparison, closing the rest.
+    CompareKeep { bay: BayId },
+    /// Stop comparing, keeping every copy open.
+    CompareEnd { bay: BayId },
+    /// Whether a folder is in a Git repository.
+    InRepo { path: String },
     /// Take back a message waiting for the agent (`key` from `QueuedDto`) before it reads it.
     QueueRemove { bay: BayId, key: u64 },
     /// Take back a waiting message and put it in the message box, to write it again.
@@ -414,6 +423,10 @@ impl Core {
             Action::WorkspaceOpen { name, replace, confirmed } => self.workspace_open(&name, replace, confirmed),
             Action::WorkspaceRename { name, to } => self.workspaces.rename(&name, &to).map(|_| Value::Null),
             Action::WorkspaceDelete { name } => self.workspaces.delete(&name).map(|_| Value::Null),
+            Action::Compare { bay, text, models, worktrees } => self.compare(bay, text, models, worktrees).map(|_| Value::Null),
+            Action::CompareKeep { bay } => self.compare_keep(bay).map(|_| Value::Null),
+            Action::CompareEnd { bay } => self.compare_end(bay).map(|_| Value::Null),
+            Action::InRepo { path } => Ok(Value::Bool(crate::worktree::in_repo(std::path::Path::new(path.trim())))),
             Action::PromptDelete { id } => {
                 self.prompts.remove(id);
                 ok

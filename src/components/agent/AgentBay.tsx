@@ -131,6 +131,29 @@ function BayHead({ bay }: { bay: BayDto }) {
   );
 }
 
+/** A copy in a comparison: its model, and keeping it (the others close) or ending the comparison. */
+function CompareBar({ bay }: { bay: BayDto }) {
+  const agent = bay.agent!;
+  const group = agent.compare;
+  const copies = useUi((s) => (group == null ? 0 : s.bays.filter((b) => b.agent?.compare === group).length));
+  const model = useUi((s) => s.app?.models.find((m) => m.id === agent.model));
+  if (copies < 2) return null;
+  return (
+    <div className="compare-bar">
+      <Icon name="versions" />
+      <span className="compare-name ellipsis">{model?.name ?? agent.model ?? 'Default model'}</span>
+      {model?.multiplier != null && <span className="faint">{Number(model.multiplier.toFixed(2))}×</span>}
+      <span className="grow" />
+      <button type="button" className="btn sm primary" data-tip="Keep this session; the other copies close" onClick={() => void act({ type: 'compareKeep', bay: bay.id })}>
+        Keep this one
+      </button>
+      <button type="button" className="icon-btn sm" aria-label="Stop comparing" data-tip="Stop comparing (every copy stays open)" onClick={() => void act({ type: 'compareEnd', bay: bay.id })}>
+        <Icon name="close" />
+      </button>
+    </div>
+  );
+}
+
 export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
   const items = useUi((s) => s.transcripts[bay.id]) ?? EMPTY;
   const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
@@ -151,6 +174,7 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
   return (
     <InBay.Provider value={bay.id}>
       <BayHead bay={bay} />
+      {agent.compare != null && <CompareBar bay={bay} />}
       <div className="agent">
         {empty ? (
           <Hero bay={bay} />

@@ -68,6 +68,18 @@ pub struct ForkJob {
     pub files: Vec<String>,
     /// The folder the new session works in (None: the original's), like a worktree of its own.
     pub cwd: Option<PathBuf>,
+    /// The copy is one of a comparison: what it runs and the message it gets.
+    pub compare: Option<CompareJob>,
+}
+
+/// One model of a comparison (see `engine::compare`).
+#[derive(Clone, Debug)]
+pub struct CompareJob {
+    /// The session compared from.
+    pub group: BayId,
+    pub model: String,
+    pub text: String,
+    pub files: Vec<PathBuf>,
 }
 
 pub struct AgentSpec {

@@ -5,6 +5,7 @@
 use std::sync::atomic::Ordering;
 
 use super::Core;
+use super::actions::Action;
 use crate::agent::backend::{Cmd, ForkJob};
 use crate::agent::{BayId, Level};
 
@@ -29,7 +30,7 @@ impl Core {
             None => (None, None, Vec::new()),
         };
         let name = fork_name(&v.display_title());
-        Ok(ForkJob { bay, session_id, before_event, name, text, files, cwd: None })
+        Ok(ForkJob { bay, session_id, before_event, name, text, files, cwd: None, compare: None })
     }
 
     /// Fork the session in `bay` into a new one (see [`Self::fork_job`]).
@@ -65,7 +66,14 @@ impl Core {
             }
             Some(v) => {
                 let (cwd, incognito) = (job.cwd.clone().unwrap_or_else(|| v.cwd.clone()), v.incognito);
-                let (model, effort, tier) = (v.model.clone(), v.effort.clone(), v.context_tier.clone());
+                let (mut model, mut effort, mut tier) = (v.model.clone(), v.effort.clone(), v.context_tier.clone());
+                // A copy for comparing runs its own model.
+                if let Some(c) = &job.compare {
+                    effort = self.effort_for(Some(&c.model), effort);
+                    tier = self.tier_for(Some(&c.model), tier);
+                    model = Some(c.model.clone());
+                }
+                let compare = job.compare.as_ref().map(|c| c.group);
                 let auto_approve = v.auto_approve.load(Ordering::Relaxed);
                 let name = job.name.clone();
                 let bay = self.open_agent(cwd.clone(), None, Some(id.clone()), None, incognito, move |v| {
@@ -74,6 +82,7 @@ impl Core {
                     v.context_tier = tier;
                     v.auto_approve.store(auto_approve, Ordering::Relaxed);
                     v.name = Some(name);
+                    v.compare = compare;
                 });
                 let meta = self.session_index.entry(&id);
                 meta.name = Some(job.name.clone());
@@ -87,6 +96,21 @@ impl Core {
             self.backend.send(Cmd::SetCwd { bay, dir, project });
         }
         self.dirty.sessions = true;
+        // A copy for comparing gets the message straight away.
+        if let Some(c) = job.compare {
+            // Opened like a past session (the original closed meanwhile): it still runs its model.
+            if self.agent(bay).is_some_and(|v| v.compare.is_none()) {
+                let _ = self.act(Action::SetModel { bay, model: c.model.clone(), effort: None, context: None });
+            }
+            if let Some(v) = self.agent_mut(bay) {
+                v.compare = Some(c.group);
+                v.attachments = c.files;
+            }
+            if let Err(e) = self.send(bay, c.text, false) {
+                self.toast(Level::Error, e);
+            }
+            return;
+        }
         if let Some(text) = job.text {
             self.give_back(bay, text, &job.files);
         }

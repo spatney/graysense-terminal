@@ -63,6 +63,11 @@ back; **Settings > Agents** shows the account Copilot works as.
 - **Fork a conversation** into a new session: all of it from the session's ⋯ menu, or from any of your
   messages (the copy stops just before it and puts it in the message box). The fork keeps the
   model, thinking level, context window and approval choice.
+- **Compare models**: right-click Send (or use the + menu or the command bar) and choose **Send to
+  several models…**. Pick two to four, each showing its premium-request multiplier: each gets a
+  copy of the conversation and your message, in a worktree of its own if you like (in a Git
+  repository). They work side by side, each labelled with its model; **Keep this one** closes the
+  others, and the one you keep takes the original's place.
 - **Find in a conversation** (Ctrl+F): matches reach turns that aren't on screen yet, opening the
   work log or step they're in. Enter and Shift+Enter step through them.
 - **Messages you haven't sent are kept** across restarts and updates, and come back when you

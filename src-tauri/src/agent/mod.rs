@@ -512,6 +512,8 @@ pub struct AgentView {
     pub agent: Option<String>,
     /// The skills the user can ask for.
     pub skills: Vec<backend::SkillChoice>,
+    /// The session this one is a copy of, for comparing models (see `engine::compare`).
+    pub compare: Option<BayId>,
 }
 
 /// Agents changing files in the same place as another one (see `engine::overlap`).
@@ -691,6 +693,7 @@ impl AgentView {
             agents: Vec::new(),
             agent: None,
             skills: Vec::new(),
+            compare: None,
         }
     }
 

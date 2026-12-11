@@ -750,6 +750,8 @@ pub struct AgentDto {
     pub skills: Vec<crate::agent::backend::SkillChoice>,
     /// Tokens by model.
     pub usage: Vec<crate::agent::ModelUsage>,
+    /// The session this one is a copy of, while models are compared.
+    pub compare: Option<BayId>,
     pub model: Option<String>,
     /// Thinking effort chosen for the session (null: the model's default).
     pub effort: Option<String>,
@@ -949,6 +951,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         agent: v.agent.clone(),
         skills: v.skills.clone(),
         usage: v.usage.clone(),
+        compare: v.compare,
         model: v.model.clone(),
         effort: v.effort.clone(),
         context_tier: v.context_tier.clone(),

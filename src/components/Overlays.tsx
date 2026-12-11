@@ -4,7 +4,7 @@ import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
 import { useImageUrl } from '../lib/images';
-import { focusComposer, openOverlay, type Overlay, setDock, toast, useUi } from '../lib/store';
+import { focusComposer, openOverlay, type Overlay, setDock, setDraft, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
 import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
@@ -41,6 +41,8 @@ export function Overlays() {
       return <Usage bay={overlay.bay} onClose={close} />;
     case 'workspaces':
       return <Workspaces save={overlay.save} onClose={close} />;
+    case 'compare':
+      return <Compare o={overlay} onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -102,6 +104,96 @@ function Usage({ bay, onClose }: { bay: number; onClose: () => void }) {
 
 /** A stable empty list for selectors (a new one each time would never settle). */
 const NONE: never[] = [];
+
+/** Most models a message goes to at once. */
+const MOST_MODELS = 4;
+
+/** Send a message to several models at once, each in a copy of the session, to compare their answers side by side. */
+function Compare({ o, onClose }: { o: Extract<Overlay, { kind: 'compare' }>; onClose: () => void }) {
+  const b = useUi((s) => s.bays.find((x) => x.id === o.bay));
+  const models = useUi((s) => s.app?.models ?? NONE);
+  const conversation = useUi((s) => (s.transcripts[o.bay]?.length ?? 0) > 0);
+  const agent = b?.agent;
+  const [text, setText] = useState(o.text);
+  const [picked, setPicked] = useState<string[]>(() => (agent?.model && models.some((m) => m.id === agent.model) ? [agent.model] : []));
+  const [repo, setRepo] = useState(false);
+  const [worktrees, setWorktrees] = useState(true);
+  const folder = agent && !agent.deferred ? b?.cwd : null;
+  useEffect(() => {
+    if (!folder) return;
+    let live = true;
+    void act<boolean>({ type: 'inRepo', path: folder }).then((r) => live && setRepo(r === true));
+    return () => {
+      live = false;
+    };
+  }, [folder]);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < MOST_MODELS ? [...p, id] : p));
+  const cost = +picked.reduce((n, id) => n + (models.find((m) => m.id === id)?.multiplier ?? 0), 0).toFixed(2);
+  const ready = picked.length >= 2 && !!text.trim();
+  const send = async () => {
+    if (!ready || (await act({ type: 'compare', bay: o.bay, text, models: picked, worktrees: repo && worktrees })) === undefined) return;
+    setDraft(o.bay, '');
+    onClose();
+  };
+  return (
+    <Modal onClose={onClose} width={580} labelledBy="compare-title">
+      <div className="modal-body col" style={{ gap: 10 }}>
+        <h3 id="compare-title" style={{ margin: 0 }}>
+          Send to several models
+        </h3>
+        <span className="faint">
+          {conversation ? 'Each model gets a copy of this conversation and your message.' : 'Each model gets your message in a session of its own.'} They show side by side; keep the one you like best, and the others close.
+        </span>
+        <textarea
+          className="textarea"
+          aria-label="Message"
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="compare-models" role="group" aria-label={`Models (up to ${MOST_MODELS})`}>
+          {models.map((m) => {
+            const on = picked.includes(m.id);
+            return (
+              <label key={m.id} className={`compare-model${on ? ' on' : ''}`}>
+                <input type="checkbox" aria-label={m.multiplier != null ? `${m.name}, ${Number(m.multiplier.toFixed(2))}×` : m.name} checked={on} disabled={!on && picked.length >= MOST_MODELS} onChange={() => toggle(m.id)} />
+                <span className="grow ellipsis">{m.name}</span>
+                {m.multiplier != null && <span className="faint">{Number(m.multiplier.toFixed(2))}×</span>}
+              </label>
+            );
+          })}
+        </div>
+        {repo ? (
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={worktrees} onChange={(e) => setWorktrees(e.target.checked)} />
+            Give each a worktree of its own, so their changes don't mix
+          </label>
+        ) : folder ? (
+          <span className="faint" style={{ fontSize: 12 }}>
+            They work in the same folder, so files one changes change for the others too.
+          </span>
+        ) : null}
+        <div className="row" style={{ gap: 8 }}>
+          <span className="faint grow" aria-live="polite">
+            {picked.length < 2 ? `Pick two to ${MOST_MODELS} models.` : cost > 0 ? `About ${plural(cost, 'premium request')} for this message.` : 'No premium requests for this message.'}
+          </span>
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" disabled={!ready} data-keys="Ctrl+Enter" onClick={() => void send()}>
+            {picked.length >= 2 ? `Send to ${picked.length} models` : 'Send'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 /** Saved workspaces: keep the open tabs as one, and open, rename or delete them. */
 function Workspaces({ save, onClose }: { save?: boolean; onClose: () => void }) {
@@ -738,6 +830,7 @@ function useCommands(): Command[] {
           .filter((m) => m !== agent.mode)
           .map((m) => ({ id: `mode-${m}`, label: `Mode: ${{ interactive: 'Ask', plan: 'Plan', autopilot: 'Autopilot' }[m]}`, icon: { interactive: 'comment', plan: 'checklist', autopilot: 'rocket' }[m], group: here, keys: ['Shift', 'Tab'], run: () => void setMode(focused.id, m) })),
         { id: 'rename', label: 'Rename…', icon: 'edit', group: here, run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-rename', { detail: focused.id }))) },
+        ...(!agent.status.busy ? [{ id: 'compare', label: 'Send to several models…', icon: 'versions', group: here, run: () => setTimeout(() => openOverlay({ kind: 'compare', bay: focused.id, text: useUi.getState().drafts[focused.id] ?? '' })) }] : []),
         { id: 'attach', label: 'Attach files…', icon: 'attach', group: here, run: () => void pickFiles().then((paths) => paths.length && act({ type: 'attach', bay: focused.id, paths })) },
         { id: 'show-files', label: 'Show files', icon: 'files', group: here, run: () => setDock(focused.id, { open: true, tab: 'files' }) },
         ...(agent.usage?.length ? [{ id: 'usage', label: 'Show usage', icon: 'graph', group: here, run: () => setTimeout(() => openOverlay({ kind: 'usage', bay: focused.id })) }] : []),

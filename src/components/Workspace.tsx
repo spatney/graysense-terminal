@@ -3,7 +3,7 @@ import { useUi } from '../lib/store';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
 import { focusBay } from '../lib/api';
-import type { BayDto } from '../lib/types';
+import type { BayDto, LayoutId } from '../lib/types';
 import { AgentBay } from './agent/AgentBay';
 import { Hero } from './agent/Hero';
 import { TerminalBay } from './lazy';
@@ -61,6 +61,14 @@ const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: B
   );
 });
 
+/** The tabs to show: while one of a comparison's sessions is in front, the comparison side by side; otherwise as the layout has them. */
+export function shownBays(bays: BayDto[], current: BayDto, layout: LayoutId, maximized: boolean): { visible: BayDto[]; comparing: boolean } {
+  const group = current.agent?.compare;
+  const compared = group != null && !maximized ? bays.filter((b) => b.agent?.compare === group) : [];
+  if (compared.length > 1) return { visible: compared, comparing: true };
+  return { visible: layout === 'focus' || maximized || bays.length === 1 ? [current] : bays, comparing: false };
+}
+
 export function Workspace() {
   const bays = useUi((s) => s.bays);
   const focused = useUi((s) => s.app?.focused ?? null);
@@ -68,12 +76,12 @@ export function Workspace() {
   const layout = useUi((s) => s.settings?.layout ?? 'grid');
   if (!bays.length) return <Welcome />;
   const current = bays.find((b) => b.id === focused) ?? bays[0];
-  const solo = layout === 'focus' || maximized || bays.length === 1;
-  const visible = solo ? [current] : bays;
+  const { visible, comparing } = shownBays(bays, current, layout, maximized);
+  const solo = !comparing && visible.length === 1;
   const n = visible.length;
   let cols = 1;
   let rows = 1;
-  if (layout === 'columns') cols = n;
+  if (comparing || layout === 'columns') cols = n;
   else if (layout === 'rows') rows = n;
   else {
     cols = Math.ceil(Math.sqrt(n));
@@ -85,7 +93,7 @@ export function Workspace() {
       {bays.map((b) => {
         const shown = visible.includes(b);
         const last = shown && visible[visible.length - 1] === b;
-        return <BayFrame key={b.id} bay={b} focused={b.id === current.id} hidden={!shown} span={last && layout === 'grid' ? spare + 1 : 1} />;
+        return <BayFrame key={b.id} bay={b} focused={b.id === current.id} hidden={!shown} span={last && layout === 'grid' && !comparing ? spare + 1 : 1} />;
       })}
     </section>
   );

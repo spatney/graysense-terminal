@@ -11,6 +11,7 @@ pub mod perf;
 mod rewind;
 mod syncer;
 mod tidy;
+mod compare;
 mod workspaces;
 mod worktrees;
 

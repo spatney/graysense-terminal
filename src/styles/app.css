@@ -364,6 +364,16 @@
   text-overflow: ellipsis;
 }
 
+/* Which model a copy in a comparison is. */
+.tab-model {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+  font-size: 11px;
+}
 .tab-close {
   opacity: 0;
 }
@@ -543,6 +553,55 @@
   flex: none;
 }
 
+/* A copy in a comparison: its model, and keeping it. */
+.compare-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  flex: none;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  font-size: 12.5px;
+}
+
+.compare-bar > .codicon {
+  color: var(--accent);
+}
+
+.compare-name {
+  min-width: 0;
+  font-weight: 600;
+}
+
+/* The models to send a message to, to compare. */
+.compare-models {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.compare-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.compare-model:hover {
+  background: var(--hover);
+}
+
+.compare-model.on {
+  color: var(--text);
+}
 .bay-drop {
   position: absolute;
   inset: 0;

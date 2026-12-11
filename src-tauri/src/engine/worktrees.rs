@@ -301,9 +301,15 @@ impl Core {
             return Err(format!("{} isn't in a Git repository, so the fork can't have a worktree of its own.", short_path(&from)));
         }
         let hint = v.display_title();
-        self.spawn_git(Job::Fork(job), move || Done::Created(worktree::create(&from, &hint, true, Some(&from))));
+        self.fork_job_into_worktree(job, from, hint);
         self.toast(Level::Info, "Making a worktree for the fork…");
         Ok(())
+    }
+
+    /// Make a worktree (named after `hint`) from `from`, with its uncommitted changes, then fork
+    /// into it.
+    pub(super) fn fork_job_into_worktree(&mut self, job: ForkJob, from: PathBuf, hint: String) {
+        self.spawn_git(Job::Fork(job), move || Done::Created(worktree::create(&from, &hint, true, Some(&from))));
     }
 
     fn fork_worktree_made(&mut self, mut job: ForkJob, result: Result<Created, String>) {
@@ -321,6 +327,9 @@ impl Core {
         if let Some(from) = &created.info.forked_from {
             let top = worktree::top_of(from);
             job.files = job.files.iter().map(|f| moved(Path::new(f), &top, &created.info.path).display().to_string()).collect();
+            if let Some(c) = job.compare.as_mut() {
+                c.files = c.files.iter().map(|f| moved(f, &top, &created.info.path)).collect();
+            }
         }
         job.cwd = Some(created.cwd);
         self.backend.send(Cmd::Fork { job });

@@ -58,7 +58,9 @@ function workspacesSubmenu(): MenuItem {
 const Tab = memo(function Tab({ b, on, index, fresh, onDragStart, dropSide }: { b: BayDto; on: boolean; index: number; fresh: boolean; onDragStart: (e: React.PointerEvent, b: BayDto) => void; dropSide: 'before' | 'after' | null }) {
   const icon = b.kind === 'shell' ? 'terminal' : b.agent?.incognito ? 'eye-closed' : null;
   const branch = b.agent?.worktree && !b.agent.worktree.pending ? ` · ${b.agent.worktree.branch}` : '';
-  const tip = b.kind === 'shell' ? `${b.title} · ${b.folder}` : `${b.title}${b.agent ? ` · ${b.agent.status.label}` : ''}${branch}`;
+  // A copy in a comparison says which model it is.
+  const compared = useUi((s) => (b.agent?.compare != null ? (s.app?.models.find((m) => m.id === b.agent!.model)?.name ?? b.agent.model ?? null) : null));
+  const tip = b.kind === 'shell' ? `${b.title} · ${b.folder}` : `${b.title}${compared ? ` · ${compared}` : ''}${b.agent ? ` · ${b.agent.status.label}` : ''}${branch}`;
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
     const items: MenuItem[] = [
@@ -89,6 +91,7 @@ const Tab = memo(function Tab({ b, on, index, fresh, onDragStart, dropSide }: { 
     >
       {icon ? <Icon name={icon} /> : <span className={`dot ${statusClass(b)}`} />}
       <span className="tab-title">{b.title}</span>
+      {compared && <span className="tab-model">{compared}</span>}
       {b.agent && b.agent.pending > 0 && <span className="count">{b.agent.pending}</span>}
       <button
         type="button"
