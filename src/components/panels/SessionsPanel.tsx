@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { act, closeBay, newSession } from '../../lib/api';
+import { act, closeBay, focusBay, newSession } from '../../lib/api';
 import { ago, agoLong, baseName, dateGroup, shortPath } from '../../lib/format';
 import { focusComposer, openOverlay, useUi } from '../../lib/store';
 import type { BayDto, BayId, Level, PastSessionDto } from '../../lib/types';
@@ -68,8 +68,9 @@ function useMenuOwner<T>(): [T | null, (owner: T) => void] {
   return [owner, setOwner];
 }
 
-function focusBay(bay: BayId) {
-  void act({ type: 'focusBay', bay });
+/** Go to an open bay, with the keyboard in its message box. */
+function goToBay(bay: BayId) {
+  void focusBay(bay);
   focusComposer(bay);
 }
 
@@ -310,7 +311,7 @@ function Activity() {
           aria-disabled={title == null}
           data-tip={title != null ? `${l.text} · ${title}` : l.text}
           onClick={() => {
-            if (title != null) void act({ type: 'focusBay', bay: l.bay });
+            if (title != null) void focusBay(l.bay);
           }}
         >
           <Icon name={LEVEL_ICON[l.level] ?? 'circle-small-filled'} className={`ses-lvl ${l.level}`} />
@@ -414,7 +415,7 @@ export function SessionsPanel() {
   const focusKey = (key: string) => focusEl(listRef.current?.querySelector<HTMLElement>(`[data-ses-row][data-ses-key="${CSS.escape(key)}"]`));
 
   const openEntry = (en: Entry) => {
-    if (en.kind === 'open') focusBay(en.bay.id);
+    if (en.kind === 'open') goToBay(en.bay.id);
     else if (en.kind === 'past') void resume(en.session.id);
     else if (en.kind === 'search') openOverlay({ kind: 'search', query: filter.trim() });
   };
@@ -483,7 +484,7 @@ export function SessionsPanel() {
         actions={<ActionButton icon="close" tip="Close" onClick={() => void closeBay(b.id)} />}
         menuOpen={menuFor === en.key}
         renaming={renaming === en.key}
-        onOpen={() => focusBay(b.id)}
+        onOpen={() => goToBay(b.id)}
         onMenu={(at, right) => menu(en.key, at, right, items())}
         onRename={() => setRenaming(en.key)}
         onRenamed={renamed(en.key, b.title, sid ? { id: sid } : { bay: b.id })}

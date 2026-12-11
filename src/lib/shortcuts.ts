@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { captureIdea, toggleSidePanel, zoomBy } from '../components/Overlays';
-import { act, captureNote, closeBay, newSession, newShell, setSide, toggleSide } from './api';
+import { captureNote, changeSettings, closeBay, focusBay, maximizeBay, newSession, newShell, setSide, toggleSide } from './api';
 import { focusComposer, openOverlay, useUi } from './store';
 import type { LayoutId } from './types';
 
@@ -9,7 +9,7 @@ const LAYOUTS: LayoutId[] = ['grid', 'focus', 'columns', 'rows'];
 function focusBayAt(index: number) {
   const b = useUi.getState().bays[index];
   if (!b) return;
-  void act({ type: 'focusBay', bay: b.id });
+  void focusBay(b.id);
   if (b.kind === 'agent') focusComposer(b.id);
 }
 
@@ -40,21 +40,21 @@ export function useShortcuts() {
       else if (ctrl && e.shiftKey && k === 'n') void newSession();
       else if (ctrl && e.shiftKey && k === 't') void newShell(focused && !focused.agent?.deferred ? focused.cwd : null);
       else if (ctrl && e.shiftKey && k === 'w' && focused) void closeBay(focused.id);
-      else if (ctrl && e.shiftKey && k === 'enter' && focused) void act({ type: 'maximizeBay', bay: focused.id });
+      else if (ctrl && e.shiftKey && k === 'enter' && focused) void maximizeBay(focused.id);
       else if (ctrl && e.shiftKey && k === 'l') {
         const now = s.settings?.layout ?? 'grid';
-        void act({ type: 'setSettings', changes: { layout: LAYOUTS[(LAYOUTS.indexOf(now) + 1) % LAYOUTS.length] } });
+        void changeSettings({ layout: LAYOUTS[(LAYOUTS.indexOf(now) + 1) % LAYOUTS.length] });
       } else if (ctrl && k === 'tab' && s.bays.length > 1) focusBayAt((focusedIndex + (e.shiftKey ? -1 : 1) + s.bays.length) % s.bays.length);
       else if (ctrl && e.altKey && /^[1-9]$/.test(e.key)) focusBayAt(Number(e.key) - 1);
       else if (ctrl && !e.altKey && (k === '=' || k === '+')) {
-        if (inTerminal && s.settings) void act({ type: 'setSettings', changes: { terminal_font_size: Math.min(28, s.settings.terminal_font_size + 1) } });
+        if (inTerminal && s.settings) void changeSettings({ terminal_font_size: Math.min(28, s.settings.terminal_font_size + 1) });
         else zoomBy(0.1);
       } else if (ctrl && !e.altKey && k === '-') {
-        if (inTerminal && s.settings) void act({ type: 'setSettings', changes: { terminal_font_size: Math.max(9, s.settings.terminal_font_size - 1) } });
+        if (inTerminal && s.settings) void changeSettings({ terminal_font_size: Math.max(9, s.settings.terminal_font_size - 1) });
         else zoomBy(-0.1);
       } else if (ctrl && !e.altKey && k === '0') {
-        if (inTerminal) void act({ type: 'setSettings', changes: { terminal_font_size: 13.5 } });
-        else void act({ type: 'setSettings', changes: { zoom: 1 } });
+        if (inTerminal) void changeSettings({ terminal_font_size: 13.5 });
+        else void changeSettings({ zoom: 1 });
       } else handled = false;
       if (handled) {
         e.preventDefault();

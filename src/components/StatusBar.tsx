@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { act, restartToUpdate, setSide } from '../lib/api';
+import { act, focusBay, restartToUpdate, setSide } from '../lib/api';
 import { agoLong, bytes, human, modelLabel, plural } from '../lib/format';
 import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
@@ -90,7 +90,7 @@ export function StatusBar() {
           className="status-item warn"
           data-tip="Show the agent that needs you"
           onClick={() => {
-            void act({ type: 'focusBay', bay: waiting[0].id });
+            void focusBay(waiting[0].id);
             focusComposer(waiting[0].id);
           }}
         >

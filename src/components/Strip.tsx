@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, useState } from 'react';
-import { act, closeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn } from '../lib/api';
+import { act, changeSettings, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn } from '../lib/api';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { BayDto, LayoutId } from '../lib/types';
 import { folderSubmenu } from './folders';
@@ -45,7 +45,7 @@ const Tab = memo(function Tab({ b, on, index, onDragStart, dropSide }: { b: BayD
       { label: 'Close', icon: 'close', hint: 'Ctrl+Shift+W', onSelect: () => void closeBay(b.id) },
       { label: 'Close others', icon: 'close-all', onSelect: () => useUi.getState().bays.filter((x) => x.id !== b.id).forEach((x) => void act({ type: 'closeBay', bay: x.id })) },
       { sep: true },
-      { label: 'Maximize', icon: 'screen-full', hint: 'Ctrl+Shift+Enter', onSelect: () => void act({ type: 'maximizeBay', bay: b.id }) },
+      { label: 'Maximize', icon: 'screen-full', hint: 'Ctrl+Shift+Enter', onSelect: () => void maximizeBay(b.id) },
       { label: 'Reveal folder', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path: b.cwd }) },
       { label: 'New terminal here', icon: 'terminal', onSelect: () => void newShell(b.cwd) },
     ];
@@ -61,7 +61,7 @@ const Tab = memo(function Tab({ b, on, index, onDragStart, dropSide }: { b: BayD
       data-tip={tip}
       onPointerDown={(e) => onDragStart(e, b)}
       onClick={() => {
-        void act({ type: 'focusBay', bay: b.id });
+        void focusBay(b.id);
         if (b.kind === 'agent') focusComposer(b.id);
       }}
       onAuxClick={(e) => e.button === 1 && void closeBay(b.id)}
@@ -130,7 +130,7 @@ export function Strip() {
       anchor,
       [
         { section: 'Layout' },
-        ...LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, checked: layout === l.id, onSelect: () => void act({ type: 'setSettings', changes: { layout: l.id } }) })),
+        ...LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, checked: layout === l.id, onSelect: () => void changeSettings({ layout: l.id }) })),
       ],
       { alignRight: true },
     );

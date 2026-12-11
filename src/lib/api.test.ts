@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { learnsIn, setProjectLearning, startInWorktree } from './api';
-import { useUi } from './store';
-import type { Settings } from './types';
+import { changeSettings, focusBay, learnsIn, setMode, setProjectLearning, startInWorktree } from './api';
+import { applyUpdate, useUi } from './store';
+import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => []) }));
 
@@ -50,5 +50,48 @@ describe('starting over in a worktree', () => {
     await startInWorktree(4);
     expect(useUi.getState().drafts).toEqual({ 4: 'fix the login flow' });
     expect(useUi.getState().toasts.map((t) => t.text)).toEqual(['This session has started already: fork it into a worktree instead.']);
+  });
+});
+
+describe('changes shown before the core confirms them', () => {
+  const focused = () => useUi.getState().app?.focused;
+  const update = (seq: number, focus: number) => applyUpdate({ seq, app: { focused: focus } as AppDto } as UiUpdate);
+
+  afterEach(() => useUi.setState({ app: null, bays: [] }));
+
+  it('goes to a bay at once, and back if the core can’t', async () => {
+    update(1, 1);
+    vi.mocked(invoke).mockRejectedValueOnce('That tab is closed.');
+    const going = focusBay(2);
+    expect(focused()).toBe(2);
+    await going;
+    expect(focused()).toBe(1);
+  });
+
+  it('isn’t taken back by an update from before, or by an earlier request failing', async () => {
+    update(1, 1);
+    let refuse!: (why: string) => void;
+    vi.mocked(invoke).mockImplementationOnce(() => new Promise((_, no) => (refuse = no)));
+    const first = focusBay(2);
+    const second = focusBay(3);
+    update(7, 1);
+    expect(focused()).toBe(3);
+    await second;
+    refuse('That tab is closed.');
+    await first;
+    expect(focused()).toBe(3);
+    // Once answered, the core decides again.
+    update(8, 1);
+    expect(focused()).toBe(1);
+  });
+
+  it('puts a mode or a setting back when the core says no', async () => {
+    useUi.setState({ bays: [{ id: 4, kind: 'agent', agent: { mode: 'interactive' } } as BayDto], settings: { layout: 'grid', theme: 'graphite' } as unknown as Settings });
+    vi.mocked(invoke).mockRejectedValueOnce('That agent is closed.').mockRejectedValueOnce('Invalid value for layout.');
+    const mode = setMode(4, 'plan');
+    const layout = changeSettings({ layout: 'columns' });
+    expect([useUi.getState().bays[0].agent?.mode, useUi.getState().settings?.layout]).toEqual(['plan', 'columns']);
+    await Promise.all([mode, layout]);
+    expect([useUi.getState().bays[0].agent?.mode, useUi.getState().settings?.layout, useUi.getState().settings?.theme]).toEqual(['interactive', 'grid', 'graphite']);
   });
 });

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  AgentDto,
   AppDto,
   BayDto,
   BayId,
@@ -109,11 +110,34 @@ export const useUi = create<UiState>(() => ({
   focusTick: {},
 }));
 
+/** App fields shown ahead of the core (the latest change asked for), and the core's own latest app. */
+let held: { patch: Partial<AppDto>; n: number } | null = null;
+let heldN = 0;
+let coreApp: AppDto | null = null;
+
+/** Show `patch` in the app now; returns the request's number for `releaseApp`. */
+export function holdApp(patch: Partial<AppDto>): number {
+  held = { patch, n: ++heldN };
+  useUi.setState((s) => (s.app ? { app: { ...s.app, ...patch } } : {}));
+  return heldN;
+}
+
+/** The core answered request `n` (when it's still the latest); if it `failed`, show the core's app again. */
+export function releaseApp(n: number, failed: boolean) {
+  if (held?.n !== n) return;
+  held = null;
+  if (failed && coreApp) useUi.setState({ app: coreApp });
+}
+
 /** Fold one update from the core into the store. */
 export function applyUpdate(u: UiUpdate) {
   useUi.setState((s) => {
     const next: Partial<UiState> = { seq: u.seq, ready: true };
-    if (u.app) next.app = u.app;
+    if (u.app) {
+      coreApp = u.app;
+      // A change shown before the core confirms it isn't taken back by an update made before it.
+      next.app = held ? { ...u.app, ...held.patch } : u.app;
+    }
     if (u.settings) next.settings = u.settings;
     if (u.bays) next.bays = u.bays;
     else if (u.bayChanges?.length) {
@@ -180,6 +204,11 @@ export function applyUpdate(u: UiUpdate) {
 function mergeDraft(text: string, draft: string | undefined): string {
   if (!draft?.trim() || draft.trim() === text.trim()) return text;
   return `${text}\n\n${draft}`;
+}
+
+/** Change an agent's fields in the store, ahead of the core. */
+export function patchAgent(bay: BayId, patch: Partial<AgentDto>) {
+  useUi.setState((s) => ({ bays: s.bays.map((b) => (b.id === bay && b.agent ? { ...b, agent: { ...b.agent, ...patch } } : b)) }));
 }
 
 /** `item` with `text` added to the end of its `field` (an answer or a command's output streaming in). */

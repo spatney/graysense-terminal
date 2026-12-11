@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, closeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, plural, shortPath } from '../lib/format';
@@ -303,11 +303,11 @@ function useCommands(): Command[] {
     { id: 'p-plugins', label: 'Show plugins', icon: 'extensions', group: 'Go', run: () => void setSide('plugins') },
     { id: 'p-settings', label: 'Open settings', icon: 'settings-gear', group: 'Go', keys: ['Ctrl', ','], run: () => void setSide('settings') },
     { id: 'p-toggle', label: 'Toggle side panel', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidePanel() },
-    ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void act({ type: 'setSettings', changes: { theme: t.id } }) })),
-    ...(['grid', 'focus', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Layout: ${{ grid: 'Grid', focus: 'One at a time', columns: 'Columns', rows: 'Rows' }[l]}`, icon: 'layout', group: 'View', run: () => void act({ type: 'setSettings', changes: { layout: l } }) })),
+    ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),
+    ...(['grid', 'focus', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Layout: ${{ grid: 'Grid', focus: 'One at a time', columns: 'Columns', rows: 'Rows' }[l]}`, icon: 'layout', group: 'View', run: () => void changeSettings({ layout: l }) })),
     { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', group: 'View', keys: ['Ctrl', '='], run: () => zoomBy(0.1) },
     { id: 'zoom-out', label: 'Zoom out', icon: 'zoom-out', group: 'View', keys: ['Ctrl', '-'], run: () => zoomBy(-0.1) },
-    { id: 'zoom-reset', label: 'Reset zoom', icon: 'screen-normal', group: 'View', keys: ['Ctrl', '0'], run: () => void act({ type: 'setSettings', changes: { zoom: 1 } }) },
+    { id: 'zoom-reset', label: 'Reset zoom', icon: 'screen-normal', group: 'View', keys: ['Ctrl', '0'], run: () => void changeSettings({ zoom: 1 }) },
     {
       id: 'memory-toggle',
       label: s.settings?.['memory.enabled'] ? 'Turn memory off' : 'Turn memory on',
@@ -323,7 +323,7 @@ function useCommands(): Command[] {
   if (focused) {
     cmds.push(
       { id: 'close', label: `Close “${focused.title}”`, icon: 'close', group: 'Bay', keys: ['Ctrl', 'Shift', 'W'], run: () => void closeBay(focused.id) },
-      { id: 'max', label: 'Maximize bay', icon: 'screen-full', group: 'Bay', keys: ['Ctrl', 'Shift', '↵'], run: () => void act({ type: 'maximizeBay', bay: focused.id }) },
+      { id: 'max', label: 'Maximize bay', icon: 'screen-full', group: 'Bay', keys: ['Ctrl', 'Shift', '↵'], run: () => void maximizeBay(focused.id) },
       { id: 'reveal', label: 'Reveal folder in File Explorer', icon: 'folder-opened', group: 'Bay', run: () => void act({ type: 'revealPath', path: focused.cwd }) },
       { id: 'vscode', label: 'Open folder in VS Code', icon: 'vscode', group: 'Bay', run: () => void act({ type: 'openInVsCode', path: focused.cwd }) },
     );
@@ -380,7 +380,7 @@ export function toggleSidePanel() {
 export function zoomBy(delta: number) {
   const z = useUi.getState().settings?.zoom ?? 1;
   const next = Math.round(Math.min(1.6, Math.max(0.7, z + delta)) * 10) / 10;
-  void act({ type: 'setSettings', changes: { zoom: next } });
+  void changeSettings({ zoom: next });
 }
 
 function Palette({ onClose }: { onClose: () => void }) {

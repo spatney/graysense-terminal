@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { act } from './api';
+import { act, focusBay } from './api';
 import { bayAt } from './drag';
 import { dirName } from './format';
 import { focusComposer, toast, useUi } from './store';
@@ -78,12 +78,12 @@ async function dropped(paths: string[], bay: BayId | null) {
   const target = s.bays.find((b) => b.id === bay);
   if (target?.kind === 'shell') {
     await invoke('terminal_write', { bay: target.id, data: paths.map(shellQuote).join(' ') + ' ' }).catch(() => {});
-    void act({ type: 'focusBay', bay: target.id });
+    void focusBay(target.id);
     return;
   }
   if (target?.kind === 'agent') {
     await act({ type: 'attach', bay: target.id, paths });
-    void act({ type: 'focusBay', bay: target.id });
+    void focusBay(target.id);
     focusComposer(target.id);
     return;
   }

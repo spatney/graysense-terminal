@@ -240,6 +240,8 @@ impl Core {
             }
             Action::FocusBay { bay } => {
                 self.focus(bay);
+                // The UI shows it already; if that bay has gone, the focus it keeps must reach it.
+                self.sent.app = 0;
                 ok
             }
             Action::WindowVisible { visible } => {
@@ -257,6 +259,7 @@ impl Core {
             Action::MaximizeBay { bay } => {
                 self.focus(bay);
                 self.maximized = !self.maximized && self.bays.len() > 1;
+                self.sent.app = 0;
                 ok
             }
             Action::MoveBay { bay, to } => {
@@ -312,6 +315,7 @@ impl Core {
                 if !v.deferred {
                     self.backend.send(Cmd::SetMode { bay, mode });
                 }
+                self.sent.bays.forget(bay);
                 ok
             }
             Action::ChangeFolder { bay, dir } => {
@@ -350,6 +354,7 @@ impl Core {
                 if let Some(v) = self.agent_mut(bay) {
                     v.auto_approve.store(on, std::sync::atomic::Ordering::Relaxed);
                 }
+                self.sent.bays.forget(bay);
                 ok
             }
             Action::ClearTranscript { bay } => {
@@ -695,6 +700,8 @@ impl Core {
                 let before = self.settings.clone();
                 let done = self.settings.apply_patch(&changes, &models)?;
                 self.settings_changed(&before);
+                // The UI may show the change already (as asked, not as stored): send what's kept.
+                self.sent.settings = 0;
                 Ok(json!(done))
             }
             Action::SetSide { panel } => {

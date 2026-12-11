@@ -1,6 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { act, pickFiles } from '../../lib/api';
+import { act, focusBay, pickFiles } from '../../lib/api';
 import { agoLong, ago, bytes, plural } from '../../lib/format';
 import { fileIcon, looksLikeQuestion, matchRanges, rankNotes, relevanceLevel } from '../../lib/notes';
 import { focusComposer, openOverlay, toast, useUi } from '../../lib/store';
@@ -47,7 +47,7 @@ function attachTo(path: string) {
   const bay = s.bays.find((b) => b.id === s.app?.focused && b.kind === 'agent') ?? s.bays.find((b) => b.kind === 'agent');
   if (!bay) return toast('info', 'Open an agent first, then attach this to it.');
   void act({ type: 'attach', bay: bay.id, paths: [path] }).then(() => {
-    void act({ type: 'focusBay', bay: bay.id });
+    void focusBay(bay.id);
     focusComposer(bay.id);
     toast('ok', `Attached to ${bay.title}`);
   });

@@ -920,6 +920,13 @@ impl SentBays {
         self.0 = sigs;
         (None, changed)
     }
+
+    /// Send `bay` next time even if it hasn't changed.
+    pub fn forget(&mut self, bay: BayId) {
+        if let Some(s) = self.0.iter_mut().find(|(id, _)| *id == bay) {
+            s.1 = 0;
+        }
+    }
 }
 
 pub fn agent_dto(v: &AgentView) -> AgentDto {
@@ -1604,6 +1611,11 @@ mod tests {
         // Moved, or one more: all of them.
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one")], false).0.is_some());
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], false).0.is_some());
+        // One the UI may show differently goes out again, unchanged.
+        sent.forget(1);
+        let (all, changed) = sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], false);
+        assert!(all.is_none());
+        assert_eq!(changed.iter().map(|b| b.id).collect::<Vec<_>>(), [1]);
         // A UI starting over gets them all.
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], true).0.is_some());
     }

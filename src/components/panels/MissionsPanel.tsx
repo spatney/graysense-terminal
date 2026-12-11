@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, pickFolder } from '../../lib/api';
+import { act, focusBay, pickFolder } from '../../lib/api';
 import { startMissionDrag, useDrag } from '../../lib/drag';
 import { ago, baseName } from '../../lib/format';
 import { focusComposer, useUi } from '../../lib/store';
@@ -110,7 +110,7 @@ function useMenuOwner<T>(): [T | null, (owner: T) => void] {
 }
 
 function goToBay(bay: BayId) {
-  void act({ type: 'focusBay', bay });
+  void focusBay(bay);
   focusComposer(bay);
 }
 

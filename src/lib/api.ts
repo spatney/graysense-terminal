@@ -2,10 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { applyUpdate, fillDraft, focusComposer, openOverlay, toast, useUi } from './store';
+import { applyUpdate, fillDraft, focusComposer, holdApp, openOverlay, patchAgent, releaseApp, toast, useUi } from './store';
 import { plural, shortPath } from './format';
 import { applied } from './perf';
-import type { Action, BayId, DirEntry, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
+import type { Action, AppDto, BayId, DirEntry, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
 export async function act<T = unknown>(action: Action): Promise<T | undefined> {
@@ -86,7 +86,7 @@ export function runToastAction(action: any) {
   if (!action) return;
   if (action.type === 'openUrl') void openUrl(action.url);
   else if (action.type === 'focusBay') {
-    void act({ type: 'focusBay', bay: action.bay });
+    void focusBay(action.bay);
     focusComposer(action.bay);
   } else if (action.type === 'updateRestart') void restartToUpdate();
   else if (action.type === 'revealMemory') revealMemory(action.id);
@@ -120,6 +120,61 @@ export function captureNote(prefill: { text?: string; files?: string[]; session?
 
 export function setSide(panel: PanelId | 'hidden') {
   return act({ type: 'setSide', panel });
+}
+
+// Changes shown right away, before the core confirms them (put back if it says no), so a busy core
+// never makes switching or toggling wait.
+
+/** Go to a bay. */
+export function focusBay(bay: BayId) {
+  return shown({ focused: bay }, { type: 'focusBay', bay });
+}
+
+/** Show a bay alone, or all of them again. */
+export function maximizeBay(bay: BayId) {
+  const s = useUi.getState();
+  return shown({ focused: bay, maximized: !s.app?.maximized && s.bays.length > 1 }, { type: 'maximizeBay', bay });
+}
+
+/** Run `action`, showing what it does to the app (`patch`) before the core confirms it. */
+async function shown(patch: Partial<AppDto>, action: Action) {
+  const n = holdApp(patch);
+  const r = await act(action);
+  releaseApp(n, r === undefined);
+  return r;
+}
+
+const MODE_IDS: ModeId[] = ['interactive', 'plan', 'autopilot'];
+
+/** How much an agent does alone ("ask" is Interactive). */
+export async function setMode(bay: BayId, mode: string) {
+  const want = (mode === 'ask' ? 'interactive' : mode) as ModeId;
+  const before = useUi.getState().bays.find((b) => b.id === bay)?.agent?.mode;
+  if (MODE_IDS.includes(want)) patchAgent(bay, { mode: want });
+  const r = await act({ type: 'setMode', bay, mode });
+  if (r === undefined && before) patchAgent(bay, { mode: before });
+  return r;
+}
+
+/** Whether an agent runs tools without asking. */
+export async function setAutoApprove(bay: BayId, on: boolean) {
+  const before = useUi.getState().bays.find((b) => b.id === bay)?.agent?.autoApprove;
+  patchAgent(bay, { autoApprove: on });
+  const r = await act({ type: 'setAutoApprove', bay, on });
+  if (r === undefined && before !== undefined) patchAgent(bay, { autoApprove: before });
+  return r;
+}
+
+/** Change settings that show at once (layout, theme, zoom…). */
+export async function changeSettings(changes: Partial<Settings>) {
+  const before = useUi.getState().settings;
+  if (before) useUi.setState({ settings: { ...before, ...changes } });
+  const r = await act({ type: 'setSettings', changes });
+  if (r === undefined && before) {
+    const back = Object.fromEntries(Object.keys(changes).map((k) => [k, before[k as keyof Settings]]));
+    useUi.setState((s) => (s.settings ? { settings: { ...s.settings, ...back } } : {}));
+  }
+  return r;
 }
 
 /** Whether Graysense learns from conversations in a project (by its memory key). */

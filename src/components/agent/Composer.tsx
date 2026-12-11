@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage } from '../../lib/api';
+import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setAutoApprove, setMode } from '../../lib/api';
 import { contextLabel, effortLabel, human } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
 import { activeMention, completionQuery, insertMention, mentionedFiles } from '../../lib/mentions';
@@ -208,7 +208,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
         return true;
       }
       case 'mode':
-        await act({ type: 'setMode', bay: bay.id, mode: arg || 'interactive' });
+        await setMode(bay.id, arg || 'interactive');
         return true;
       case 'attach': {
         if (!arg) {
@@ -369,7 +369,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
     if (e.key === 'Tab' && e.shiftKey && bay && agent) {
       e.preventDefault();
       const i = MODES.findIndex((m) => m.value === agent.mode);
-      void act({ type: 'setMode', bay: bay.id, mode: MODES[(i + 1) % MODES.length].value });
+      void setMode(bay.id, MODES[(i + 1) % MODES.length].value);
       return;
     }
     const sent = agent?.sentHistory ?? [];
@@ -538,7 +538,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           {agent && (
             <Seg
               value={agent.mode}
-              onChange={(m) => void act({ type: 'setMode', bay: bay!.id, mode: m })}
+              onChange={(m) => void setMode(bay!.id, m)}
               options={MODES.map((m) => ({ value: m.value, label: m.label, tip: m.tip }))}
             />
           )}
@@ -547,7 +547,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
               type="button"
               className={`auto-chip ${agent.autoApprove ? 'on' : ''}`}
               data-tip={agent.autoApprove ? 'Approving every tool call in this session. Click to ask again.' : 'Approve every tool call in this session without asking'}
-              onClick={() => void act({ type: 'setAutoApprove', bay: bay!.id, on: !agent.autoApprove })}
+              onClick={() => void setAutoApprove(bay!.id, !agent.autoApprove)}
             >
               <Icon name={agent.autoApprove ? 'shield' : 'workspace-trusted'} />
               {agent.autoApprove && <span className="auto-chip-label">Approving all</span>}

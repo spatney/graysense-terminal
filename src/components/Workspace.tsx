@@ -2,7 +2,7 @@ import { Activity, Suspense, memo } from 'react';
 import { useUi } from '../lib/store';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
-import { act } from '../lib/api';
+import { focusBay } from '../lib/api';
 import type { BayDto } from '../lib/types';
 import { AgentBay } from './agent/AgentBay';
 import { Hero } from './agent/Hero';
@@ -41,7 +41,7 @@ const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: B
       style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
       data-bay-drop={bay.id}
       onPointerDownCapture={() => {
-        if (!focused) void act({ type: 'focusBay', bay: bay.id });
+        if (!focused) void focusBay(bay.id);
       }}
     >
       <Boundary label={bay.kind === 'agent' ? 'This session' : 'This terminal'}>
