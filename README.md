@@ -172,7 +172,8 @@ signed in (`copilot login`).
 
 **Bays and terminals**
 - Tile agents and terminals in a grid, columns, rows or one at a time; drag tabs to reorder;
-  maximize with Ctrl+Shift+Enter.
+  maximize with Ctrl+Shift+Enter. With more tabs than fit, the mouse wheel scrolls them and
+  **All tabs** lists every one, with its status and folder, to type a few letters and go.
 - **Recent folders** are a hover away: in the ⌄ menu beside +, **New agent in folder ›** and
   **New terminal in folder ›** list the folders you've worked in lately, with **Choose a folder…**
   for any other.

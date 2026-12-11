@@ -21,7 +21,7 @@ import type {
 
 export type Overlay =
   | { kind: 'search'; query?: string }
-  | { kind: 'palette'; mode?: 'commands' | 'folders-agent' | 'folders-shell' | 'sessions' }
+  | { kind: 'palette'; mode?: 'commands' | 'folders-agent' | 'folders-shell' | 'sessions' | 'tabs' }
   | { kind: 'shortcuts' }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }

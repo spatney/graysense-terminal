@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setLayout, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setLayout, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, plural, shortPath } from '../lib/format';
@@ -8,6 +8,7 @@ import { focusComposer, openOverlay, type Overlay, toast, useUi } from '../lib/s
 import { THEMES } from '../lib/theme';
 import type { SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
+import { statusClass } from './Strip';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { WorktreeDialog } from './lazy';
 
@@ -19,7 +20,7 @@ export function Overlays() {
     case 'search':
       return <SearchOverlay initial={overlay.query ?? ''} onClose={close} />;
     case 'palette':
-      return <Palette onClose={close} />;
+      return <Palette tabs={overlay.mode === 'tabs'} onClose={close} />;
     case 'shortcuts':
       return <Shortcuts onClose={close} />;
     case 'confirm':
@@ -259,6 +260,10 @@ interface Command {
   id: string;
   label: string;
   icon: string;
+  /** A status dot in place of the icon (`statusClass`). */
+  dot?: string;
+  /** Said beside the label, smaller (a tab's folder). */
+  detail?: string;
   group: string;
   keys?: string[];
   run: () => void;
@@ -359,6 +364,13 @@ function useCommands(): Command[] {
       }
     }
   }
+  for (const b of s.bays) {
+    const go = () => {
+      void focusBay(b.id);
+      if (b.kind === 'agent') focusComposer(b.id);
+    };
+    cmds.push({ id: `tab-${b.id}`, label: b.title, icon: b.kind === 'shell' ? 'terminal' : 'comment-discussion', dot: b.kind === 'agent' ? statusClass(b) : undefined, detail: b.folder, group: 'Tabs', run: go });
+  }
   for (const dir of (s.settings?.recent_dirs ?? []).slice(0, 8)) {
     cmds.push({ id: `dir-${dir}`, label: `Open agent in ${shortPath(dir, s.app?.home)}`, icon: 'folder', group: 'Recent folders', run: () => void act({ type: 'newAgent', dir }).then((b) => typeof b === 'number' && focusComposer(b)) });
   }
@@ -385,20 +397,23 @@ export function zoomBy(delta: number) {
   void changeSettings({ zoom: next });
 }
 
-function Palette({ onClose }: { onClose: () => void }) {
+/** The command palette; with `tabs`, the list of open tabs to go to (the strip's All tabs). */
+function Palette({ tabs = false, onClose }: { tabs?: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('');
-  const all = useCommands();
+  const commands = useCommands();
+  const all = useMemo(() => (tabs ? commands.filter((c) => c.group === 'Tabs') : commands), [commands, tabs]);
   const list = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => {
     const q = query.replace(/^>\s*/, '');
-    if (!q) return all.filter((c) => c.group !== 'Sessions' && c.group !== 'Recent folders' && c.group !== 'Model').concat(all.filter((c) => c.group === 'Recent folders').slice(0, 4));
+    if (!q && tabs) return all;
+    if (!q) return all.filter((c) => c.group !== 'Sessions' && c.group !== 'Recent folders' && c.group !== 'Model' && c.group !== 'Tabs').concat(all.filter((c) => c.group === 'Recent folders').slice(0, 4));
     return all
-      .map((c) => ({ c, score: fuzzy(q, `${c.label} ${c.group}`) }))
+      .map((c) => ({ c, score: fuzzy(q, `${c.label} ${c.detail ?? ''} ${c.group}`) }))
       .filter((x) => x.score >= 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 40)
       .map((x) => x.c);
-  }, [all, query]);
+  }, [all, query, tabs]);
   const run = (i: number) => {
     onClose();
     shown[i]?.run();
@@ -409,23 +424,24 @@ function Palette({ onClose }: { onClose: () => void }) {
   return (
     <Modal onClose={onClose} className="finder" width={600}>
       <div className="finder-input">
-        <Icon name="terminal-cmd" />
-        <input autoFocus value={query} placeholder="Type a command, folder or session" onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
+        <Icon name={tabs ? 'list-flat' : 'terminal-cmd'} />
+        <input autoFocus value={query} placeholder={tabs ? 'Go to a tab' : 'Type a command, folder or session'} aria-label={tabs ? 'Go to a tab' : 'Command'} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
       </div>
       <div className="finder-list" ref={list}>
-        {shown.length === 0 && <div className="finder-empty">No matching commands.</div>}
+        {shown.length === 0 && <div className="finder-empty">{tabs ? 'No matching tabs.' : 'No matching commands.'}</div>}
         {shown.map((c, i) => {
-          const head = !query && c.group !== lastGroup ? <div className="finder-group section-label">{c.group}</div> : null;
+          const head = !query && !tabs && c.group !== lastGroup ? <div className="finder-group section-label">{c.group}</div> : null;
           lastGroup = c.group;
           return (
             <div key={c.id}>
               {head}
               <button type="button" className={`finder-item ${i === hot ? 'hot' : ''}`} onPointerMove={() => setHot(i)} onClick={() => run(i)}>
-                <Icon name={c.icon} />
+                {c.dot ? <span className={`dot ${c.dot}`} /> : <Icon name={c.icon} />}
                 <span className="finder-item-main">
                   <span className="finder-item-title">{c.label}</span>
+                  {c.detail && <span className="finder-item-sub">{c.detail}</span>}
                 </span>
-                {query && <span className="finder-item-meta">{c.group}</span>}
+                {query && !tabs && <span className="finder-item-meta">{c.group}</span>}
                 {c.keys && <Kbd keys={c.keys} />}
               </button>
             </div>

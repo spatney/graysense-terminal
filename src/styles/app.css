@@ -393,6 +393,20 @@
   flex: none;
 }
 
+/* All tabs: shown once there are more than fit. */
+.icon-btn.sm.strip-all {
+  flex: none;
+  width: auto;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 0 6px;
+}
+
+.strip-all .count {
+  background: var(--elev-2);
+  color: var(--text-dim);
+}
+
 .strip-search {
   display: flex;
   align-items: center;

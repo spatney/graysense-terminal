@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { act, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, setLayout } from '../lib/api';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { BayDto, LayoutId } from '../lib/types';
@@ -95,6 +95,31 @@ export function Strip() {
   const [first] = useState(() => new Set(useUi.getState().bays.map((b) => b.id)));
   const dragRef = useRef(drag);
   dragRef.current = drag;
+  const tabs = useRef<HTMLDivElement>(null);
+  // More tabs than fit: they scroll, and All tabs lists them.
+  const [over, setOver] = useState(false);
+  const fits = useCallback(() => {
+    const el = tabs.current;
+    if (el) setOver(el.scrollWidth > el.clientWidth + 1);
+  }, []);
+  useLayoutEffect(() => {
+    fits();
+    const el = tabs.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fits);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fits, bays.length]);
+  // The tab you're in stays in sight.
+  const at = bays.findIndex((b) => b.id === focused);
+  useEffect(() => {
+    const row = tabs.current;
+    const tab = row?.querySelector<HTMLElement>(`[data-tab-index="${at}"]`);
+    if (!row || !tab) return;
+    const [r, t] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
+    if (t.left < r.left) row.scrollLeft -= r.left - t.left;
+    else if (t.right > r.right) row.scrollLeft += t.right - r.right;
+  }, [at, over]);
 
   // The same function every render, so tabs that didn't change don't render again.
   const startDrag = useCallback((e: React.PointerEvent, b: BayDto) => {
@@ -139,11 +164,26 @@ export function Strip() {
 
   return (
     <header className="strip">
-      <div className="tabs" role="tablist">
+      <div
+        ref={tabs}
+        className="tabs"
+        role="tablist"
+        // The wheel scrolls the tabs sideways.
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+        onAnimationEnd={fits}
+      >
         {bays.map((b, i) => (
           <Tab key={b.id} b={b} index={i} on={b.id === focused} fresh={!first.has(b.id)} onDragStart={startDrag} dropSide={drag && drag.over === i && drag.id !== b.id ? drag.side : null} />
         ))}
       </div>
+      {over && (
+        <button type="button" className="icon-btn sm strip-all" data-tip="All tabs" aria-label="All tabs" onClick={() => openOverlay({ kind: 'palette', mode: 'tabs' })}>
+          <Icon name="list-flat" />
+          <span className="count">{bays.length}</span>
+        </button>
+      )}
       <div className="strip-actions">
         <button type="button" className="icon-btn" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
           <Icon name="add" />
