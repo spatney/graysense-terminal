@@ -31,6 +31,8 @@ export type Overlay =
   | { kind: 'savePrompt'; id?: number; name?: string; text: string }
   /** What a session's model calls used, by model. */
   | { kind: 'usage'; bay: BayId }
+  /** Saved workspaces (`save`: to save the open tabs as one). */
+  | { kind: 'workspaces'; save?: boolean }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */

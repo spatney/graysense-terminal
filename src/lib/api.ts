@@ -109,6 +109,25 @@ export async function restartToUpdate() {
   }
 }
 
+/** Open a saved workspace beside the open tabs, or (`replace`) instead of them, asking first if agents are working. */
+export async function openWorkspace(name: string, replace = false) {
+  const r = await act<{ working: number } | null>({ type: 'workspaceOpen', name, replace });
+  if (r && r.working > 0) {
+    const n = r.working;
+    openOverlay({
+      kind: 'confirm',
+      title: `Switch to ${name}?`,
+      body:
+        n === 1
+          ? 'An agent is still working. Switching closes its tab, which stops it. Its session is kept, and so is any worktree.'
+          : `${n} agents are still working. Switching closes their tabs, which stops them. Their sessions are kept, and so are any worktrees.`,
+      confirm: 'Stop and switch',
+      danger: true,
+      onConfirm: () => void act({ type: 'workspaceOpen', name, replace: true, confirmed: true }),
+    });
+  }
+}
+
 /** Open Memory on one memory or note, scrolled to it and highlighted (and opened for editing). */
 export function revealMemory(id: number, edit = false) {
   void setSide('memory');

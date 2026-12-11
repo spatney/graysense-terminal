@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
@@ -39,6 +39,8 @@ export function Overlays() {
       return <SavePrompt o={overlay} onClose={close} />;
     case 'usage':
       return <Usage bay={overlay.bay} onClose={close} />;
+    case 'workspaces':
+      return <Workspaces save={overlay.save} onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -57,7 +59,7 @@ export function Overlays() {
 /** What a session's model calls used, by model, and its premium requests. */
 function Usage({ bay, onClose }: { bay: number; onClose: () => void }) {
   const b = useUi((s) => s.bays.find((x) => x.id === bay));
-  const models = useUi((s) => s.app?.models ?? []);
+  const models = useUi((s) => s.app?.models ?? NONE);
   const usage = b?.agent?.usage ?? [];
   const name = (id: string) => models.find((m) => m.id === id)?.name || id;
   const total = usage.reduce((n, u) => n + u.input + u.output, 0);
@@ -93,6 +95,113 @@ function Usage({ bay, onClose }: { bay: number; onClose: () => void }) {
         <span className="faint">
           {human(total)} tokens in all{cost != null ? ` · ${plural(+cost.toFixed(2), 'premium request')}` : ''}
         </span>
+      </div>
+    </Modal>
+  );
+}
+
+/** A stable empty list for selectors (a new one each time would never settle). */
+const NONE: never[] = [];
+
+/** Saved workspaces: keep the open tabs as one, and open, rename or delete them. */
+function Workspaces({ save, onClose }: { save?: boolean; onClose: () => void }) {
+  const list = useUi((s) => s.app?.workspaces ?? NONE);
+  const open = useUi((s) => s.bays.length);
+  const [name, setName] = useState('');
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (save) field.current?.focus();
+  }, [save]);
+  const same = list.find((w) => w.name.toLowerCase() === name.trim().toLowerCase());
+  const keep = async () => {
+    if (!name.trim() || (await act({ type: 'workspaceSave', name })) === undefined) return;
+    setName('');
+  };
+  const rename = async () => {
+    if (!renaming) return;
+    const { from, to } = renaming;
+    if (to.trim() && to.trim() !== from && (await act({ type: 'workspaceRename', name: from, to })) === undefined) return;
+    setRenaming(null);
+  };
+  const go = (w: string, replace: boolean) => {
+    onClose();
+    void openWorkspace(w, replace);
+  };
+  return (
+    <Modal onClose={onClose} width={580} labelledBy="ws-title">
+      <div className="modal-body col" style={{ gap: 12 }}>
+        <h3 id="ws-title" style={{ margin: 0 }}>
+          Workspaces
+        </h3>
+        <span className="faint">A workspace opens a set of sessions and terminals again, in the layout you had them. Workspaces are kept on this PC.</span>
+        <form
+          className="row"
+          style={{ gap: 8 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void keep();
+          }}
+        >
+          <input
+            ref={field}
+            className="input grow"
+            aria-label="Workspace name"
+            placeholder={open ? `Name for the ${plural(open, 'open tab')}` : 'Open some tabs to save them as a workspace'}
+            value={name}
+            disabled={!open}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button type="submit" className="btn primary" disabled={!open || !name.trim()}>
+            {same ? 'Replace' : 'Save'}
+          </button>
+        </form>
+        {same && (
+          <span className="faint" style={{ fontSize: 12, marginTop: -6 }}>
+            Replaces the saved {same.name}.
+          </span>
+        )}
+        {list.length ? (
+          <ul className="ws-list" aria-label="Saved workspaces">
+            {list.map((w) => (
+              <li key={w.name} className="ws-row">
+                {renaming?.from === w.name ? (
+                  <input
+                    className="input grow"
+                    autoFocus
+                    data-keep-escape
+                    aria-label={`New name for ${w.name}`}
+                    value={renaming.to}
+                    onChange={(e) => setRenaming({ from: w.name, to: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void rename();
+                      else if (e.key === 'Escape') setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <span className="grow ws-name">
+                    {w.name}
+                    <span className="faint"> · {plural(w.bays, 'tab')}</span>
+                  </span>
+                )}
+                <button type="button" className="btn sm" data-tip="Open beside the open tabs" onClick={() => go(w.name, false)}>
+                  Open
+                </button>
+                <button type="button" className="btn sm ghost" data-tip="Close the open tabs and open this instead" onClick={() => go(w.name, true)}>
+                  Switch to
+                </button>
+                <button type="button" className="icon-btn sm" aria-label={`Rename ${w.name}`} data-tip="Rename" onClick={() => setRenaming({ from: w.name, to: w.name })}>
+                  <Icon name="edit" />
+                </button>
+                <button type="button" className="icon-btn sm" aria-label={`Delete ${w.name}`} data-tip="Delete" onClick={() => void act({ type: 'workspaceDelete', name: w.name })}>
+                  <Icon name="trash" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="faint">No saved workspaces yet.</span>
+        )}
       </div>
     </Modal>
   );
@@ -604,6 +713,12 @@ function useCommands(): Command[] {
     ...(s.update?.phase === 'ready' ? [{ id: 'restart', label: `Restart to update to ${s.update.nextVersion ?? 'the new version'}`, icon: 'debug-restart', group: 'Graysense', run: () => void restartToUpdate() }] : []),
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', group: 'Graysense', keys: ['Ctrl', '/'], run: () => setTimeout(() => openOverlay({ kind: 'shortcuts' })) },
     { id: 'config', label: 'Reveal Graysense data folder', icon: 'folder-library', group: 'Graysense', run: () => s.app && void act({ type: 'revealPath', path: s.app.configDir }) },
+    ...(s.bays.length ? [{ id: 'ws-save', label: 'Save the open tabs as a workspace…', icon: 'save', group: 'Workspaces', run: () => setTimeout(() => openOverlay({ kind: 'workspaces', save: true })) }] : []),
+    { id: 'ws-manage', label: 'Manage workspaces…', icon: 'multiple-windows', group: 'Workspaces', run: () => setTimeout(() => openOverlay({ kind: 'workspaces' })) },
+    ...(s.app?.workspaces ?? []).flatMap((w) => [
+      { id: `ws-open-${w.name}`, label: `Open workspace: ${w.name}`, icon: 'multiple-windows', detail: plural(w.bays, 'tab'), group: 'Workspaces', run: () => void openWorkspace(w.name) },
+      ...(s.bays.length ? [{ id: `ws-switch-${w.name}`, label: `Switch to workspace: ${w.name}`, icon: 'multiple-windows', detail: 'Closes the open tabs', group: 'Workspaces', run: () => void openWorkspace(w.name, true) }] : []),
+    ]),
   ];
   if (focused) {
     const here = focused.kind === 'agent' ? 'This session' : 'This terminal';

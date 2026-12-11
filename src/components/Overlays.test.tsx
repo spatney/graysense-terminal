@@ -47,3 +47,31 @@ describe('the command bar', () => {
     expect(recentCommands()).toEqual(['new', 'term']);
   });
 });
+
+describe('the workspaces dialog', () => {
+  const show = () => {
+    useUi.setState({ app: { workspaces: [{ name: 'Web', bays: 3 }] } as unknown as AppDto, bays: [{ id: 1 }] as BayDto[] });
+    openOverlay({ kind: 'workspaces', save: true });
+    render(<Overlays />);
+  };
+
+  it('says when saving would replace a workspace of the same name', () => {
+    show();
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    expect(document.activeElement).toBe(name);
+    fireEvent.change(name, { target: { value: 'api' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    fireEvent.change(name, { target: { value: ' web ' } });
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    expect(screen.getByText('Replaces the saved Web.')).toBeTruthy();
+  });
+
+  it('leaves a rename with Esc, keeping the dialog open', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Web' }));
+    const field = screen.getByRole('textbox', { name: 'New name for Web' });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'New name for Web' })).toBeNull();
+    expect(useUi.getState().overlay?.kind).toBe('workspaces');
+  });
+});

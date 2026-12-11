@@ -713,6 +713,33 @@ button.status-item:hover {
   font-weight: 600;
 }
 
+/* Saved workspaces. */
+.ws-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.ws-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.ws-row:last-child {
+  border-bottom: none;
+}
+
+.ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ agents overview */
 
 .modal-body.agents-head {

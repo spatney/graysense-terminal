@@ -436,7 +436,7 @@ fn parse_theme(s: &str) -> Option<ThemeId> {
     ThemeId::ALL.into_iter().find(|t| theme_key(*t) == s || (s == "light" && *t == ThemeId::Paper) || (s == "dark" && *t == ThemeId::Graphite))
 }
 
-fn layout_key(l: LayoutMode) -> &'static str {
+pub fn layout_key(l: LayoutMode) -> &'static str {
     match l {
         LayoutMode::Auto => "grid",
         LayoutMode::Focus => "focus",
@@ -445,7 +445,7 @@ fn layout_key(l: LayoutMode) -> &'static str {
     }
 }
 
-fn parse_layout(s: &str) -> Option<LayoutMode> {
+pub fn parse_layout(s: &str) -> Option<LayoutMode> {
     [LayoutMode::Auto, LayoutMode::Focus, LayoutMode::Columns, LayoutMode::Rows].into_iter().find(|l| layout_key(*l).eq_ignore_ascii_case(s.trim()))
 }
 

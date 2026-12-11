@@ -1459,6 +1459,8 @@ pub struct AppDto {
     pub account: Option<crate::agent::backend::Account>,
     /// Messages kept to send again.
     pub prompts: Vec<crate::prompts::SavedPrompt>,
+    /// Named sets of sessions and terminals to open again.
+    pub workspaces: Vec<super::workspaces::WorkspaceDto>,
     pub models: Vec<ModelDto>,
     /// The model sessions start with when none is chosen, once known.
     pub runtime_model: Option<String>,

@@ -195,6 +195,10 @@ back; **Settings > Agents** shows the account Copilot works as.
 - **Recent folders** are a hover away: in the ⌄ menu beside +, **New agent in folder ›** and
   **New terminal in folder ›** list the folders you've worked in lately, with **Choose a folder…**
   for any other.
+- **Saved workspaces**: keep the open sessions and terminals as a named workspace (**Workspaces ›**
+  in the ⌄ menu beside +, the command bar, or the button atop Sessions) and open them all again
+  later, with the layout you had: beside the open tabs, or **Switch to** it instead (it asks first
+  if agents are working there; their sessions and worktrees are kept). Workspaces are kept on this PC.
 - Real terminals (PowerShell, Command Prompt, Git Bash or WSL) through ConPTY with xterm.js and
   WebGL: find, copy and paste, clickable links, and flow control so floods of output never freeze
   the app. Drop files on a terminal to type their paths.

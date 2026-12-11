@@ -377,7 +377,8 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // Fields marked `data-keep-escape` (an inline rename, say) use Esc themselves.
+      if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('[data-keep-escape]'))) {
         e.stopPropagation();
         onClose();
       }

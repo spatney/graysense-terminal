@@ -611,6 +611,9 @@ export function SessionsPanel() {
         <button type="button" className="icon-btn" aria-label="New session" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
           <Icon name="add" />
         </button>
+        <button type="button" className="icon-btn" aria-label="Workspaces" data-tip="Workspaces" onClick={() => openOverlay({ kind: 'workspaces' })}>
+          <Icon name="multiple-windows" />
+        </button>
         <button type="button" className="icon-btn" aria-label="Refresh" data-tip="Refresh" onClick={refresh}>
           <Icon name="refresh" className={spinning ? 'codicon-modifier-spin' : ''} />
         </button>

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeSettings, focusBay, learnsIn, setMode, setProjectLearning, startInWorktree } from './api';
+import { changeSettings, focusBay, learnsIn, openWorkspace, setMode, setProjectLearning, startInWorktree } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -93,5 +93,27 @@ describe('changes shown before the core confirms them', () => {
     expect([useUi.getState().bays[0].agent?.mode, useUi.getState().settings?.layout]).toEqual(['plan', 'columns']);
     await Promise.all([mode, layout]);
     expect([useUi.getState().bays[0].agent?.mode, useUi.getState().settings?.layout, useUi.getState().settings?.theme]).toEqual(['interactive', 'grid', 'graphite']);
+  });
+});
+
+describe('switching to a saved workspace', () => {
+  it('asks first while agents are working, and closes them only once you say so', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ working: 2 });
+    await openWorkspace('Web', true);
+    expect(sent()).toEqual([{ type: 'workspaceOpen', name: 'Web', replace: true }]);
+    const o = useUi.getState().overlay;
+    if (o?.kind !== 'confirm') throw new Error('expected a confirmation');
+    expect(o.title).toBe('Switch to Web?');
+    expect(o.body).toContain('2 agents are still working');
+    o.onConfirm();
+    expect(sent()[1]).toEqual({ type: 'workspaceOpen', name: 'Web', replace: true, confirmed: true });
+    useUi.setState({ overlay: null });
+  });
+
+  it('just opens it when nothing is working', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await openWorkspace('Web');
+    expect(sent()).toEqual([{ type: 'workspaceOpen', name: 'Web', replace: false }]);
+    expect(useUi.getState().overlay).toBeNull();
   });
 });

@@ -63,6 +63,12 @@ pub enum Action {
     /// Keep a prompt to send again, or (`id`) change one.
     PromptSave { #[serde(default)] id: Option<u64>, name: String, text: String },
     PromptDelete { id: u64 },
+    /// Keep the open sessions and terminals as a named workspace.
+    WorkspaceSave { name: String },
+    /// Open a saved workspace beside what's open, or (`replace`) instead of it (`confirmed`: even with agents working).
+    WorkspaceOpen { name: String, #[serde(default)] replace: bool, #[serde(default)] confirmed: bool },
+    WorkspaceRename { name: String, to: String },
+    WorkspaceDelete { name: String },
     /// Take back a message waiting for the agent (`key` from `QueuedDto`) before it reads it.
     QueueRemove { bay: BayId, key: u64 },
     /// Take back a waiting message and put it in the message box, to write it again.
@@ -399,6 +405,10 @@ impl Core {
                 ok
             }
             Action::PromptSave { id, name, text } => self.prompts.put(id, &name, &text).map(|id| json!(id)),
+            Action::WorkspaceSave { name } => self.workspace_save(&name),
+            Action::WorkspaceOpen { name, replace, confirmed } => self.workspace_open(&name, replace, confirmed),
+            Action::WorkspaceRename { name, to } => self.workspaces.rename(&name, &to).map(|_| Value::Null),
+            Action::WorkspaceDelete { name } => self.workspaces.delete(&name).map(|_| Value::Null),
             Action::PromptDelete { id } => {
                 self.prompts.remove(id);
                 ok

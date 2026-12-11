@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { act, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, setLayout } from '../lib/api';
+import { act, closeBay, focusBay, maximizeBay, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, setLayout } from '../lib/api';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
+import { plural } from '../lib/format';
 import type { BayDto, LayoutId } from '../lib/types';
 import { folderSubmenu } from './folders';
 import { Icon, Kbd, type MenuItem, showMenu } from './ui';
@@ -30,8 +31,27 @@ export function newMenu(anchor: Element) {
     { sep: true },
     { label: 'New terminal', icon: 'terminal', hint: 'Ctrl+Shift+T', onSelect: () => void newShell() },
     folderSubmenu('New terminal in folder', 'folder', (dir) => void newShell(dir), () => void newShellIn()),
+    { sep: true },
+    workspacesSubmenu(),
   ];
   showMenu(anchor, items);
+}
+
+/** Workspaces ›: save the open tabs as one, open one beside them, or manage them. */
+function workspacesSubmenu(): MenuItem {
+  const s = useUi.getState();
+  const list = s.app?.workspaces ?? [];
+  return {
+    label: 'Workspaces',
+    icon: 'multiple-windows',
+    submenu: [
+      { label: 'Save the open tabs as a workspace…', icon: 'save', disabled: !s.bays.length, onSelect: () => openOverlay({ kind: 'workspaces', save: true }) },
+      ...(list.length ? [{ section: 'Open beside these tabs' } as const] : []),
+      ...list.map((w): MenuItem => ({ label: w.name, icon: 'multiple-windows', detail: plural(w.bays, 'tab'), onSelect: () => void openWorkspace(w.name) })),
+      { sep: true },
+      { label: 'Manage workspaces…', icon: 'settings', onSelect: () => openOverlay({ kind: 'workspaces' }) },
+    ],
+  };
 }
 
 /** A bay's tab. Renders again only when its bay, or how it shows, changes. */

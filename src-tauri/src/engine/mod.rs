@@ -11,6 +11,7 @@ pub mod perf;
 mod rewind;
 mod syncer;
 mod tidy;
+mod workspaces;
 mod worktrees;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -99,7 +100,7 @@ struct Workspace {
     runtime_model: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 enum SavedBay {
     Agent {
@@ -330,6 +331,8 @@ pub struct Core {
     was_focused: bool,
     /// Messages kept to send again.
     pub prompts: crate::prompts::Prompts,
+    /// Named sets of sessions and terminals to open again.
+    workspaces: workspaces::Workspaces,
     /// Bays whose conversation is read again because a message was taken back with its turn (said
     /// already, so reading it again says nothing more).
     quiet_resync: HashSet<BayId>,
@@ -422,6 +425,7 @@ impl Core {
             account: None,
             was_focused: true,
             prompts: crate::prompts::Prompts::load(),
+            workspaces: workspaces::Workspaces::load(),
             quiet_resync: HashSet::new(),
             dirty: Dirty { sessions: true, memory: true, mcp: true, plugins: true },
             seq: 0,
@@ -483,9 +487,23 @@ impl Core {
 
     fn restore_workspace(&mut self) {
         let Some(ws) = settings::read_json::<Workspace>(&Self::workspace_path()) else { return };
-        for b in ws.bays {
+        self.open_saved_bays(ws.bays, true);
+        self.focused = self.bays.get(ws.focused.min(self.bays.len().saturating_sub(1))).map(|b| b.id);
+    }
+
+    /// Open saved sessions and terminals (those whose folders are still there). With `carry_on`,
+    /// sessions that were working when Graysense closed pick up where they left off. Returns the
+    /// bays opened, in order.
+    fn open_saved_bays(&mut self, bays: Vec<SavedBay>, carry_on: bool) -> Vec<BayId> {
+        let mut opened = Vec::new();
+        for b in bays {
             match b {
                 SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working, unread, worktree_from } => {
+                    // A session open already isn't opened twice.
+                    if let Some(open) = session_id.as_deref().and_then(|id| self.bay_with_session(id)) {
+                        opened.push(open);
+                        continue;
+                    }
                     let cwd = PathBuf::from(cwd);
                     let resumes = session_id.is_some();
                     let bay = if fresh {
@@ -498,11 +516,12 @@ impl Core {
                     } else {
                         continue;
                     };
+                    opened.push(bay);
                     if let Some(v) = self.agent_mut(bay) {
                         if let Some(on) = auto_approve {
                             v.auto_approve.store(on, Ordering::Relaxed);
                         }
-                        if resumes && (working || !unread.is_empty()) {
+                        if carry_on && resumes && (working || !unread.is_empty()) {
                             v.carry_on = Some(CarryOn { working, unread });
                         }
                     }
@@ -514,12 +533,17 @@ impl Core {
                 SavedBay::Shell { cwd, shell } => {
                     let cwd = PathBuf::from(cwd);
                     if cwd.is_dir() {
-                        self.new_shell(cwd, shell, None);
+                        opened.push(self.new_shell(cwd, shell, None));
                     }
                 }
             }
         }
-        self.focused = self.bays.get(ws.focused.min(self.bays.len().saturating_sub(1))).map(|b| b.id);
+        opened
+    }
+
+    /// The bay with session `id` open, if any.
+    fn bay_with_session(&self, id: &str) -> Option<BayId> {
+        self.bays.iter().find(|b| matches!(&b.kind, BayKind::Agent(v) if v.session_id.as_deref() == Some(id))).map(|b| b.id)
     }
 
     fn workspace(&self) -> Workspace {
@@ -1812,6 +1836,7 @@ impl Core {
             setup: self.setup.as_ref().map(|s| SetupDto { kind: s.kind, detail: s.detail.clone(), checking: self.setup_checking }),
             account: self.account.clone(),
             prompts: self.prompts.list.clone(),
+            workspaces: self.workspaces.dtos(),
             models: self.models.iter().map(ModelDto::from).collect(),
             runtime_model: self.runtime_model.clone(),
             focused: self.focused,

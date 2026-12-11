@@ -661,6 +661,8 @@ export interface AppDto {
   account: AccountDto | null;
   /** Messages kept to send again. */
   prompts?: SavedPrompt[];
+  /** Named sets of sessions and terminals to open again. */
+  workspaces?: { name: string; bays: number }[];
   models: ModelDto[];
   focused: BayId | null;
   maximized: boolean;
@@ -870,6 +872,11 @@ export type Action =
   | { type: 'selectAgent'; bay: BayId; agent?: string | null }
   | { type: 'promptSave'; id?: number; name: string; text: string }
   | { type: 'promptDelete'; id: number }
+  | { type: 'workspaceSave'; name: string }
+  /** `replace`: close what's open first (`confirmed`: even with agents working). */
+  | { type: 'workspaceOpen'; name: string; replace?: boolean; confirmed?: boolean }
+  | { type: 'workspaceRename'; name: string; to: string }
+  | { type: 'workspaceDelete'; name: string }
   | { type: 'queueRemove'; bay: BayId; key: number }
   | { type: 'queueEdit'; bay: BayId; key: number }
   | { type: 'queueSendNow'; bay: BayId; key: number }
