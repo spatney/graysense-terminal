@@ -3,6 +3,115 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.5.0 — 2026-12-11
+
+### Faster
+
+- **Streaming sends only what's new**: as an answer or a command's output streams in, the window
+  gets just the text added, not all of it again. A 20 KB answer now sends about 30 KB to the window
+  instead of 1.2 MB.
+- **Long answers stay smooth**: finished paragraphs aren't drawn again while the rest arrives, and
+  code is colored once its block is complete. Near the end of a 20 KB answer, an update takes
+  about 2 ms instead of 27.
+- **Only what changed is drawn again**: one agent's update no longer redraws every tab. Tabs you
+  can't see wait until you look, terminals out of sight give back their graphics memory, and a
+  minimized Graysense gets fewer updates. With nothing going on, it does next to nothing.
+- **Starts sooner**: the code loaded before the first screen went from 1.4 MB to about 0.6 MB.
+  Terminals, code coloring and the side panels load in idle time just after.
+- **Long conversations open fast**: a resumed session arrives with its latest turns (about the last
+  300 steps), so a 400 MB session's first update is under 0.5 MB instead of 4 MB. **Show earlier
+  messages** brings back more, and Find loads the whole conversation before it searches.
+- **Never misses a step**: if Graysense falls behind a very busy agent, it reads the conversation
+  again from the session's history once the turn settles, instead of skipping what it missed.
+- **See how it keeps up**: **Settings › Appearance › System stats in status bar** now also shows
+  how quickly Graysense keeps up with its agents. Hover it for updates a second, data sent, the
+  slowest update and any late frames.
+
+### Smoother
+
+- **Changes happen when you click**: tabs, modes, Approve all, layouts and themes switch at once,
+  and go back if Graysense can't make the change.
+- **Calm motion**: answers stream in smoothly (**Settings › Appearance › Smooth streaming**), panes
+  and the side panel glide into place when the layout changes, and new turns and tabs ease in. With
+  Windows set to show fewer animations, everything appears in place.
+- **Approvals can't take your typing**: a card that appears in another tab while you type waits
+  for you instead of taking the keyboard, and ignores keys for a moment after it appears, so a
+  stray Enter doesn't approve anything.
+- **Answer from the keyboard**: **Ctrl+Shift+A** goes to the next approval or question waiting for
+  you, in any tab (so does "needs you" in the status bar). There, Y allows, A allows for the
+  session, N denies (type why, then Enter), 1–9 pick an answer, Enter takes the plan's recommended
+  step and Esc goes back to your message.
+- **Change a message while it waits**: hover a message waiting for the agent to **edit** it (it
+  goes back to the message box), **send it now** (at the agent's next step) or **remove** it.
+- **The keyboard goes where you expect**: side panels open with their search box ready, and
+  dialogs keep the keyboard until they close, then hand it back.
+- **Many tabs**: with more than fit, the mouse wheel scrolls them, **All tabs** lists every one with
+  its status and folder, and the tab you're on stays in view.
+
+### Clearer
+
+- **One command bar** (Ctrl+K) for open tabs, notes, sessions, conversations, files and commands.
+  Type `>` for commands (Ctrl+Shift+P opens it so, with the ones you ran lately first), `@` for
+  tabs and sessions, or `#` for files. New commands work on the session you're in: stop it, switch
+  its mode, approve all, rename, fork, attach files, copy the last answer, show its files and
+  changes, or send to several models.
+- **Every agent at a glance** (Ctrl+Shift+O, or *agents working* in the status bar): what each is
+  doing and for how long, its tokens and premium requests, messages waiting and files changed.
+  Show the ones that need you or are working, stop one or all of them, switch Approve all, or go
+  to one.
+- **When Copilot can't start, the home screen says why**: its runtime isn't on this PC, you're
+  signed out (**Sign in** opens a terminal running `copilot login`), or something else went wrong
+  (with the details). **Retry** tries again, and so does coming back to Graysense. The account
+  Copilot works as shows in Settings and in the status bar's tooltip.
+- **What's new**: after an update, Graysense offers that version's notes (they're in the command
+  bar too). Now and then a **tip** under the message box points out something you haven't used
+  yet, at most one new tip a day (**Settings › Appearance › Tips**).
+- **Plain words**: Graysense says tab, session or terminal, never "bay".
+
+### More you can do
+
+- **Compare models**: right-click Send (or use the + menu or the command bar) and choose **Send to
+  several models…**. Pick two to four, each showing its premium-request multiplier: each gets a
+  copy of the conversation and your message, in a worktree of its own if you like. They work side
+  by side, each labelled with its model; **Keep this one** closes the others and takes the
+  original's place.
+- **Terminals and agents work together**: with shell integration (PowerShell and Command Prompt;
+  **Settings › Terminal › Shell integration**, on by default), a terminal follows the folder you
+  `cd` to and marks each command. Ctrl+↑/↓ jumps between commands, and failed ones show red beside
+  the scrollbar. A failed command offers **Fix with Copilot**: an open agent or a new one gets the
+  command, the end of its output and the folder. Right-click to send a selection, or the last
+  command and its output, to an agent. Ctrl+click a file (`src\app.ts:12`) to open it in VS Code at
+  that line.
+- **Custom agents, skills and saved prompts**: when Copilot has custom agents, a chip beside the
+  mode switches between them (or type `/agent <name>`). Type `/` for Graysense's commands, your
+  skills and your saved prompts. Save any message as a prompt, with parts written `{{like this}}`
+  to fill in each time (Tab goes from one to the next); **Settings › Prompts** lists them.
+- **Attach just the lines you mean**: select lines in a diff or in the Files preview and choose
+  **Attach lines 12–30**, and the agent gets just those lines. Select text in an answer or a step
+  and **Quote in reply** puts it in the message box, quoted (code and output as a code block).
+- **Saved workspaces**: keep the open sessions and terminals as a named workspace (**Workspaces ›**
+  in the ⌄ menu beside +, the command bar, or the button atop Sessions). Open it again later, with
+  the layout you had, beside the open tabs or instead of them.
+- **Usage by model**: each turn's work log says the tokens it used, and **Usage…** in a session's ⋯
+  menu breaks them down by model (calls, in, out, cached). The premium requests tooltip in the
+  status bar shows the focused session's too.
+- **Summon Graysense from any app** with a key of your choosing (**Settings › Advanced › Summon
+  Graysense**, off at first; Ctrl+Alt+Space is suggested). It comes to the front with the keyboard
+  in the message box; press the key again to send it back.
+
+### Known limitations
+
+- Saved prompts and workspaces stay on the PC where you made them: sync doesn't carry them yet.
+- Shell integration works in PowerShell and Command Prompt. Git Bash and WSL terminals don't follow
+  `cd`, mark commands or offer Fix with Copilot.
+- Graysense runs agents with the Copilot runtime (`copilot-runtime.exe`) that building Graysense
+  puts in place; the Copilot CLI installed on its own doesn't work in its place yet. Where the
+  runtime is missing, the home screen says so (or set `COPILOT_CLI_PATH` to one).
+- Copies made to compare models are ordinary tabs again after Graysense restarts. Without
+  worktrees they share a folder, so files one changes change for the others.
+- Quote in reply takes an answer's text without its formatting, and lines attached from a step's
+  diff are numbered as the file was right after that edit.
+
 ## 0.4.0 — 2026-11-15
 
 ### Undo, edit, retry and fork
