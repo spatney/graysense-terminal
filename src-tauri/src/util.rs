@@ -13,7 +13,7 @@ pub fn open_path(p: &Path) {
     const RUNS: &[&str] = &["exe", "bat", "cmd", "com", "msi", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "scr", "lnk", "reg", "hta", "cpl", "pif", "appref-ms"];
     let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
     if !p.is_dir() && RUNS.contains(&ext.as_str()) {
-        if open_in_vscode(p).is_err() {
+        if open_in_vscode(p, None).is_err() {
             let _ = std::process::Command::new("notepad").arg(p).spawn();
         }
         return;
@@ -36,8 +36,9 @@ pub fn reveal_path(p: &Path) {
     let _ = p;
 }
 
-/// Open a file or folder in VS Code (a per-user or machine-wide install, or `code` on PATH).
-pub fn open_in_vscode(path: &Path) -> Result<(), String> {
+/// Open a file or folder in VS Code (a per-user or machine-wide install, or `code` on PATH), a
+/// file at `line` when given.
+pub fn open_in_vscode(path: &Path, line: Option<u32>) -> Result<(), String> {
     let installs = [
         dirs::data_local_dir().map(|d| d.join("Programs").join("Microsoft VS Code").join("Code.exe")),
         std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Microsoft VS Code").join("Code.exe")),
@@ -45,7 +46,10 @@ pub fn open_in_vscode(path: &Path) -> Result<(), String> {
     let exe = installs.into_iter().flatten().find(|p| p.is_file()).or_else(|| which::which("code").ok());
     let Some(exe) = exe else { return Err("VS Code isn't installed, or `code` isn't on PATH.".into()) };
     let mut cmd = std::process::Command::new(exe);
-    cmd.arg(path);
+    match line {
+        Some(line) => cmd.arg("-g").arg(format!("{}:{line}", path.display())),
+        None => cmd.arg(path),
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

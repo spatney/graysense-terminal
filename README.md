@@ -191,6 +191,13 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Real terminals (PowerShell, Command Prompt, Git Bash or WSL) through ConPTY with xterm.js and
   WebGL: find, copy and paste, clickable links, and flow control so floods of output never freeze
   the app. Drop files on a terminal to type their paths.
+- **Terminals and agents work together**: with shell integration (PowerShell and Command Prompt;
+  **Settings > Terminal > Shell integration**, on by default), a terminal follows the folder you
+  `cd` to and marks each command: Ctrl+↑/↓ jumps between them, and failed ones show red beside the
+  scrollbar. A command that fails offers **Fix with Copilot**: an open agent or a new one here gets
+  the command, the end of its output and the folder. Right-click to send a selection, or the last
+  command and its output, to an agent. Ctrl+click a file (`src\app.ts:12`) to open it in VS Code at
+  that line.
 
 **Mission board**
 - Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto an agent to

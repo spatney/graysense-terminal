@@ -33,6 +33,8 @@ pub enum Action {
     MaximizeBay { bay: BayId },
     MoveBay { bay: BayId, to: usize },
     ShellTitle { bay: BayId, title: String },
+    /// The folder a terminal's shell is in now (from shell integration).
+    ShellCwd { bay: BayId, dir: String },
     /// Send a transcript from item `from` on (earlier messages, or all of them to find in).
     TranscriptWindow { bay: BayId, from: usize },
     // agents
@@ -97,7 +99,8 @@ pub enum Action {
     // files and folders
     OpenPath { path: String },
     RevealPath { path: String },
-    OpenInVsCode { path: String },
+    /// `line`: open the file at that line.
+    OpenInVsCode { path: String, #[serde(default)] line: Option<u32> },
     // sessions
     ResumeSession { id: String },
     RenameSession { id: String, name: String },
@@ -261,6 +264,15 @@ impl Core {
             }
             Action::WindowVisible { visible } => {
                 self.window_visible.store(visible, std::sync::atomic::Ordering::Relaxed);
+                ok
+            }
+            Action::ShellCwd { bay, dir } => {
+                let dir = crate::util::tidy_path(&PathBuf::from(dir.trim()));
+                if dir.is_dir()
+                    && let Some(BayKind::Shell(s)) = self.bays.iter_mut().find(|b| b.id == bay).map(|b| &mut b.kind)
+                {
+                    s.cwd = dir;
+                }
                 ok
             }
             Action::TranscriptWindow { bay, from } => {
@@ -480,7 +492,7 @@ impl Core {
                 reveal_path(&p);
                 ok
             }
-            Action::OpenInVsCode { path } => open_in_vscode(std::path::Path::new(&path)).map(|_| Value::Null),
+            Action::OpenInVsCode { path, line } => open_in_vscode(std::path::Path::new(&path), line).map(|_| Value::Null),
             Action::ResumeSession { id } => Ok(json!(self.resume_session(id))),
             Action::RenameSession { id, name } => {
                 match self.bays.iter().find(|b| matches!(&b.kind, BayKind::Agent(v) if v.session_id.as_deref() == Some(id.as_str()))).map(|b| b.id) {

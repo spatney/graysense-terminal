@@ -5,13 +5,14 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal } from '@xterm/xterm';
+import { type IDecoration, type IMarker, Terminal } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
-import { act, newShell, openLink } from '../../lib/api';
-import { useUi } from '../../lib/store';
+import { act, focusBay, newShell, openLink } from '../../lib/api';
+import { fillDraft, useUi } from '../../lib/store';
 import { terminalTheme } from '../../lib/theme';
+import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
 import type { BayDto, TerminalEvent, TerminalInfo, TerminalShell } from '../../lib/types';
-import { Icon, type MenuItem, showMenu } from '../ui';
+import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 
 const HIGH_WATER = 256 * 1024;
 const LOW_WATER = 32 * 1024;
@@ -20,6 +21,29 @@ const LOW_WATER = 32 * 1024;
  * terminals give theirs up first (and draw without the GPU until they're seen again). */
 const WEBGL_MAX = 8;
 const drawing: Session[] = [];
+/** Commands remembered per terminal (their marks), the oldest dropped past this. */
+const MARKS_MAX = 500;
+/** Whether paths named in output are files, folders or not there (checked once). */
+const kinds = new Map<string, 'file' | 'dir' | null>();
+
+/** A command the shell marked (shell integration): its prompt, where its input starts, and how it ended. */
+interface CommandMark {
+  prompt: IMarker;
+  input?: IMarker;
+  /** The column its input starts at. */
+  col?: number;
+  end?: IMarker;
+  /** Its exit code; null when the shell doesn't say. */
+  exit?: number | null;
+  deco?: IDecoration;
+}
+
+/** A finished command: what was typed, what it printed and how it ended. */
+export interface Finished {
+  text: string;
+  output: string;
+  exit: number | null;
+}
 // Cascadia first; the Nerd Fonts after it supply the icons prompts like oh-my-posh and Starship draw
 // (fallback is per glyph, so only the icons come from them).
 const FONT =
@@ -42,13 +66,22 @@ class Session {
   disposed = false;
   onExit: (code: number | null) => void = () => {};
   onTitle: (title: string) => void = () => {};
+  /** The shell moved to another folder (shell integration). */
+  onCwd: (dir: string) => void = () => {};
+  /** A command finished (shell integration). */
+  onCommand: (done: Finished) => void = () => {};
+  private marks: CommandMark[] = [];
+  /** The folder the shell is in, as it last said. */
+  cwd: string;
 
   constructor(
     readonly bay: number,
     host: HTMLElement,
     fontSize: number,
     blink: boolean,
+    cwd: string,
   ) {
+    this.cwd = cwd;
     const light = document.documentElement.dataset.theme === 'paper';
     this.term = new Terminal({
       allowProposedApi: true,
@@ -62,6 +95,8 @@ class Session {
       minimumContrastRatio: light ? 4.5 : 1,
       theme: terminalTheme(),
       drawBoldTextInBrightColors: false,
+      // Where commands were run, red for those that failed (shell integration).
+      overviewRuler: { width: 8 },
     });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
@@ -74,6 +109,115 @@ class Session {
     this.term.onTitleChange((t) => this.onTitle(t));
     this.term.onResize(({ cols, rows }) => this.resized(cols, rows));
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
+    // Shell integration: the folder (OSC 9;9, or 7 as a file URL) and each command's marks (OSC 133).
+    this.term.parser.registerOscHandler(9, (data) => {
+      if (!data.startsWith('9;')) return false;
+      this.movedTo(data.slice(2).replace(/^"(.*)"$/, '$1'));
+      return true;
+    });
+    this.term.parser.registerOscHandler(7, (data) => {
+      const m = /^file:\/\/[^/]*\/(.*)$/.exec(data);
+      if (m) this.movedTo(decodeURIComponent(m[1]).replace(/\//g, '\\'));
+      return true;
+    });
+    this.term.parser.registerOscHandler(133, (data) => this.mark(data));
+    this.term.registerLinkProvider({ provideLinks: (y, done) => void this.fileLinks(y).then(done, () => done(undefined)) });
+  }
+
+  private movedTo(dir: string) {
+    if (!dir || dir === this.cwd) return;
+    this.cwd = dir;
+    this.onCwd(dir);
+  }
+
+  /** OSC 133: A a prompt starts, B its input, D the command ended (with its exit code when the shell says). */
+  private mark(data: string): boolean {
+    const [kind, code] = data.split(';');
+    const last = this.marks[this.marks.length - 1];
+    if (kind === 'A') {
+      // A shell that doesn't say how commands end (Command Prompt): the next prompt ends one.
+      if (last?.input && !last.end) this.ended(last, null);
+      this.marks.push({ prompt: this.term.registerMarker(0) });
+      if (this.marks.length > MARKS_MAX) this.marks.shift()?.deco?.dispose();
+    } else if (kind === 'B' && last && !last.input) {
+      last.input = this.term.registerMarker(0);
+      last.col = this.term.buffer.active.cursorX;
+    } else if (kind === 'D' && last?.input && !last.end) {
+      this.ended(last, code ? Number(code) : null);
+    }
+    return true;
+  }
+
+  private ended(m: CommandMark, exit: number | null) {
+    m.end = this.term.registerMarker(0);
+    m.exit = exit;
+    const text = this.typed(m);
+    // An empty line, or Ctrl+C.
+    if (!text) return;
+    const failed = exit != null && exit !== 0;
+    m.deco = this.term.registerDecoration({ marker: m.input!, overviewRulerOptions: { color: failed ? '#e5534b' : '#8b949e', position: 'full' } });
+    this.onCommand({ text, output: this.printed(m), exit });
+  }
+
+  /** What was typed for a command (its first line). */
+  private typed(m: CommandMark): string {
+    if (!m.input || m.input.line < 0) return '';
+    return this.term.buffer.active.getLine(m.input.line)?.translateToString(true, m.col ?? 0).trim() ?? '';
+  }
+
+  /** What a command printed (wrapped lines joined), at most `max` lines from its end. */
+  private printed(m: CommandMark, max = 400): string {
+    if (!m.input || !m.end || m.input.line < 0 || m.end.line < 0) return '';
+    const buf = this.term.buffer.active;
+    const lines: string[] = [];
+    for (let y = Math.max(m.input.line + 1, m.end.line - max); y < m.end.line; y++) {
+      const line = buf.getLine(y);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    return lines.join('\n').replace(/\s+$/, '');
+  }
+
+  /** The last command that finished, if the shell marks them. */
+  lastCommand(): Finished | null {
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const m = this.marks[i];
+      const text = m.end ? this.typed(m) : '';
+      if (text) return { text, output: this.printed(m), exit: m.exit ?? null };
+    }
+    return null;
+  }
+
+  /** Scroll to the previous or next command's prompt (Ctrl+↑/↓). */
+  private jump(by: -1 | 1) {
+    const top = this.term.buffer.active.viewportY;
+    const lines = this.marks.map((m) => m.prompt.line).filter((l) => l >= 0);
+    const to = by < 0 ? lines.filter((l) => l < top).pop() : lines.find((l) => l > top);
+    if (to != null) this.term.scrollToLine(to);
+    else if (by > 0) this.term.scrollToBottom();
+  }
+
+  /** Files named on buffer line `y` (1-based) that are there, as links (Ctrl+click opens them in VS Code). */
+  private async fileLinks(y: number) {
+    const text = this.term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+    const refs = findPaths(text).map((r) => ({ ...r, full: resolvePath(r.path, this.cwd, useUi.getState().app?.home) }));
+    const unknown = [...new Set(refs.map((r) => r.full).filter((p) => !kinds.has(p)))];
+    if (unknown.length) {
+      const got = await invoke<('file' | 'dir' | null)[]>('path_kinds', { paths: unknown });
+      unknown.forEach((p, i) => kinds.set(p, got[i] ?? null));
+    }
+    const links = refs
+      .filter((r) => kinds.get(r.full) === 'file')
+      .map((r) => ({
+        text: r.text,
+        range: { start: { x: r.index + 1, y }, end: { x: r.index + r.text.length, y } },
+        activate: (e: MouseEvent) => {
+          if (e.ctrlKey) void act({ type: 'openInVsCode', path: r.full, ...(r.line ? { line: r.line } : {}) });
+        },
+      }));
+    return links.length ? links : undefined;
   }
 
   async start() {
@@ -192,6 +336,12 @@ class Session {
       if (!e.altKey && e.shiftKey && /^[a-z]$/.test(k)) return false;
       if (!e.altKey && ['tab', '=', '+', '-', '0', ',', '/'].includes(k)) return false;
       if (e.altKey && /^[1-9]$/.test(e.key)) return false;
+      // Between commands, when the shell marks them.
+      if (!e.altKey && !e.shiftKey && (k === 'arrowup' || k === 'arrowdown') && this.marks.length) {
+        e.preventDefault();
+        this.jump(k === 'arrowup' ? -1 : 1);
+        return false;
+      }
     }
     return true;
   }
@@ -250,13 +400,21 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
   const blink = useUi((s) => s.settings?.cursor_blink ?? true);
   const theme = useUi((s) => s.settings?.theme);
   const [shellName, setShellName] = useState<string | null>(null);
+  // The last command failed: offer to fix it.
+  const [failed, setFailed] = useState<Finished | null>(null);
 
   useEffect(() => {
     if (!host.current) return;
     const st = useUi.getState().settings;
-    const s = new Session(bay.id, host.current, st?.terminal_font_size ?? 13.5, st?.cursor_blink ?? true);
+    const s = new Session(bay.id, host.current, st?.terminal_font_size ?? 13.5, st?.cursor_blink ?? true, bay.cwd);
     session.current = s;
     let titleTimer = 0;
+    let cwdTimer = 0;
+    s.onCwd = (dir) => {
+      window.clearTimeout(cwdTimer);
+      cwdTimer = window.setTimeout(() => void act({ type: 'shellCwd', bay: bay.id, dir }), 300);
+    };
+    s.onCommand = (done) => setFailed(done.exit ? done : null);
     s.onExit = (code) => setExit({ code });
     s.onTitle = (t) => {
       window.clearTimeout(titleTimer);
@@ -271,6 +429,7 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
     return () => {
       ro.disconnect();
       window.clearTimeout(titleTimer);
+      window.clearTimeout(cwdTimer);
       s.dispose();
       session.current = null;
     };
@@ -318,19 +477,54 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
     session.current?.term.focus();
   };
 
+  /** Put `text` in an agent's message box: one that's open, or (`null`) a new one in this terminal's folder. */
+  const giveTo = async (agent: number | null, text: string) => {
+    const target = agent ?? (await act<number>({ type: 'newAgent', dir: session.current?.cwd ?? bay.cwd }));
+    if (target == null) return;
+    if (agent != null) void focusBay(agent);
+    fillDraft(target, text);
+  };
+  /** A submenu of the agents to send `text()` to, and a new one here. */
+  const sendTo = (label: string, text: () => string): MenuItem => ({
+    label,
+    icon: 'comment-discussion',
+    submenu: [
+      ...useUi
+        .getState()
+        .bays.filter((b) => b.kind === 'agent')
+        .map((b): MenuItem => ({ label: b.title, icon: 'comment-discussion', onSelect: () => void giveTo(b.id, text()) })),
+      { sep: true },
+      { label: 'New agent here', icon: 'add', onSelect: () => void giveTo(null, text()) },
+    ],
+  });
+  const fix = (anchor: Element, done: Finished) => {
+    const cwd = session.current?.cwd ?? bay.cwd;
+    const item = sendTo('Fix with Copilot', () => fixMessage(done.text, done.output, done.exit ?? 1, cwd));
+    if ('submenu' in item) showMenu(anchor, item.submenu, { above: true, alignRight: true });
+  };
+
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
     const s = session.current;
     if (!s) return;
+    const selection = s.term.getSelection();
+    const last = s.lastCommand();
     const items: MenuItem[] = [
       { label: 'Copy', icon: 'copy', hint: 'Ctrl+C', disabled: !s.term.hasSelection(), onSelect: () => s.copy() },
+      ...(selection.trim() ? [sendTo('Send selection to', () => fromTerminal(selection, s.cwd))] : []),
+      ...(last
+        ? [
+            sendTo('Send the last command to', () => fromTerminal(`> ${last.text}\n${last.output}`, s.cwd)),
+            { label: 'Copy the last output', icon: 'output', onSelect: () => void copyText(last.output, 'Output copied') },
+          ]
+        : []),
       { label: 'Paste', icon: 'clippy', hint: 'Ctrl+V', onSelect: () => s.paste() },
       { label: 'Select all', icon: 'list-selection', onSelect: () => s.term.selectAll() },
       { label: 'Find', icon: 'search', hint: 'Ctrl+F', onSelect: () => setFind('') },
       { label: 'Clear', icon: 'clear-all', onSelect: () => s.term.clear() },
       { sep: true },
       { label: 'Restart shell', icon: 'debug-restart', onSelect: restart },
-      { label: 'Ask an agent here', icon: 'copilot', onSelect: () => void act({ type: 'newAgent', dir: bay.cwd }) },
+      { label: 'Ask an agent here', icon: 'copilot', onSelect: () => void act({ type: 'newAgent', dir: s.cwd }) },
     ];
     showMenu(e, items);
   };
@@ -396,6 +590,20 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
               <Icon name="arrow-down" />
             </button>
             <button type="button" className="icon-btn sm" aria-label="Close" onClick={closeFind}>
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
+        {failed && !exit && (
+          <div className="term-fix" onMouseDown={(e) => e.stopPropagation()}>
+            <Icon name="error" />
+            <span className="ellipsis" data-tip={failed.text}>
+              <code>{failed.text}</code> failed{failed.exit != null ? ` (exit ${failed.exit})` : ''}
+            </span>
+            <button type="button" className="btn sm" onClick={(e) => fix(e.currentTarget, failed)}>
+              <Icon name="sparkle" /> Fix with Copilot
+            </button>
+            <button type="button" className="icon-btn sm" aria-label="Dismiss" onClick={() => setFailed(null)}>
               <Icon name="close" />
             </button>
           </div>

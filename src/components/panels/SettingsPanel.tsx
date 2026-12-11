@@ -1008,6 +1008,13 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           toggle: { on: settings.cursor_blink, onChange: (on) => void change({ cursor_blink: on }) },
         },
         {
+          id: 'shell-integration',
+          label: 'Shell integration',
+          desc: 'PowerShell and Command Prompt tell Graysense their folder and mark each command: Ctrl+↑/↓ jumps between them, a failed one offers Fix with Copilot, and a command and its output can go to an agent. For new terminals.',
+          keywords: 'osc prompt marks commands exit code folder cwd fix',
+          toggle: { on: settings.shell_integration, onChange: (on) => void change({ shell_integration: on }) },
+        },
+        {
           id: 'shell',
           label: 'Shell',
           desc: 'What new terminals run.',

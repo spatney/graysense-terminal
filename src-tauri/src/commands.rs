@@ -205,14 +205,23 @@ pub fn terminal_shells(core: State<'_, CoreState>) -> Vec<TerminalShell> {
 /// Start (or restart) a terminal bay's shell, streaming what it prints to `on_event`.
 #[tauri::command(async)]
 pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals>, bay: BayId, cols: u16, rows: u16, on_event: Channel<TerminalEvent>) -> Result<TerminalInfo, String> {
-    let (cwd, shell, custom, command) = {
+    let (cwd, shell, custom, command, integrated) = {
         let mut c = core.0.lock();
         let (cwd, shell) = c.shell_bay(bay).ok_or("That terminal is closed.")?;
-        (cwd, shell, c.settings.shell.clone(), c.take_shell_command(bay))
+        (cwd, shell, c.settings.shell.clone(), c.take_shell_command(bay), c.settings.shell_integration)
     };
     let cwd = if cwd.is_dir() { cwd } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")) };
-    let shell = shells::resolve(shell.as_deref(), custom.as_deref()).ok_or("Graysense couldn't find a shell on this computer.")?;
+    let mut shell = shells::resolve(shell.as_deref(), custom.as_deref()).ok_or("Graysense couldn't find a shell on this computer.")?;
+    if integrated {
+        shell = crate::terminal::integration::integrate(shell, std::env::var("PROMPT").ok().as_deref());
+    }
     terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows, command }, on_event)
+}
+
+/// What each path is: "file", "dir" or null (not there), for links in terminals.
+#[tauri::command(async)]
+pub fn path_kinds(paths: Vec<String>) -> Vec<Option<&'static str>> {
+    paths.iter().map(|p| std::fs::metadata(p).ok().map(|m| if m.is_dir() { "dir" } else { "file" })).collect()
 }
 
 /// Type into a terminal. Not async, so keystrokes arrive in order.

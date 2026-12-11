@@ -80,6 +80,8 @@ pub struct Settings {
     pub show_tips: bool,
     /// The terminal cursor blinks.
     pub cursor_blink: bool,
+    /// PowerShell and Command Prompt say their folder and mark each command (and its exit code).
+    pub shell_integration: bool,
     /// CPU and memory use in the status bar.
     pub perf_hud: bool,
     /// Windows notifications when an agent finishes or needs the user while Graysense is in the background.
@@ -157,6 +159,7 @@ impl Default for Settings {
             smooth_streaming: true,
             show_tips: true,
             cursor_blink: true,
+            shell_integration: true,
             perf_hud: true,
             desktop_notifications: true,
             zoom: 1.0,
@@ -227,6 +230,7 @@ impl Settings {
         add("smooth_streaming", json!(self.smooth_streaming), json!("boolean"), "Reveal agents' answers smoothly as they stream in, instead of a chunk at a time.");
         add("show_tips", json!(self.show_tips), json!("boolean"), "Now and then, show a tip under the message box about a feature the user hasn't used yet.");
         add("cursor_blink", json!(self.cursor_blink), json!("boolean"), "Blink the terminal cursor.");
+        add("shell_integration", json!(self.shell_integration), json!("boolean"), "New terminals running PowerShell or Command Prompt tell Graysense their folder and mark each command with its exit code (for jumping between commands, sending output to agents and fixing failures).");
         add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, in the status bar.");
         add("desktop_notifications", json!(self.desktop_notifications), json!("boolean"), "Show a Windows notification when an agent finishes or needs the user while Graysense is in the background.");
         add("zoom", json!(self.zoom), json!("number from 0.7 to 1.6"), "Interface zoom (1 = 100%).");
@@ -315,6 +319,7 @@ impl Settings {
                 "smooth_streaming" => next.smooth_streaming = flag()?,
                 "show_tips" => next.show_tips = flag()?,
                 "cursor_blink" => next.cursor_blink = flag()?,
+                "shell_integration" => next.shell_integration = flag()?,
                 "zoom" => next.zoom = number(0.7, 1.6)?,
                 "performance_hud" => next.perf_hud = flag()?,
                 "desktop_notifications" => next.desktop_notifications = flag()?,
@@ -385,7 +390,7 @@ pub const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "ma
 pub const CONTEXT_TIERS: [&str; 2] = ["default", "long_context"];
 
 /// Settings an agent may change without asking: appearance and layout only.
-pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "show_tips", "cursor_blink", "performance_hud", "desktop_notifications", "zoom"];
+pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
 
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
@@ -398,6 +403,7 @@ pub const SYNCED_KEYS: &[&str] = &[
     "smooth_streaming",
     "show_tips",
     "cursor_blink",
+    "shell_integration",
     "desktop_notifications",
     "default_model",
     "default_effort",

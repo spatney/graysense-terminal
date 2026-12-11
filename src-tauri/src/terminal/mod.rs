@@ -21,6 +21,7 @@ use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, nativ
 use serde::Serialize;
 use tauri::ipc::Channel;
 
+pub mod integration;
 pub mod shells;
 mod utf8;
 
@@ -413,34 +414,55 @@ mod tests {
     use std::time::Instant;
     use tauri::ipc::InvokeResponseBody;
 
-    #[test]
-    fn a_terminal_opened_with_a_command_runs_it_once_its_shell_is_ready() {
+    /// The output of `launch` until it has printed `wanted` (or 30 seconds), answering ConPTY's
+    /// cursor query as xterm.js does.
+    fn run(launch: Launch, wanted: &str) -> String {
         let printed = Arc::new(Mutex::new(String::new()));
         let heard = printed.clone();
         let terminals = Terminals::default();
         let screen = terminals.clone();
+        let id = launch.id.clone();
+        let reply_to = id.clone();
         let events = Channel::new(move |body| {
             let text = match body {
                 InvokeResponseBody::Json(json) => json,
                 InvokeResponseBody::Raw(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             };
-            // ConPTY asks where the cursor is before it goes on, and xterm.js would say.
             if text.contains("\\u001b[6n") {
-                let _ = screen.write("run", "\x1b[1;1R");
+                let _ = screen.write(&reply_to, "\x1b[1;1R");
             }
             heard.lock().unwrap().push_str(&text);
             Ok(())
         });
+        terminals.spawn(launch, events).unwrap();
+        let started = Instant::now();
+        while !printed.lock().unwrap().contains(wanted) && started.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        terminals.kill(&id);
+        let out = printed.lock().unwrap().clone();
+        out
+    }
+
+    #[test]
+    fn integrated_powershell_says_its_folder_and_how_each_command_ended() {
+        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let program = system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let shell = super::integration::integrate(Shell::new("powershell", "Windows PowerShell", program, &["-NoLogo", "-NoProfile"]), None);
+        let dir = std::env::temp_dir();
+        let launch = Launch { id: "ps".into(), cwd: dir.clone(), shell, cols: 120, rows: 30, command: Some("cmd /c exit 3".into()) };
+        let out = run(launch, r"133;D;3");
+        assert!(out.contains(r"\u001b]133;A"), "no prompt mark: {out}");
+        assert!(out.contains(r"\u001b]9;9;"), "no folder: {out}");
+        assert!(out.contains(r"133;D;3"), "no exit code: {out}");
+    }
+
+    #[test]
+    fn a_terminal_opened_with_a_command_runs_it_once_its_shell_is_ready() {
         let comspec = std::env::var_os("ComSpec").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("cmd.exe"));
         let shell = Shell::new("cmd", "Command Prompt", comspec, &["/D"]);
         // The line typed shows %OS%; only running it prints what it stands for.
         let launch = Launch { id: "run".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some("echo graysense-%OS%".into()) };
-        terminals.spawn(launch, events).unwrap();
-        let started = Instant::now();
-        while !printed.lock().unwrap().contains("graysense-Windows_NT") && started.elapsed() < Duration::from_secs(20) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        terminals.kill("run");
-        assert!(printed.lock().unwrap().contains("graysense-Windows_NT"), "the command didn't run: {}", printed.lock().unwrap());
-    }
-}
+        let out = run(launch, "graysense-Windows_NT");
+        assert!(out.contains("graysense-Windows_NT"), "the command didn't run: {out}");
+    }}

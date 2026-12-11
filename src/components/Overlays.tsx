@@ -652,6 +652,8 @@ const SHEET: [string, [string[], string][]][] = [
       [['Ctrl', 'C'], 'Copy selection (or interrupt)'],
       [['Ctrl', 'V'], 'Paste'],
       [['Ctrl', 'F'], 'Find'],
+      [['Ctrl', '↑', '/', '↓'], 'Previous / next command'],
+      [['Ctrl', 'Click'], 'Open a link, or a file in VS Code'],
       [['Ctrl', '=', '/', '-'], 'Font size'],
     ],
   ],

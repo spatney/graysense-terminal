@@ -698,6 +698,7 @@ export interface Settings {
   smooth_streaming: boolean;
   show_tips: boolean;
   cursor_blink: boolean;
+  shell_integration: boolean;
   performance_hud: boolean;
   desktop_notifications: boolean;
   zoom: number;
@@ -806,6 +807,8 @@ export type Action =
   | { type: 'maximizeBay'; bay: BayId }
   | { type: 'moveBay'; bay: BayId; to: number }
   | { type: 'shellTitle'; bay: BayId; title: string }
+  /** The folder a terminal's shell is in now (shell integration). */
+  | { type: 'shellCwd'; bay: BayId; dir: string }
   | { type: 'transcriptWindow'; bay: BayId; from: number }
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   | { type: 'send'; bay: BayId; text: string; queue?: boolean }
@@ -846,7 +849,7 @@ export type Action =
   | { type: 'learnNow'; bay: BayId }
   | { type: 'openPath'; path: string }
   | { type: 'revealPath'; path: string }
-  | { type: 'openInVsCode'; path: string }
+  | { type: 'openInVsCode'; path: string; line?: number }
   | { type: 'resumeSession'; id: string }
   | { type: 'renameSession'; id: string; name: string }
   | { type: 'pinSession'; id: string; pinned: boolean }

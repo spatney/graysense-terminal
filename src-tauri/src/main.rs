@@ -100,6 +100,7 @@ fn main() {
             commands::read_image,
             commands::terminal_shells,
             commands::terminal_spawn,
+            commands::path_kinds,
             commands::terminal_write,
             commands::terminal_resize,
             commands::terminal_pause,
