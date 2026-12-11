@@ -216,8 +216,8 @@ impl Settings {
         };
         let model_choice = json!({ "one_of": models, "or": "null for the default" });
         add("theme", json!(theme_key(self.theme)), json!(["graphite", "carbon", "slate", "paper"]), "Color theme. Paper is light; the others are dark.");
-        add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminal bays, in points.");
-        add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How bays are tiled.");
+        add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminals, in points.");
+        add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How tabs are tiled.");
         add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which side panel is open.");
         add("side_panel_width", json!(self.side_width), json!("number from 260 to 620"), "Side panel width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
@@ -231,7 +231,7 @@ impl Settings {
         add("default_context", json!(self.default_context), json!({ "one_of": CONTEXT_TIERS, "or": "null for each model's usual window" }), "Context window new agents start with: \"default\" (standard) or \"long_context\" (larger, e.g. 1M tokens; can cost more per token). Models with one size ignore it.");
         add("default_auto_approve", json!(self.default_auto_approve), json!("boolean"), "Approve all tool calls in new sessions without asking, including commands and file changes. Existing and resumed sessions are unchanged; each new session can override this.");
         add("track_file_changes", json!(self.track_file_changes), json!("boolean"), "Record the files agents change, so undoing a turn can restore them too. Applies to sessions started or resumed after the change.");
-        add("shell", json!(self.shell), json!("a shell id (pwsh, powershell, cmd, git-bash, wsl), a program or command line, or null for the default"), "Shell that new terminal bays run.");
+        add("shell", json!(self.shell), json!("a shell id (pwsh, powershell, cmd, git-bash, wsl), a program or command line, or null for the default"), "Shell that new terminals run.");
         add("sessions_folder", json!(self.sessions_root().display().to_string()), json!("absolute folder path, or null for ~\\Graysense\\Sessions"), "Where new sessions get their own folders.");
         add("session_folders", json!(self.session_folders), json!("boolean"), "Give every new session its own folder inside sessions_folder.");
         add("auto_update", json!(self.auto_update), json!("boolean"), "Download Graysense updates in the background; they install on restart or when Graysense closes.");

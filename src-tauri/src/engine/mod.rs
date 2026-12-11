@@ -963,7 +963,7 @@ impl Core {
     /// Hand a mission to an open bay: an agent works on it, a terminal gets its text pasted.
     pub fn send_mission_to(&mut self, bay: BayId, id: u64) -> Result<(), String> {
         let Some(m) = self.missions.get(id).cloned() else { return Err("That mission no longer exists.".into()) };
-        let Some(index) = self.bay_index(bay) else { return Err("That bay is closed.".into()) };
+        let Some(index) = self.bay_index(bay) else { return Err("That tab is closed.".into()) };
         match &mut self.bays[index].kind {
             BayKind::Agent(v) if v.worktree_busy.is_some() => {
                 return Err(format!("{} Send the mission when it's done.", v.worktree_busy.unwrap_or_default()));

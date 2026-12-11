@@ -48,7 +48,7 @@ signed in (`copilot login`).
   the files the agent changed since, and puts those files back as they were (files you changed by
   hand since are left alone). Graysense records the files agents change for this
   (**Settings > Agents > Track file changes for undo**, on by default).
-- **Fork a conversation** into a new session: all of it from the bay's ⋯ menu, or from any of your
+- **Fork a conversation** into a new session: all of it from the session's ⋯ menu, or from any of your
   messages (the copy stops just before it and puts it in the message box). The fork keeps the
   model, thinking level, context window and approval choice.
 - **Find in a conversation** (Ctrl+F): matches reach turns that aren't on screen yet, opening the
@@ -163,14 +163,14 @@ signed in (`copilot login`).
   options): the session gets a branch (`graysense/<slug>`) and a folder of its own beside the
   repository (`<repo>.worktrees\<slug>`), made with its first message and named after it.
   **Fork into a worktree** takes the uncommitted changes along.
-- When it's done, **Merge or open a pull request…** (the branch chip or the bay menu) shows the
+- When it's done, **Merge or open a pull request…** (the branch chip or the session's ⋯ menu) shows the
   diff and a commit message. Merging into a branch that's checked out updates its files; a conflict
   changes nothing. Closing a session with work in its worktree asks whether to keep it.
 - **A warning when agents share a folder**: a new session where another agent is changing files
   (the same repository, or the same folder outside one) says who, and its home screen offers
   **Start in a worktree instead**.
 
-**Bays and terminals**
+**Tabs and terminals**
 - Tile agents and terminals in a grid, columns, rows or one at a time; drag tabs to reorder;
   maximize with Ctrl+Shift+Enter. With more tabs than fit, the mouse wheel scrolls them and
   **All tabs** lists every one, with its status and folder, to type a few letters and go.
@@ -202,7 +202,7 @@ signed in (`copilot login`).
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
   match, interface zoom (Ctrl+= / Ctrl+-), a command palette (Ctrl+Shift+P) and every shortcut on
   one sheet (Ctrl+/).
-- Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), bays and
+- Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes and
   the side panel glide into place when the layout changes, and new turns and tabs ease in. With
   Windows set to show fewer animations, everything appears in place.
 

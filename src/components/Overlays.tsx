@@ -328,24 +328,25 @@ function useCommands(): Command[] {
     { id: 'config', label: 'Reveal Graysense data folder', icon: 'folder-library', group: 'Graysense', run: () => s.app && void act({ type: 'revealPath', path: s.app.configDir }) },
   ];
   if (focused) {
+    const here = focused.kind === 'agent' ? 'This session' : 'This terminal';
     cmds.push(
-      { id: 'close', label: `Close “${focused.title}”`, icon: 'close', group: 'Bay', keys: ['Ctrl', 'Shift', 'W'], run: () => void closeBay(focused.id) },
-      { id: 'max', label: 'Maximize bay', icon: 'screen-full', group: 'Bay', keys: ['Ctrl', 'Shift', '↵'], run: () => void maximizeBay(focused.id) },
-      { id: 'reveal', label: 'Reveal folder in File Explorer', icon: 'folder-opened', group: 'Bay', run: () => void act({ type: 'revealPath', path: focused.cwd }) },
-      { id: 'vscode', label: 'Open folder in VS Code', icon: 'vscode', group: 'Bay', run: () => void act({ type: 'openInVsCode', path: focused.cwd }) },
+      { id: 'close', label: `Close “${focused.title}”`, icon: 'close', group: here, keys: ['Ctrl', 'Shift', 'W'], run: () => void closeBay(focused.id) },
+      { id: 'max', label: 'Maximize', icon: 'screen-full', group: here, keys: ['Ctrl', 'Shift', '↵'], run: () => void maximizeBay(focused.id) },
+      { id: 'reveal', label: 'Reveal folder in File Explorer', icon: 'folder-opened', group: here, run: () => void act({ type: 'revealPath', path: focused.cwd }) },
+      { id: 'vscode', label: 'Open folder in VS Code', icon: 'vscode', group: here, run: () => void act({ type: 'openInVsCode', path: focused.cwd }) },
     );
     if (focused.agent) {
       const agent = focused.agent;
       cmds.push(
-        { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: 'Bay', run: () => void changeFolder(focused.id) },
+        { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: here, run: () => void changeFolder(focused.id) },
         ...(s.transcripts[focused.id]?.length
-          ? [{ id: 'find', label: 'Find in conversation', icon: 'search', group: 'Bay', keys: ['Ctrl', 'F'], run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }))) }]
+          ? [{ id: 'find', label: 'Find in conversation', icon: 'search', group: here, keys: ['Ctrl', 'F'], run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }))) }]
           : []),
-        { id: 'learn', label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', group: 'Bay', run: () => void act({ type: 'learnNow', bay: focused.id }) },
-        { id: 'clear', label: 'Clear transcript', icon: 'clear-all', group: 'Bay', run: () => void act({ type: 'clearTranscript', bay: focused.id }) },
-        ...(agent.sessionId && !agent.deferred ? [{ id: 'fork-worktree', label: 'Fork into a worktree', icon: 'git-branch', group: 'Bay', run: () => void act({ type: 'fork', bay: focused.id, worktree: true }) }] : []),
+        { id: 'learn', label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', group: here, run: () => void act({ type: 'learnNow', bay: focused.id }) },
+        { id: 'clear', label: 'Clear transcript', icon: 'clear-all', group: here, run: () => void act({ type: 'clearTranscript', bay: focused.id }) },
+        ...(agent.sessionId && !agent.deferred ? [{ id: 'fork-worktree', label: 'Fork into a worktree', icon: 'git-branch', group: here, run: () => void act({ type: 'fork', bay: focused.id, worktree: true }) }] : []),
         ...(agent.worktree && !agent.worktree.pending
-          ? [{ id: 'worktree', label: `Merge or open a pull request for ${agent.worktree.branch}…`, icon: 'git-merge', group: 'Bay', run: () => setTimeout(() => openOverlay({ kind: 'worktree', bay: focused.id })) }]
+          ? [{ id: 'worktree', label: `Merge or open a pull request for ${agent.worktree.branch}…`, icon: 'git-merge', group: here, run: () => setTimeout(() => openOverlay({ kind: 'worktree', bay: focused.id })) }]
           : []),
       );
       const models = s.app?.models ?? [];
@@ -471,14 +472,14 @@ const SHEET: [string, [string[], string][]][] = [
     ],
   ],
   [
-    'Sessions and bays',
+    'Sessions and tabs',
     [
       [['Ctrl', 'Shift', 'N'], 'New session'],
       [['Ctrl', 'Shift', 'T'], 'New terminal in this folder'],
-      [['Ctrl', 'Shift', 'W'], 'Close bay'],
-      [['Ctrl', 'Tab'], 'Next bay'],
-      [['Ctrl', 'Alt', '1–9'], 'Go to bay'],
-      [['Ctrl', 'Shift', '↵'], 'Maximize bay'],
+      [['Ctrl', 'Shift', 'W'], 'Close tab'],
+      [['Ctrl', 'Tab'], 'Next tab'],
+      [['Ctrl', 'Alt', '1–9'], 'Go to tab'],
+      [['Ctrl', 'Shift', '↵'], 'Maximize'],
       [['Ctrl', 'Shift', 'L'], 'Cycle layout'],
     ],
   ],
