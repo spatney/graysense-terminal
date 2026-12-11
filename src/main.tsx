@@ -18,6 +18,8 @@ import { App } from './App';
 import { act, connect } from './lib/api';
 import { installDrafts } from './lib/drafts';
 import { installKeyClock } from './lib/focus';
+import { focusComposer, useUi } from './lib/store';
+import { listen } from '@tauri-apps/api/event';
 
 // Paint the last theme straight away, before the core's settings arrive.
 const saved = localStorage.getItem('gs-theme');
@@ -42,6 +44,13 @@ installDrafts();
 installKeyClock();
 // Minimized or covered, nobody sees updates: the core sends fewer, bigger ones.
 document.addEventListener('visibilitychange', () => void act({ type: 'windowVisible', visible: document.visibilityState === 'visible' }));
+// The summon key brought Graysense to the front: the keyboard goes to the message box.
+void listen('summon', () => {
+  const s = useUi.getState();
+  const bay = s.bays.find((b) => b.id === s.app?.focused);
+  if (bay?.kind === 'agent') focusComposer(bay.id);
+  else if (!s.bays.length) focusComposer(0);
+});
 void connect().catch((e) => {
   console.error('could not reach the Graysense core', e);
 });

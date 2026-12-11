@@ -731,6 +731,8 @@ export interface Settings {
   performance_hud: boolean;
   desktop_notifications: boolean;
   zoom: number;
+  /** A key that brings Graysense to the front from any app; null: none. */
+  summon_key: string | null;
   default_model: string | null;
   default_effort: string | null;
   default_context: string | null;

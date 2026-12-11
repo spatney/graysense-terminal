@@ -1172,6 +1172,14 @@ impl Core {
             self.refresh_search_index(true);
             self.dirty.sessions = true;
         }
+        if self.settings.summon_key != before.summon_key
+            && let Err(e) = crate::summon::set(self.settings.summon_key.as_deref())
+        {
+            // Keep the key that worked.
+            self.settings.summon_key = before.summon_key.clone();
+            let _ = crate::summon::set(before.summon_key.as_deref());
+            self.toast(Level::Error, e);
+        }
         crate::memory::set_switches(self.settings.memory.enabled, self.settings.memory.inject);
         crate::memory::set_no_learn(&self.settings.memory.no_learn);
         self.settings_dirty = true;

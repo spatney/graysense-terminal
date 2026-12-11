@@ -225,6 +225,9 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
   match, interface zoom (Ctrl+= / Ctrl+-), commands from the keyboard (Ctrl+Shift+P) and every shortcut on
   one sheet (Ctrl+/).
+- **Summon Graysense from any app** with a key of your choosing (**Settings > Advanced > Summon
+  Graysense**, off at first; Ctrl+Alt+Space is suggested). It comes to the front with the keyboard in
+  the message box; press it again to send it back.
 - **What's new** after an update opens that version's notes right in Graysense (also from the
   command bar), and now and then a **tip** under the message box points out something you haven't
   used yet, at most one new tip a day (**Settings > Appearance > Tips**).

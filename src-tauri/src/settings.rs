@@ -88,6 +88,8 @@ pub struct Settings {
     pub desktop_notifications: bool,
     /// Interface zoom (1 = 100%).
     pub zoom: f32,
+    /// A key that brings Graysense to the front from any app ("Ctrl+Alt+Space"), if any.
+    pub summon_key: Option<String>,
     pub memory: MemorySettings,
     /// Folder that holds each session's own folder (`None` = `~\Graysense\Sessions`).
     pub sessions_root: Option<String>,
@@ -163,6 +165,7 @@ impl Default for Settings {
             perf_hud: true,
             desktop_notifications: true,
             zoom: 1.0,
+            summon_key: None,
             memory: MemorySettings::default(),
             sessions_root: None,
             session_folders: true,
@@ -234,6 +237,7 @@ impl Settings {
         add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, in the status bar.");
         add("desktop_notifications", json!(self.desktop_notifications), json!("boolean"), "Show a Windows notification when an agent finishes or needs the user while Graysense is in the background.");
         add("zoom", json!(self.zoom), json!("number from 0.7 to 1.6"), "Interface zoom (1 = 100%).");
+        add("summon_key", json!(self.summon_key), json!("a key with a modifier, like Ctrl+Alt+Space, or null for none"), "A key that brings Graysense to the front from any app (and sends it back when pressed again).");
         add("default_model", json!(self.default_model), model_choice.clone(), "Model new agents start with.");
         add("default_effort", json!(self.default_effort), json!({ "one_of": EFFORTS, "or": "null for each model's default" }), "How hard new agents think (reasoning effort). Models that don't offer the level use their default.");
         add("default_context", json!(self.default_context), json!({ "one_of": CONTEXT_TIERS, "or": "null for each model's usual window" }), "Context window new agents start with: \"default\" (standard) or \"long_context\" (larger, e.g. 1M tokens; can cost more per token). Models with one size ignore it.");
@@ -321,6 +325,7 @@ impl Settings {
                 "cursor_blink" => next.cursor_blink = flag()?,
                 "shell_integration" => next.shell_integration = flag()?,
                 "zoom" => next.zoom = number(0.7, 1.6)?,
+                "summon_key" => next.summon_key = if v.is_null() { None } else { Some(text().ok().filter(|k| crate::summon::valid(k)).ok_or_else(bad)?) },
                 "performance_hud" => next.perf_hud = flag()?,
                 "desktop_notifications" => next.desktop_notifications = flag()?,
                 "default_model" => next.default_model = model()?,

@@ -4,6 +4,7 @@ import { act, openLink, pickFolder, restartToUpdate, setSide } from '../../lib/a
 import { agoLong, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
 import { openOverlay, toast, useUi } from '../../lib/store';
 import { THEMES } from '../../lib/theme';
+import { keyName } from '../../lib/keys';
 import { slug } from '../../lib/slash';
 import type { AppDto, MemoryDto, ModelDto, SavedPrompt, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
@@ -802,6 +803,32 @@ function Notes({ version, notes }: { version: string | null; notes: string }) {
   );
 }
 
+/** The summon key: click, then press the keys you want. */
+function KeyRecorder({ value, onChange }: { value: string; onChange: (key: string) => void }) {
+  const [recording, setRecording] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`btn sm key-recorder${recording ? ' on' : ''}`}
+      onClick={() => setRecording(true)}
+      onBlur={() => setRecording(false)}
+      onKeyDown={(e) => {
+        if (!recording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') return setRecording(false);
+        const key = keyName(e);
+        if (key) {
+          setRecording(false);
+          onChange(key);
+        }
+      }}
+    >
+      {recording ? 'Press a key with Ctrl, Alt or Shift…' : value}
+    </button>
+  );
+}
+
 /** Saved prompts: change, delete or add one. */
 function PromptList({ prompts }: { prompts: SavedPrompt[] }) {
   return (
@@ -1118,6 +1145,15 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
       title: 'Advanced',
       rows: [
         {
+          id: 'summon',
+          label: 'Summon Graysense',
+          desc: settings.summon_key
+            ? `Press ${settings.summon_key} in any app to bring Graysense to the front, with the keyboard in the message box; press it again to send it back.`
+            : 'A key that brings Graysense to the front from any app. Off at first: a key that works everywhere can clash with other apps.',
+          keywords: 'global hotkey shortcut keyboard bring front window show hide',
+          toggle: { on: !!settings.summon_key, onChange: (on) => void change({ summon_key: on ? 'Ctrl+Alt+Space' : null }) },
+          below: settings.summon_key ? <KeyRecorder value={settings.summon_key} onChange={(key) => void change({ summon_key: key })} /> : undefined,
+        },        {
           id: 'config',
           label: 'Config folder',
           desc: 'Settings, memories and workspace state.',

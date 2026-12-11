@@ -10,6 +10,7 @@ mod notify;
 mod prompts;
 mod search;
 mod sessions;
+mod summon;
 mod settings;
 mod sync;
 mod sysmon;
@@ -69,6 +70,7 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(summon::plugin())
         .manage(terminals.clone())
         // Terminals live on the page: a page that loads again (a reload) starts its shells anew.
         .on_page_load(move |webview, payload| {
@@ -82,6 +84,7 @@ fn main() {
             std::thread::spawn(notify::register);
             let courier = engine::Courier::start(app.handle().clone());
             let (core, rx) = engine::Core::new(runtime, startup, terminals, courier);
+            summon::start(app.handle().clone(), core.settings.summon_key.as_deref());
             let focused = core.window_focused.clone();
             let core = Arc::new(Mutex::new(core));
             app.manage(CoreState(core.clone()));

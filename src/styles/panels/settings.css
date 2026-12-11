@@ -792,3 +792,13 @@ label.set-row.disabled .set-row-text {
   border-radius: var(--radius);
   background: var(--elev-2);
 }
+
+/* The summon key, waiting for keys while it's on. */
+.key-recorder {
+  font-family: var(--font-mono);
+}
+
+.key-recorder.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
