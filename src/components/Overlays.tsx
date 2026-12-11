@@ -8,6 +8,7 @@ import { focusComposer, openOverlay, type Overlay, toast, useUi } from '../lib/s
 import { THEMES } from '../lib/theme';
 import type { SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
+import { SetupCard } from './agent/SetupCard';
 import { statusClass } from './Strip';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { WorktreeDialog } from './lazy';
@@ -23,6 +24,8 @@ export function Overlays() {
       return <Palette tabs={overlay.mode === 'tabs'} onClose={close} />;
     case 'shortcuts':
       return <Shortcuts onClose={close} />;
+    case 'setup':
+      return <SetupOverlay onClose={close} />;
     case 'confirm':
       return <Confirm o={overlay} onClose={close} />;
     case 'note':
@@ -36,6 +39,22 @@ export function Overlays() {
         </Suspense>
       );
   }
+}
+
+/** The setup card over the window (from the status bar), until Copilot can be used. */
+function SetupOverlay({ onClose }: { onClose: () => void }) {
+  const setup = useUi((s) => s.app?.setup ?? null);
+  useEffect(() => {
+    if (!setup) onClose();
+  }, [setup, onClose]);
+  if (!setup) return null;
+  return (
+    <Modal onClose={onClose} width={520} labelledBy="setup-title">
+      <div className="modal-body">
+        <SetupCard setup={setup} />
+      </div>
+    </Modal>
+  );
 }
 
 /** An image, large: its name and size, and what you can do with the file. */

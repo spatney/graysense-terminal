@@ -124,6 +124,11 @@ impl AgentMemory {
 
 pub enum Cmd {
     Connect,
+    /// Start Copilot again (so it reads a sign-in made since), when no session is open; else ask
+    /// who's signed in.
+    Reconnect,
+    /// Ask who Copilot is signed in as (answered with [`Evt::Account`]).
+    CheckAccount,
     Create { bay: BayId, spec: AgentSpec },
     /// `steer`: if the agent is mid-turn, it reads the message at its next step instead of after the turn.
     Send { bay: BayId, text: String, files: Vec<PathBuf>, steer: bool },
@@ -207,6 +212,42 @@ pub enum ClientState {
     Connecting,
     Ready,
     Failed(String),
+}
+
+/// What stands between the user and Copilot, for the setup card.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    /// "missing" (the Copilot runtime isn't on this PC), "signedOut", or "failed" (anything else).
+    pub kind: &'static str,
+    /// What Copilot said, for the details.
+    pub detail: String,
+}
+
+impl Setup {
+    /// Why the Copilot runtime couldn't start.
+    pub fn from_error(e: &github_copilot_sdk::Error) -> Setup {
+        let kind = if matches!(e.kind(), github_copilot_sdk::ErrorKind::BinaryNotFound { .. }) { "missing" } else { "failed" };
+        Setup { kind, detail: e.to_string() }
+    }
+}
+
+/// The GitHub account Copilot works as.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub login: String,
+    /// The GitHub host ("https://github.com", or an enterprise one).
+    pub host: String,
+}
+
+/// Say who Copilot is signed in as, or that no one is.
+async fn check_account(client: &Client, ui: &UiTx) {
+    match client.get_auth_status().await {
+        Ok(s) if s.is_authenticated => ui.send(Evt::Account(Ok(Account { login: s.login.unwrap_or_default(), host: s.host.unwrap_or_else(|| "https://github.com".into()) }))),
+        Ok(s) => ui.send(Evt::Account(Err(s.status_message.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| "Not signed in.".into())))),
+        Err(e) => tracing::warn!("couldn't ask Copilot who's signed in: {e}"),
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -346,6 +387,10 @@ pub struct MarketPlugin {
 
 pub enum Evt {
     Client(ClientState),
+    /// What has to be set up before Copilot can be used (None: nothing).
+    Setup(Option<Setup>),
+    /// Who Copilot is signed in as, or (Err) that no one is, and why.
+    Account(Result<Account, String>),
     SessionReady { bay: BayId, session_id: String },
     SessionFailed { bay: BayId, error: String },
     SessionClosed { bay: BayId },
@@ -449,11 +494,14 @@ async fn connect(ui: &UiTx) -> Option<Client> {
     match Client::start(options).await {
         Ok(client) => {
             tracing::info!("copilot runtime connected");
+            ui.send(Evt::Setup(None));
             ui.send(Evt::Client(ClientState::Ready));
+            check_account(&client, ui).await;
             Some(client)
         }
         Err(err) => {
             tracing::error!("copilot runtime failed to start: {err}");
+            ui.send(Evt::Setup(Some(Setup::from_error(&err))));
             ui.send(Evt::Client(ClientState::Failed(err.to_string())));
             None
         }
@@ -461,7 +509,7 @@ async fn connect(ui: &UiTx) -> Option<Client> {
 }
 
 fn needs_client(cmd: &Cmd) -> bool {
-    !matches!(cmd, Cmd::Shutdown(_) | Cmd::Registered { .. } | Cmd::StartFailed { .. })
+    !matches!(cmd, Cmd::Shutdown(_) | Cmd::Registered { .. } | Cmd::StartFailed { .. } | Cmd::Reconnect)
 }
 
 fn bay_of(cmd: &Cmd) -> Option<BayId> {
@@ -523,6 +571,23 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
 
         match cmd {
             Cmd::Connect => {}
+            Cmd::Reconnect => {
+                if sessions.is_empty() && starting.is_empty() {
+                    if let Some(c) = client.take() {
+                        let _ = c.stop().await;
+                    }
+                    client = connect(&ui).await;
+                } else if let Some(c) = client.clone() {
+                    let ui = ui.clone();
+                    tokio::spawn(async move { check_account(&c, &ui).await });
+                }
+            }
+            Cmd::CheckAccount => {
+                if let Some(c) = client.clone() {
+                    let ui = ui.clone();
+                    tokio::spawn(async move { check_account(&c, &ui).await });
+                }
+            }
             Cmd::Shutdown(done) => {
                 for (_, s) in sessions.drain() {
                     let _ = s.disconnect().await;
@@ -2213,5 +2278,13 @@ mod tests {
         let info = premium_quota(&snapshots(minus_one)).unwrap();
         assert!(info.unlimited);
         assert_eq!(info.remaining_percent, 100.0);
+    }
+
+    #[test]
+    fn copilot_that_cannot_start_says_whether_it_is_missing_from_this_pc() {
+        let missing = github_copilot_sdk::Error::from(github_copilot_sdk::ErrorKind::BinaryNotFound { name: "copilot-runtime.exe".into(), hint: None });
+        assert_eq!(Setup::from_error(&missing).kind, "missing");
+        let broken = github_copilot_sdk::Error::with_message(github_copilot_sdk::ErrorKind::Io, "pipe closed");
+        assert_eq!(Setup::from_error(&broken), Setup { kind: "failed", detail: broken.to_string() });
     }
 }

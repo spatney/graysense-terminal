@@ -23,6 +23,7 @@ export type Overlay =
   | { kind: 'search'; query?: string }
   | { kind: 'palette'; mode?: 'commands' | 'folders-agent' | 'folders-shell' | 'sessions' | 'tabs' }
   | { kind: 'shortcuts' }
+  | { kind: 'setup' }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */

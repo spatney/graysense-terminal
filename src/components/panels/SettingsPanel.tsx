@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { act, openLink, pickFolder, restartToUpdate, setSide } from '../../lib/api';
-import { agoLong, effortLabel, modelLabel, plural } from '../../lib/format';
+import { agoLong, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
 import { openOverlay, toast, useUi } from '../../lib/store';
 import { THEMES } from '../../lib/theme';
 import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
@@ -902,6 +902,23 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
       id: 'agents',
       title: 'Agents',
       rows: [
+        {
+          id: 'account',
+          label: 'GitHub account',
+          desc: app.account
+            ? `Copilot works as ${app.account.login}${hostName(app.account.host)}.`
+            : app.setup?.kind === 'signedOut'
+              ? 'Not signed in: sign in to use Copilot.'
+              : app.setup
+                ? "Copilot isn't running."
+                : 'Asking Copilot…',
+          keywords: 'login sign in user github copilot account',
+          control: !app.account && app.setup ? (
+            <button type="button" className="btn sm" onClick={() => openOverlay({ kind: 'setup' })}>
+              {app.setup.kind === 'signedOut' ? 'Sign in' : 'Set up'}
+            </button>
+          ) : undefined,
+        },
         {
           id: 'model',
           label: 'Default model',

@@ -6,6 +6,7 @@ import type { BayDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
 import { Icon, showMenu } from '../ui';
 import { Composer } from './Composer';
+import { SetupCard } from './SetupCard';
 
 const SUGGESTIONS: { icon: string; label: string; prompt: string }[] = [
   { icon: 'search', label: 'Explain a codebase', prompt: 'Walk me through how this project is organized and how the main pieces fit together.' },
@@ -29,6 +30,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
   const home = useUi((s) => s.app?.home);
   const folders = useUi((s) => s.settings?.session_folders ?? true);
   const sessions = useUi((s) => s.sessions.items);
+  const setup = useUi((s) => s.app?.setup ?? null);
   const recent = useMemo(() => sessions.slice(0, 4), [sessions]);
   const agent = bay?.agent ?? null;
   const id = bay?.id ?? 0;
@@ -91,13 +93,18 @@ export function Hero({ bay }: { bay: BayDto | null }) {
         )}
       </div>
       <Composer bay={bay} autoFocus />
-      <div className="suggestions">
-        {SUGGESTIONS.map((s) => (
-          <button key={s.label} type="button" className="suggestion" onClick={() => pick(s.prompt)}>
-            <Icon name={s.icon} /> {s.label}
-          </button>
-        ))}
-      </div>
+      {setup ? (
+        // Until Copilot can be used, what to do about it, in place of what to ask it.
+        <SetupCard setup={setup} />
+      ) : (
+        <div className="suggestions">
+          {SUGGESTIONS.map((s) => (
+            <button key={s.label} type="button" className="suggestion" onClick={() => pick(s.prompt)}>
+              <Icon name={s.icon} /> {s.label}
+            </button>
+          ))}
+        </div>
+      )}
       {!bay && recent.length > 0 && (
         <div className="welcome-recent" style={{ alignSelf: 'center' }}>
           <div className="panel-section">

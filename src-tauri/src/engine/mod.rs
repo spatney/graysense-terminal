@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::agent::backend::{AgentSpec, Backend, Change, ClientState, Cmd, Evt, MarketInfo, MarketPlugin, McpCmd, McpServerInfo, McpToolInfo, ModelInfo, PluginCmd, PluginInfo, SessionInfo, UiTx};
+use crate::agent::backend::{Account, AgentSpec, Backend, Change, ClientState, Cmd, Evt, Setup, MarketInfo, MarketPlugin, McpCmd, McpServerInfo, McpToolInfo, ModelInfo, PluginCmd, PluginInfo, SessionInfo, UiTx};
 use crate::agent::{AgentView, AppTab, BayId, CarryOn, Effect, Item, Level, Mode, Since, Status, Unread};
 use crate::canvas::CanvasInstance;
 use crate::memory::{MemoryStore, Origin, Project, Scope, Source, State as MemoryState};
@@ -318,6 +318,16 @@ pub struct Core {
     pub window_visible: Arc<AtomicBool>,
     /// The runtime lets queued messages be taken back or sent at once.
     queue_edits: bool,
+    /// What has to be set up before Copilot can be used, if anything.
+    setup: Option<Setup>,
+    /// Copilot is being tried again (see [`Self::retry_setup`]).
+    setup_checking: bool,
+    /// When setup was last tried again.
+    setup_tried: Instant,
+    /// Who Copilot works as.
+    account: Option<Account>,
+    /// The window had keyboard focus at the last tick.
+    was_focused: bool,
     /// Bays whose conversation is read again because a message was taken back with its turn (said
     /// already, so reading it again says nothing more).
     quiet_resync: HashSet<BayId>,
@@ -404,6 +414,11 @@ impl Core {
             window_focused: Arc::new(AtomicBool::new(true)),
             window_visible: Arc::new(AtomicBool::new(true)),
             queue_edits: false,
+            setup: None,
+            setup_checking: false,
+            setup_tried: Instant::now(),
+            account: None,
+            was_focused: true,
             quiet_resync: HashSet::new(),
             dirty: Dirty { sessions: true, memory: true, mcp: true, plugins: true },
             seq: 0,
@@ -1164,7 +1179,10 @@ impl Core {
     pub fn handle_event(&mut self, evt: Evt) {
         match evt {
             Evt::Client(state) => {
-                if let ClientState::Failed(e) = &state {
+                // The setup card says what's wrong, when there is one.
+                if let ClientState::Failed(e) = &state
+                    && self.setup.is_none()
+                {
                     self.toast(Level::Error, format!("The Copilot runtime couldn't start: {e}"));
                 }
                 if matches!(state, ClientState::Ready) {
@@ -1174,6 +1192,25 @@ impl Core {
                     self.quota_at = Some(Instant::now());
                 }
                 self.client = state;
+            }
+            Evt::Setup(setup) => {
+                self.setup = setup;
+                self.setup_checking = false;
+            }
+            Evt::Account(Ok(account)) => {
+                if self.setup.as_ref().is_some_and(|s| s.kind == "signedOut") {
+                    self.setup = None;
+                    // What Copilot couldn't say while signed out.
+                    self.backend.send(Cmd::ListModels);
+                    self.backend.send(Cmd::Quota);
+                }
+                self.account = Some(account);
+                self.setup_checking = false;
+            }
+            Evt::Account(Err(why)) => {
+                self.account = None;
+                self.setup = Some(Setup { kind: "signedOut", detail: why });
+                self.setup_checking = false;
             }
             Evt::Config { changes, reply } => {
                 let models: Vec<String> = self.models.iter().map(|m| m.id.clone()).collect();
@@ -1623,6 +1660,7 @@ impl Core {
         changed |= self.worktree_tick();
         self.quota_tick();
         self.resync_tick();
+        changed |= self.setup_tick();
         if self.last_save.elapsed() > Duration::from_secs(3) {
             self.save();
             self.last_save = Instant::now();
@@ -1662,6 +1700,41 @@ impl Core {
         for bay in due {
             self.backend.send(Cmd::Resync { bay });
         }
+    }
+
+    /// Try Copilot again: start it (again, so it reads a sign-in made since) and ask who's signed in.
+    pub fn retry_setup(&mut self) {
+        self.setup_checking = true;
+        self.setup_tried = Instant::now();
+        self.backend.send(if matches!(self.client, ClientState::Ready) { Cmd::Reconnect } else { Cmd::Connect });
+    }
+
+    /// While Copilot needs setting up, try again when the window comes back (after installing or
+    /// signing in elsewhere) and, while signed out, ask who's signed in every 30 seconds. Returns
+    /// whether the setup card changed.
+    fn setup_tick(&mut self) -> bool {
+        let focused = self.window_focused.load(Ordering::Relaxed);
+        let back = focused && !self.was_focused;
+        self.was_focused = focused;
+        let Some(kind) = self.setup.as_ref().map(|s| s.kind) else { return false };
+        let since = self.setup_tried.elapsed();
+        if self.setup_checking {
+            // An answer that never came.
+            if since >= Duration::from_secs(30) {
+                self.setup_checking = false;
+                return true;
+            }
+            return false;
+        }
+        if back && since >= Duration::from_secs(5) {
+            self.retry_setup();
+            return true;
+        }
+        if kind == "signedOut" && since >= Duration::from_secs(30) {
+            self.setup_tried = Instant::now();
+            self.backend.send(Cmd::CheckAccount);
+        }
+        false
     }
 
     /// Ask for the premium allowance every 10 minutes, and a minute after turns end.
@@ -1717,6 +1790,8 @@ impl Core {
         AppDto {
             client,
             client_error,
+            setup: self.setup.as_ref().map(|s| SetupDto { kind: s.kind, detail: s.detail.clone(), checking: self.setup_checking }),
+            account: self.account.clone(),
             models: self.models.iter().map(ModelDto::from).collect(),
             runtime_model: self.runtime_model.clone(),
             focused: self.focused,

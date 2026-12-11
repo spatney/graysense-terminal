@@ -1424,12 +1424,27 @@ impl From<&ModelInfo> for ModelDto {
 }
 
 /// App-wide state: the runtime, models, focus, folders.
+/// What has to be set up before Copilot can be used.
+#[derive(Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupDto {
+    /// "missing" (the Copilot runtime isn't on this PC), "signedOut" or "failed".
+    pub kind: &'static str,
+    pub detail: String,
+    /// Trying again now.
+    pub checking: bool,
+}
+
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppDto {
     /// idle, connecting, ready, failed.
     pub client: &'static str,
     pub client_error: Option<String>,
+    /// What has to be set up before Copilot can be used (the setup card), if anything.
+    pub setup: Option<SetupDto>,
+    /// Who Copilot works as, once it says.
+    pub account: Option<crate::agent::backend::Account>,
     pub models: Vec<ModelDto>,
     /// The model sessions start with when none is chosen, once known.
     pub runtime_model: Option<String>,

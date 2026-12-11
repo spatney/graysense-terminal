@@ -15,8 +15,11 @@ The installer and app are code-signed. Installed copies update themselves: new v
 in the background and install when you restart or close Graysense (the repository is private, so
 updates sign in with your GitHub CLI login, `gh auth login`).
 
-Needs Windows 10 or 11 (x64) and the [GitHub Copilot CLI](https://github.com/github/copilot-cli),
-signed in (`copilot login`).
+Needs Windows 10 or 11 (x64) and a GitHub account with Copilot. Graysense runs agents with the
+GitHub Copilot runtime that building it puts on the PC, signed in with the
+[GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot login`). Until Copilot can be used,
+the home screen says what's missing, signs you in from a terminal and tries again when you come
+back; **Settings > Agents** shows the account Copilot works as.
 
 ## Highlights
 

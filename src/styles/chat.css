@@ -2225,6 +2225,75 @@ button.file-chip:hover {
   gap: 8px;
 }
 
+/* What to do before Copilot can be used, in place of the suggestions. */
+.setup-card {
+  width: min(560px, calc(100% - 48px));
+  margin: 14px auto 0;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--elev);
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  animation: riseIn 0.2s var(--ease-out) both;
+}
+
+.modal-body > .setup-card {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  animation: none;
+}
+
+.setup-card p {
+  margin: 0;
+}
+
+.setup-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+}
+
+.setup-head .codicon {
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.setup-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-detail {
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--elev-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .suggestion {
   display: inline-flex;
   align-items: center;

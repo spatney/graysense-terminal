@@ -593,11 +593,31 @@ export interface ContextSize {
   pricier: boolean;
 }
 
+/** What stands between you and Copilot. */
+export interface SetupDto {
+  /** missing: the Copilot runtime isn't on this PC; signedOut; failed: anything else. */
+  kind: 'missing' | 'signedOut' | 'failed';
+  /** What Copilot said, for the details. */
+  detail: string;
+  /** Trying again now. */
+  checking: boolean;
+}
+
+export interface AccountDto {
+  login: string;
+  /** The GitHub host (https://github.com, or an enterprise one). */
+  host: string;
+}
+
 export interface AppDto {
   /** The model sessions start with when none is chosen, once known. */
   runtimeModel: string | null;
   client: 'idle' | 'connecting' | 'ready' | 'failed';
   clientError: string | null;
+  /** What has to be set up before Copilot can be used (the setup card); null when nothing. */
+  setup: SetupDto | null;
+  /** Who Copilot works as, once it says. */
+  account: AccountDto | null;
   models: ModelDto[];
   focused: BayId | null;
   maximized: boolean;
@@ -778,6 +798,8 @@ export type Action =
   /** `command`: run it once the shell is ready, as if typed. */
   | { type: 'newShell'; dir?: string | null; shell?: string | null; command?: string }
   | { type: 'focusBay'; bay: BayId }
+  /** Try Copilot again (the setup card). */
+  | { type: 'clientRetry' }
   /** `worktree`: keep the session's worktree, discard it (and its branch), or (left out) remove it only if nothing was done in it. */
   | { type: 'closeBay'; bay: BayId; worktree?: 'keep' | 'discard' }
   | { type: 'maximizeBay'; bay: BayId }

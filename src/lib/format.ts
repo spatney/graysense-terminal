@@ -124,3 +124,9 @@ export function modelLabel(id: string | null | undefined, models?: { id: string;
     .join(' ')
     .replace(/^GPT /, 'GPT-');
 }
+
+/** ` on github.example.com` for a GitHub host other than github.com. */
+export function hostName(host: string): string {
+  const name = host.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  return name && name !== 'github.com' ? ` on ${name}` : '';
+}

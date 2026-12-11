@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { act, focusBay, restartToUpdate, setSide } from '../lib/api';
-import { agoLong, bytes, human, modelLabel, plural } from '../lib/format';
+import { agoLong, bytes, hostName, human, modelLabel, plural } from '../lib/format';
 import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
 import { quotaStatus } from '../lib/quota';
@@ -67,9 +67,14 @@ export function StatusBar() {
   const waiting = bays.filter((b) => b.agent?.status.attention);
   const agent = focused?.agent;
 
-  const client =
-    app.client === 'ready' ? (
-      <span className="status-item" data-tip="The Copilot runtime is running">
+  const setupLabel = { missing: 'Copilot not set up', signedOut: 'Sign in to Copilot', failed: 'Copilot unavailable' };
+  const account = app.account ? `Signed in as ${app.account.login}${hostName(app.account.host)}` : 'The Copilot runtime is running';
+  const client = app.setup ? (
+    <button type="button" className={`status-item ${app.setup.kind === 'signedOut' ? 'warn' : 'danger'}`} data-tip="What to do about it" onClick={() => openOverlay({ kind: 'setup' })}>
+      <Icon name={app.setup.kind === 'signedOut' ? 'account' : 'error'} /> {setupLabel[app.setup.kind]}
+    </button>
+  ) : app.client === 'ready' ? (
+      <span className="status-item" data-tip={account}>
         <Icon name="copilot" /> Copilot
       </span>
     ) : app.client === 'failed' ? (

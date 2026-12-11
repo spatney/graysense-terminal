@@ -25,6 +25,8 @@ pub enum Action {
     /// `command`: run it once the shell is ready, as if typed.
     NewShell { dir: Option<String>, shell: Option<String>, #[serde(default)] command: Option<String> },
     FocusBay { bay: BayId },
+    /// Try Copilot again (the setup card's Retry).
+    ClientRetry,
     /// `worktree`: what to do with the session's worktree: "keep" it, "discard" it (and its
     /// branch), or (left out) remove it only if nothing was done in it.
     CloseBay { bay: BayId, #[serde(default)] worktree: Option<String> },
@@ -246,6 +248,10 @@ impl Core {
                 }
                 let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
                 Ok(json!(self.new_shell(dir, shell, command)))
+            }
+            Action::ClientRetry => {
+                self.retry_setup();
+                ok
             }
             Action::FocusBay { bay } => {
                 self.focus(bay);
