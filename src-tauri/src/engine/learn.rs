@@ -167,8 +167,8 @@ impl Core {
         }
     }
 
-    /// Due curator runs and approval learning.
-    pub(super) fn memory_tick(&mut self) {
+    /// Due curator runs and approval learning. Returns whether it started or suggested anything.
+    pub(super) fn memory_tick(&mut self) -> bool {
         crate::memory::set_switches(self.settings.memory.enabled, self.settings.memory.inject);
         crate::memory::set_no_learn(&self.settings.memory.no_learn);
         let learning = self.settings.memory.learning();
@@ -194,6 +194,7 @@ impl Core {
                 approvals.push((v.project.clone(), cmds, ok));
             }
         }
+        let changed = !due.is_empty() || !approvals.is_empty();
         for bay in due {
             self.start_learning(bay);
         }
@@ -203,5 +204,6 @@ impl Core {
                 self.toast_with(Level::Info, format!("Suggested rule: {s}"), Some(("Review".into(), serde_json::json!({ "type": "setSide", "panel": "memory" }))));
             }
         }
+        changed
     }
 }

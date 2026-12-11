@@ -913,10 +913,23 @@ pub fn agent_dto(v: &AgentView) -> AgentDto {
     }
 }
 
-/// Hash of a serializable value, to tell whether a snapshot changed.
+/// Feeds what's written straight into a hasher.
+struct HashWriter<'a>(&'a mut DefaultHasher);
+
+impl std::io::Write for HashWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Hash of a serializable value, to tell whether a snapshot changed (without building its JSON).
 pub fn sig<T: Serialize>(v: &T) -> u64 {
     let mut h = DefaultHasher::new();
-    serde_json::to_string(v).unwrap_or_default().hash(&mut h);
+    let _ = serde_json::to_writer(HashWriter(&mut h), v);
     h.finish()
 }
 
@@ -1501,6 +1514,13 @@ mod tests {
         // "é" is 2 bytes but 1 UTF-16 unit; "🐟" is 4 bytes and 2 units.
         assert_eq!(utf16_ranges("é ab", &[3..5]), vec![(2, 4)]);
         assert_eq!(utf16_ranges("🐟x", &[4..5]), vec![(2, 3)]);
+    }
+
+    #[test]
+    fn a_snapshot_s_signature_changes_with_it() {
+        let a = serde_json::json!({ "title": "Fix the build", "busy": true });
+        assert_eq!(sig(&a), sig(&a.clone()));
+        assert_ne!(sig(&a), sig(&serde_json::json!({ "title": "Fix the build", "busy": false })));
     }
 
     /// What the UI has of `items` after `patch` (as the store folds it in).

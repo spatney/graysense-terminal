@@ -74,8 +74,15 @@ fn scope_label(scope: &Scope) -> String {
 }
 
 impl Core {
-    /// Tidy by itself when it's time, and finish a tidy the model is too slow to answer.
-    pub(super) fn tidy_tick(&mut self) {
+    /// Tidy by itself when it's time, and finish a tidy the model is too slow to answer. Returns
+    /// whether a tidy started or finished.
+    pub(super) fn tidy_tick(&mut self) -> bool {
+        let was = self.tidy.run.is_some();
+        self.tidy_check();
+        was != self.tidy.run.is_some()
+    }
+
+    fn tidy_check(&mut self) {
         if self.tidy.run.as_ref().is_some_and(|r| Instant::now() >= r.deadline)
             && let Some(run) = self.tidy.run.take()
         {

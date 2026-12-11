@@ -473,6 +473,11 @@ pub fn take_file_problems() -> Vec<FileProblem> {
     std::mem::take(&mut *locked(&FILE_PROBLEMS))
 }
 
+/// Problems with files wait to be shown.
+pub fn has_file_problems() -> bool {
+    !locked(&FILE_PROBLEMS).is_empty()
+}
+
 fn report(text: String, path: PathBuf) {
     tracing::warn!("{text}");
     locked(&FILE_PROBLEMS).push(FileProblem { text, path });

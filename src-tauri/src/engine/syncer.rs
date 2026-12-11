@@ -432,8 +432,15 @@ impl Core {
         self.sync.run.is_some()
     }
 
-    /// Worker results, and an AI step that's taking too long.
-    pub(super) fn sync_tick(&mut self) {
+    /// Worker results, and an AI step that's taking too long. Returns whether anything about the
+    /// sync changed (it started, finished, moved on or found changes to send).
+    pub(super) fn sync_tick(&mut self) -> bool {
+        let before = (self.sync.run.as_ref().map(|r| r.phase), self.sync.pending.is_some(), self.sync.git.is_some(), self.sync.changed_at.is_some());
+        self.sync_work();
+        before != (self.sync.run.as_ref().map(|r| r.phase), self.sync.pending.is_some(), self.sync.git.is_some(), self.sync.changed_at.is_some())
+    }
+
+    fn sync_work(&mut self) {
         // Git installed while Graysense is open is noticed (the card asks for it until it's there).
         if self.sync.git.is_none() && self.sync.git_checked.elapsed() >= Duration::from_secs(5) {
             self.sync.git_checked = Instant::now();

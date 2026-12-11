@@ -343,6 +343,8 @@ pub struct Core {
 /// How long nothing may change before a flush stops waiting to batch more changes.
 const FLUSH_GAP: Duration = Duration::from_millis(40);
 const TICK: Duration = Duration::from_millis(100);
+/// How often the performance HUD's numbers go to the window (only while it shows them).
+const STATS_EVERY: Duration = Duration::from_secs(2);
 
 impl Core {
     pub fn new(rt: Arc<tokio::runtime::Runtime>, startup: Startup, terminals: Terminals, courier: Courier) -> (Self, Receiver<Evt>) {
@@ -1060,17 +1062,21 @@ impl Core {
         self.search.rx = Some(rx);
     }
 
-    fn poll_search_index(&mut self) {
-        let Some(rx) = &self.search.rx else { return };
+    fn poll_search_index(&mut self) -> bool {
+        let Some(rx) = &self.search.rx else { return false };
         match rx.try_recv() {
             Ok(index) => {
                 tracing::info!(sessions = index.stats.sessions, transcripts = index.stats.transcripts, files = index.stats.files, kb = index.stats.bytes / 1024, ms = index.stats.millis as u64, "search index built");
                 self.search.index = Arc::new(index);
                 self.search.built = Some(Instant::now());
                 self.search.rx = None;
+                true
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.search.rx = None,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.search.rx = None;
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
         }
     }
 
@@ -1537,26 +1543,46 @@ impl Core {
 
     // ------------------------------------------------------------------ housekeeping
 
-    /// Periodic work: finished background jobs, learning, saving.
-    pub fn tick(&mut self) {
+    /// Periodic work: finished background jobs, learning, saving. Returns whether the window may
+    /// need an update (an idle tick sends nothing).
+    pub fn tick(&mut self) -> bool {
         if let Some(v) = self.updater.tick(self.settings.auto_update) {
             self.toast_with(Level::Info, format!("Graysense {v} is ready. Restart to update, or it installs when you close Graysense."), Some(("Restart".into(), json!({ "type": "updateRestart", "confirmed": false }))));
         }
-        self.poll_search_index();
+        let mut changed = self.sent.update.as_ref() != Some(&self.updater.status());
+        changed |= self.poll_search_index();
         if self.mcp_refresh_at.is_some_and(|t| Instant::now() >= t) {
             self.mcp_refresh_at = None;
             self.refresh_mcp();
+            changed = true;
         }
-        self.memory_tick();
-        self.sync_tick();
-        self.tidy_tick();
-        self.worktree_tick();
+        changed |= self.memory_tick();
+        changed |= self.sync_tick();
+        changed |= self.tidy_tick();
+        changed |= self.worktree_tick();
         self.quota_tick();
         self.resync_tick();
         if self.last_save.elapsed() > Duration::from_secs(3) {
             self.save();
             self.last_save = Instant::now();
         }
+        changed || self.has_news() || self.sent.memory != Some(self.memory.lock().revision) || (self.settings.perf_hud && self.last_stats.elapsed() >= STATS_EVERY)
+    }
+
+    /// Something is waiting to go to the window: messages, activity, replies, or a domain marked changed.
+    fn has_news(&self) -> bool {
+        !self.toasts_new.is_empty()
+            || !self.activity_new.is_empty()
+            || !self.fills_new.is_empty()
+            || !self.os_notes.is_empty()
+            || !self.app_replies.is_empty()
+            || self.attention
+            || self.quit
+            || self.dirty.sessions
+            || self.dirty.memory
+            || self.dirty.mcp
+            || self.dirty.plugins
+            || settings::has_file_problems()
     }
 
     /// Read conversations that missed events again, once nothing is going on in them.
@@ -1811,7 +1837,7 @@ impl Core {
             self.sent.update = Some(status.clone());
             u.update = Some(status);
         }
-        if self.last_stats.elapsed() >= Duration::from_secs(2) {
+        if self.settings.perf_hud && self.last_stats.elapsed() >= STATS_EVERY {
             self.last_stats = Instant::now();
             u.stats = Some(self.stats_dto());
         }
@@ -1967,9 +1993,8 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
                 pending = true;
             }
             if last_tick.elapsed() >= TICK {
-                c.tick();
+                pending |= c.tick();
                 last_tick = Instant::now();
-                pending = true;
             }
             if pending && last_flush.elapsed() >= FLUSH_GAP {
                 pending = false;

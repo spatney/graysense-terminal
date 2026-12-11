@@ -95,9 +95,11 @@ impl Core {
         });
     }
 
-    /// Finish what git did since the last tick.
-    pub(super) fn worktree_tick(&mut self) {
+    /// Finish what git did since the last tick. Returns whether anything finished.
+    pub(super) fn worktree_tick(&mut self) -> bool {
+        let mut finished = false;
         while let Ok((id, done)) = self.worktrees.rx.try_recv() {
+            finished = true;
             let Some(job) = self.worktrees.jobs.remove(&id) else { continue };
             match (job, done) {
                 (Job::Start(start), Done::Created(r)) => self.started_in_worktree(start, r),
@@ -109,6 +111,7 @@ impl Core {
                 _ => {}
             }
         }
+        finished
     }
 
     // ------------------------------------------------------------------ new sessions
