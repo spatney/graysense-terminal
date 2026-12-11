@@ -1,0 +1,85 @@
+import { useEffect, useRef } from 'react';
+import { useUi } from './store';
+import type { BayId } from './types';
+
+let lastKey = 0;
+let installed = false;
+
+/** Note when a key is pressed anywhere, so a prompt that appears can tell you're typing. */
+export function installKeyClock() {
+  if (installed) return;
+  installed = true;
+  window.addEventListener(
+    'keydown',
+    () => {
+      lastKey = Date.now();
+    },
+    true,
+  );
+}
+
+/** A key was pressed in the last `ms`. */
+export const typedWithin = (ms: number) => Date.now() - lastKey < ms;
+
+const TEXT_INPUTS = new Set(['text', 'search', 'url', 'email', 'password', 'number', 'tel']);
+
+/** Where typing goes: a text box, a terminal or editable content. */
+export function isEditable(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return TEXT_INPUTS.has(el.type);
+  if ((el as HTMLElement).isContentEditable) return true;
+  return !!el.closest('.xterm');
+}
+
+/** The element is on screen in its conversation (not scrolled away). */
+function inView(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  // Not laid out (or a test page): nothing to tell.
+  if (!r.height) return true;
+  const sc = el.closest('.chat-scroll')?.getBoundingClientRect();
+  return !sc || (r.bottom > sc.top && r.top < sc.bottom);
+}
+
+/**
+ * Whether a prompt that just appeared in `bay` may take the keyboard: its bay is the one you're in,
+ * the window has focus, you're not typing, it's on screen, and nothing else has the keyboard
+ * (another bay, a panel, a dialog, a text box with something in it). Otherwise it waits to be
+ * clicked or jumped to, so a key meant for something else can't answer it.
+ */
+export function mayClaimFocus(bay: BayId, card: Element | null): boolean {
+  const s = useUi.getState();
+  if (s.overlay || s.app?.focused !== bay || !document.hasFocus() || typedWithin(1500)) return false;
+  if (card && !inView(card)) return false;
+  const active = document.activeElement;
+  if (!active || active === document.body || (card && card.contains(active))) return true;
+  if (!active.closest(`[data-bay-drop="${bay}"]`)) return false;
+  if (!isEditable(active)) return true;
+  // The bay's own message box, while it's empty.
+  return active.matches('[data-composer]') && !(active as HTMLTextAreaElement).value.trim();
+}
+
+/** How long a prompt ignores clicks and keys after it appears. */
+export const ARM_MS = 450;
+
+/** Whether a prompt has been on screen long enough to be answered (see `usePromptFocus`). */
+export function useArmed(): () => boolean {
+  const born = useRef(Date.now());
+  return () => Date.now() - born.current >= ARM_MS;
+}
+
+/**
+ * Give a prompt's main control the keyboard when it may have it (see `mayClaimFocus`). Returns
+ * whether the prompt has been on screen long enough to be answered: a click or key that lands
+ * just as it appears (the page shifting under the pointer, Enter meant for the message box) is
+ * ignored.
+ */
+export function usePromptFocus(bay: BayId, card: React.RefObject<HTMLElement | null>, target: React.RefObject<HTMLElement | null>): () => boolean {
+  const armed = useArmed();
+  useEffect(() => {
+    if (target.current && mayClaimFocus(bay, card.current)) target.current.focus();
+    // Only when the prompt appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return armed;
+}

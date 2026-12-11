@@ -497,6 +497,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           value={text}
           placeholder={hint}
           spellCheck
+          data-composer={id}
           role="combobox"
           aria-label="Message"
           aria-autocomplete="list"

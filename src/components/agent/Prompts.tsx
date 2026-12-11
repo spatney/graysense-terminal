@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, openLink } from '../../lib/api';
+import { useArmed, usePromptFocus } from '../../lib/focus';
 import type { AskItem, ElicitItem, FormField, ItemDto, PermissionDto, PlanItem, Reply, SwitchItem } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { Icon, Toggle } from '../ui';
@@ -16,13 +17,17 @@ function reply(bay: number, index: number, r: Reply) {
 function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: PermissionDto; cwd: string | null }) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const allow = useRef<HTMLButtonElement>(null);
+  const armed = usePromptFocus(bay, card, allow);
   const decide = async (decision: 'once' | 'session' | 'reject') => {
+    if (!armed()) return;
     setBusy(true);
     await reply(bay, index, { kind: 'permission', decision, feedback: decision === 'reject' ? feedback : null });
     setBusy(false);
   };
   return (
-    <div className="qcard attention" role="group" aria-label="Approval needed">
+    <div ref={card} className="qcard attention" role="group" aria-label="Approval needed">
       <div className="qcard-head">
         <Icon name="shield" />
         <span>
@@ -68,7 +73,7 @@ function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: Per
         )}
       </div>
       <div className="qcard-foot">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void decide('once')} autoFocus>
+        <button ref={allow} type="button" className="btn primary" disabled={busy} onClick={() => void decide('once')}>
           <Icon name="check" /> Allow
         </button>
         {p.canSession && (
@@ -95,9 +100,13 @@ function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: Per
 
 function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
   const [answer, setAnswer] = useState('');
-  const send = (text: string, freeform: boolean) => text.trim() && void reply(bay, index, { kind: 'ask', answer: text.trim(), freeform });
+  const card = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const armed = usePromptFocus(bay, card, a.freeform ? input : first);
+  const send = (text: string, freeform: boolean) => armed() && text.trim() && void reply(bay, index, { kind: 'ask', answer: text.trim(), freeform });
   return (
-    <div className="qcard ask" role="group" aria-label="Copilot is asking">
+    <div ref={card} className="qcard ask" role="group" aria-label="Copilot is asking">
       <div className="qcard-head">
         <Icon name="question" />
         <span>Copilot is asking</span>
@@ -107,7 +116,7 @@ function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
         {a.choices.length > 0 && (
           <div className="qcard-choices">
             {a.choices.map((c, i) => (
-              <button key={c} type="button" className="qcard-choice" autoFocus={i === 0 && !a.freeform} onClick={() => send(c, false)}>
+              <button key={c} ref={i === 0 ? first : undefined} type="button" className="qcard-choice" onClick={() => send(c, false)}>
                 {c}
               </button>
             ))}
@@ -117,8 +126,8 @@ function Ask({ bay, index, a }: { bay: number; index: number; a: AskItem }) {
       {a.freeform && (
         <div className="qcard-foot">
           <input
+            ref={input}
             className="input"
-            autoFocus
             placeholder={a.choices.length ? 'Or type your own answer…' : 'Type your answer…'}
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
@@ -198,6 +207,8 @@ function FieldInput({ f, value, set }: { f: FormField; value: any; set: (v: any)
 function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }) {
   const [values, setValues] = useState<Record<string, any>>(() => Object.fromEntries(e.fields.map((f) => [f.key, initialValue(f)])));
   const [error, setError] = useState<string | null>(null);
+  const armed = useArmed();
+  const answer = (r: Reply) => armed() && void reply(bay, index, r);
   const submit = () => {
     const content: Record<string, any> = {};
     for (const f of e.fields) {
@@ -206,7 +217,7 @@ function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }
       if (f.required && (v === undefined || v === '' || (Array.isArray(v) && !v.length))) return setError(`${f.title} is required.`);
       if (v !== undefined && v !== '') content[f.key] = v;
     }
-    void reply(bay, index, { kind: 'elicit', action: 'accept', content });
+    answer({ kind: 'elicit', action: 'accept', content });
   };
   return (
     <div className="qcard ask" role="group" aria-label="Input requested">
@@ -244,10 +255,10 @@ function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }
             <button type="button" className="btn primary" onClick={() => openLink(e.url!)}>
               <Icon name="link-external" /> Open link
             </button>
-            <button type="button" className="btn" onClick={() => void reply(bay, index, { kind: 'elicit', action: 'accept' })}>
+            <button type="button" className="btn" onClick={() => answer({ kind: 'elicit', action: 'accept' })}>
               Done
             </button>
-            <button type="button" className="btn ghost" onClick={() => void reply(bay, index, { kind: 'elicit', action: 'cancel' })}>
+            <button type="button" className="btn ghost" onClick={() => answer({ kind: 'elicit', action: 'cancel' })}>
               Cancel
             </button>
           </>
@@ -256,7 +267,7 @@ function Elicit({ bay, index, e }: { bay: number; index: number; e: ElicitItem }
             <button type="button" className="btn primary" onClick={submit}>
               Submit
             </button>
-            <button type="button" className="btn ghost" onClick={() => void reply(bay, index, { kind: 'elicit', action: 'decline' })}>
+            <button type="button" className="btn ghost" onClick={() => answer({ kind: 'elicit', action: 'decline' })}>
               Decline
             </button>
           </>
@@ -275,6 +286,8 @@ const ACTION_LABEL: Record<string, string> = {
 function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
   const [feedback, setFeedback] = useState('');
   const [full, setFull] = useState(false);
+  const armed = useArmed();
+  const answer = (r: Reply) => armed() && void reply(bay, index, r);
   return (
     <div className="qcard ask" role="group" aria-label="Plan ready">
       <div className="qcard-head">
@@ -292,11 +305,11 @@ function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
       </div>
       <div className="qcard-foot">
         {p.actions.map((a) => (
-          <button key={a} type="button" className={`btn ${a === p.recommended || (!p.recommended && a === p.actions[0]) ? 'primary' : ''}`} onClick={() => void reply(bay, index, { kind: 'plan', approved: true, action: a, feedback })}>
+          <button key={a} type="button" className={`btn ${a === p.recommended || (!p.recommended && a === p.actions[0]) ? 'primary' : ''}`} onClick={() => answer({ kind: 'plan', approved: true, action: a, feedback })}>
             {ACTION_LABEL[a] ?? `Approve · ${a}`}
           </button>
         ))}
-        <button type="button" className="btn ghost" onClick={() => void reply(bay, index, { kind: 'plan', approved: false, action: null, feedback })}>
+        <button type="button" className="btn ghost" onClick={() => answer({ kind: 'plan', approved: false, action: null, feedback })}>
           Keep planning
         </button>
       </div>
@@ -305,6 +318,8 @@ function Plan({ bay, index, p }: { bay: number; index: number; p: PlanItem }) {
 }
 
 function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }) {
+  const armed = useArmed();
+  const answer = (r: Reply) => armed() && void reply(bay, index, r);
   return (
     <div className="qcard attention" role="group" aria-label="Model unavailable">
       <div className="qcard-head">
@@ -315,13 +330,13 @@ function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }
         <Markdown text={s.text} />
       </div>
       <div className="qcard-foot">
-        <button type="button" className="btn primary" onClick={() => void reply(bay, index, { kind: 'switch', choice: 'yes' })}>
+        <button type="button" className="btn primary" onClick={() => answer({ kind: 'switch', choice: 'yes' })}>
           Switch to Auto
         </button>
-        <button type="button" className="btn" onClick={() => void reply(bay, index, { kind: 'switch', choice: 'always' })}>
+        <button type="button" className="btn" onClick={() => answer({ kind: 'switch', choice: 'always' })}>
           Always switch
         </button>
-        <button type="button" className="btn ghost" onClick={() => void reply(bay, index, { kind: 'switch', choice: 'no' })}>
+        <button type="button" className="btn ghost" onClick={() => answer({ kind: 'switch', choice: 'no' })}>
           No
         </button>
       </div>

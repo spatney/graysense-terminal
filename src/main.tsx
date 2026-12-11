@@ -8,6 +8,7 @@ import './styles/chat.css';
 import { App } from './App';
 import { connect } from './lib/api';
 import { installDrafts } from './lib/drafts';
+import { installKeyClock } from './lib/focus';
 
 // Paint the last theme straight away, before the core's settings arrive.
 const saved = localStorage.getItem('gs-theme');
@@ -29,6 +30,7 @@ createRoot(document.getElementById('root')!).render(
 );
 
 installDrafts();
+installKeyClock();
 void connect().catch((e) => {
   console.error('could not reach the Graysense core', e);
 });
