@@ -622,6 +622,7 @@ export function SessionsPanel() {
             ref={filterRef}
             className="input"
             value={filter}
+            data-autofocus
             placeholder="Filter sessions"
             aria-label="Filter sessions"
             spellCheck={false}

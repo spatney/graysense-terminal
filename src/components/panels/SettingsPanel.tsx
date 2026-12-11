@@ -1128,6 +1128,7 @@ export function SettingsPanel() {
             ref={searchRef}
             className="input"
             value={query}
+            data-autofocus
             placeholder="Search settings"
             spellCheck={false}
             aria-label="Search settings"

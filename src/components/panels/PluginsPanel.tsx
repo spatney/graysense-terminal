@@ -616,6 +616,7 @@ export function PluginsPanel() {
             ref={searchRef}
             className="input"
             value={query}
+            data-autofocus
             placeholder="Search plugins"
             aria-label="Search plugins"
             spellCheck={false}

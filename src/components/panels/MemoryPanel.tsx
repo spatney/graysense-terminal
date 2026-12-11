@@ -636,6 +636,7 @@ export function MemoryPanel() {
               <input
                 ref={searchRef}
                 className="input mem-search"
+                data-autofocus
                 placeholder="Search memories"
                 aria-label="Search memories"
                 spellCheck={false}

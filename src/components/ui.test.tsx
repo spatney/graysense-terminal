@@ -1,6 +1,6 @@
 import { act as reactAct, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MenuHost, type MenuItem, closeMenu, showMenu } from './ui';
+import { MenuHost, type MenuItem, Modal, closeMenu, showMenu } from './ui';
 
 afterEach(() => {
   reactAct(() => closeMenu());
@@ -89,5 +89,28 @@ describe('menus with a submenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Choose a folder/ }));
     expect(choose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('a dialog', () => {
+  it('takes the keyboard, keeps Tab inside it, and gives the keyboard back when it closes', () => {
+    render(<button type="button">Open</button>);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    opener.focus();
+    const dialog = render(
+      <Modal onClose={() => {}}>
+        <button type="button">First</button>
+        <button type="button">Last</button>
+      </Modal>,
+    );
+    const [first, last] = [screen.getByRole('button', { name: 'First' }), screen.getByRole('button', { name: 'Last' })];
+    expect(document.activeElement).toBe(first);
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    dialog.unmount();
+    expect(document.activeElement).toBe(opener);
   });
 });

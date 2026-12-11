@@ -669,6 +669,11 @@ button.status-item:hover {
   animation: popIn 0.16s var(--ease-out) both;
 }
 
+/* The dialog holds the keyboard itself only when nothing in it can. */
+.modal:focus-visible {
+  outline: none;
+}
+
 .modal-body {
   padding: 20px 22px;
 }

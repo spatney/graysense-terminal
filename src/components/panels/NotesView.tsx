@@ -301,6 +301,7 @@ export function NotesView() {
           <input
             ref={search}
             className="input"
+            data-autofocus
             placeholder="Search or ask your notes"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

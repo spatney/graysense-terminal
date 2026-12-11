@@ -363,7 +363,18 @@ export class Boundary extends Component<{ children: ReactNode; label: string }, 
 
 // ------------------------------------------------------------------ modal
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** What Tab can reach in `root`, in order. */
+const tabbable = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[hidden], [inert]'));
+
+/**
+ * A dialog over the window. It takes the keyboard (its first control, unless one of its own
+ * already did), keeps Tab inside it, and gives the keyboard back to what had it when it closes.
+ */
 export function Modal({ onClose, children, width = 520, className = '', labelledBy }: { onClose: () => void; children: ReactNode; width?: number | 'auto'; className?: string; labelledBy?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -374,9 +385,31 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose]);
+  useEffect(() => {
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) (tabbable(el)[0] ?? el).focus({ preventScroll: true });
+    return () => {
+      // Unless what the dialog did put the keyboard somewhere already.
+      const now = document.activeElement;
+      if ((!now || now === document.body) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !box.current) return;
+    const all = tabbable(box.current);
+    if (!all.length) return;
+    const [first, last] = [all[0], all[all.length - 1]];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   return createPortal(
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${className}`} style={{ width }} role="dialog" aria-modal aria-labelledby={labelledBy}>
+      <div ref={box} tabIndex={-1} className={`modal ${className}`} style={{ width }} role="dialog" aria-modal aria-labelledby={labelledBy} onKeyDown={trap}>
         {children}
       </div>
     </div>,
