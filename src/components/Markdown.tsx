@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { openLink } from '../lib/api';
 import { splitBlocks } from '../lib/blocks';
-import { highlight } from '../lib/highlight';
+import { highlight, useHighlighter } from '../lib/highlight';
 import { Icon, copyText } from './ui';
 
 const LANG_NAMES: Record<string, string> = {
@@ -42,7 +42,8 @@ const Growing = createContext(false);
 
 export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: string; maxHeight?: number }) {
   const growing = useContext(Growing);
-  const html = useMemo(() => (growing ? null : highlight(code, lang)), [code, lang, growing]);
+  const ready = useHighlighter();
+  const html = useMemo(() => (growing || !ready ? null : highlight(code, lang)), [code, lang, growing, ready]);
   const [wrap, setWrap] = useState(false);
   return (
     <div className="codeblock">

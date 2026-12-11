@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { act, captureNote, changeFolder, closeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, restartToUpdate, revealMemory, search, setSide, toggleSide } from '../lib/api';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
@@ -8,7 +8,7 @@ import { focusComposer, openOverlay, type Overlay, toast, useUi } from '../lib/s
 import { THEMES } from '../lib/theme';
 import type { SearchHit } from '../lib/types';
 import { Icon, Kbd, Modal, copyText } from './ui';
-import { WorktreeDialog } from './agent/WorktreeDialog';
+import { WorktreeDialog } from './lazy';
 
 export function Overlays() {
   const overlay = useUi((s) => s.overlay);
@@ -28,7 +28,11 @@ export function Overlays() {
     case 'image':
       return <ImageOverlay key={overlay.path} path={overlay.path} onClose={close} />;
     case 'worktree':
-      return <WorktreeDialog key={overlay.bay} bay={overlay.bay} onClose={close} />;
+      return (
+        <Suspense fallback={null}>
+          <WorktreeDialog key={overlay.bay} bay={overlay.bay} onClose={close} />
+        </Suspense>
+      );
   }
 }
 

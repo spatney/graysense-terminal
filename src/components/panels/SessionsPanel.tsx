@@ -4,7 +4,6 @@ import { ago, agoLong, baseName, dateGroup, shortPath } from '../../lib/format';
 import { focusComposer, openOverlay, useUi } from '../../lib/store';
 import type { BayDto, BayId, Level, PastSessionDto } from '../../lib/types';
 import { copyText, Icon, type MenuItem, showMenu } from '../ui';
-import '../../styles/panels/sessions.css';
 
 const LEVEL_ICON: Record<Level, string> = { info: 'circle-small-filled', ok: 'pass', warn: 'warning', error: 'error' };
 const MAX_ACTIVITY = 100;

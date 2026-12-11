@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { act } from '../../lib/api';
-import { highlightLines, langOf } from '../../lib/highlight';
+import { highlightLines, langOf, useHighlighter } from '../../lib/highlight';
 import { Icon, copyText } from '../ui';
 import { DIFF_PREVIEW as PREVIEW, parseUnifiedDiff, shownPath, type DiffFile, type DiffHunk } from './diff';
 
@@ -19,13 +19,15 @@ export function Stats({ added, removed }: { added?: number | null; removed?: num
 
 /** Each of a hunk's lines as highlighted HTML (null for plain text), read on its own side: the old file for a removed line, the new one otherwise. */
 function useHunkHtml(hunk: DiffHunk, lang: string | undefined): (string | null)[] {
+  const ready = useHighlighter();
   return useMemo(() => {
+    if (!ready) return hunk.lines.map(() => null);
     const after = highlightLines(hunk.lines.filter((l) => l.kind === 'ctx' || l.kind === 'add').map((l) => l.text), lang);
     const before = highlightLines(hunk.lines.filter((l) => l.kind === 'del').map((l) => l.text), lang);
     let a = 0;
     let b = 0;
     return hunk.lines.map((l) => (l.kind === 'meta' ? null : l.kind === 'del' ? (before?.[b++] ?? null) : (after?.[a++] ?? null)));
-  }, [hunk, lang]);
+  }, [hunk, lang, ready]);
 }
 
 function Hunk({ hunk, lang, limit }: { hunk: DiffHunk; lang: string | undefined; limit: number }) {

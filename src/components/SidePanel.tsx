@@ -1,12 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { act } from '../lib/api';
 import { useUi } from '../lib/store';
-import { McpPanel } from './panels/McpPanel';
-import { MemoryPanel } from './panels/MemoryPanel';
-import { MissionsPanel } from './panels/MissionsPanel';
-import { PluginsPanel } from './panels/PluginsPanel';
-import { SessionsPanel } from './panels/SessionsPanel';
-import { SettingsPanel } from './panels/SettingsPanel';
+import { McpPanel, MemoryPanel, MissionsPanel, PluginsPanel, SessionsPanel, SettingsPanel } from './lazy';
 import { Boundary } from './ui';
 
 const MIN = 260;
@@ -49,12 +44,14 @@ export function SidePanel() {
   return (
     <aside className="side" style={{ width }} aria-label="Side panel">
       <Boundary key={panel} label="This panel">
-        {panel === 'sessions' && <SessionsPanel />}
-        {panel === 'missions' && <MissionsPanel />}
-        {panel === 'memory' && <MemoryPanel />}
-        {panel === 'mcp' && <McpPanel />}
-        {panel === 'plugins' && <PluginsPanel />}
-        {panel === 'settings' && <SettingsPanel />}
+        <Suspense fallback={<div className="empty" style={{ flex: 1 }}><span className="spinner" /></div>}>
+          {panel === 'sessions' && <SessionsPanel />}
+          {panel === 'missions' && <MissionsPanel />}
+          {panel === 'memory' && <MemoryPanel />}
+          {panel === 'mcp' && <McpPanel />}
+          {panel === 'plugins' && <PluginsPanel />}
+          {panel === 'settings' && <SettingsPanel />}
+        </Suspense>
       </Boundary>
       <div
         className={`side-resize ${dragging ? 'dragging' : ''}`}

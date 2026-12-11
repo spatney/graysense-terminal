@@ -6,7 +6,6 @@ import { ago, baseName } from '../../lib/format';
 import { focusComposer, useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
-import '../../styles/panels/missions.css';
 
 const SECTIONS: { status: MissionStatus; label: string }[] = [
   { status: 'active', label: 'In progress' },
@@ -25,8 +24,9 @@ const MARKS: { status: MissionStatus; label: string; icon: string }[] = [
 const HINT_KEY = 'gs-missions-drag-hint';
 const COLLAPSED_KEY = 'gs-missions-collapsed';
 
-/** The capture request last handled. Module-level: Ctrl+Shift+I asks before this panel has mounted. */
-let seenCaptureTick = useUi.getState().captureTick;
+/** The capture request last handled. Module-level: Ctrl+Shift+I asks before this panel has mounted
+ * (or loaded: one asked for before then is handled when it mounts). */
+let seenCaptureTick = 0;
 
 function readPref(key: string): string | null {
   try {

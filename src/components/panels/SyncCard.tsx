@@ -1,7 +1,7 @@
-import '../../styles/panels/sync.css';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { act, openLink, revealMemory, setSide } from '../../lib/api';
 import { agoLong, plural } from '../../lib/format';
+import { showSyncSettings } from '../../lib/nav';
 import { openOverlay, useUi } from '../../lib/store';
 import type { Action, SyncCounts, SyncDto, SyncPending, SyncReport } from '../../lib/types';
 import { Icon, Seg, Toggle } from '../ui';
@@ -492,19 +492,6 @@ function SwitchRow({ label, desc, on, onChange }: { label: string; desc: string;
 }
 
 // ------------------------------------------------------------------ pointer from Memory
-
-/** Open Settings at the Sync section, once the panel has mounted. */
-export async function showSyncSettings() {
-  await setSide('settings');
-  for (let tries = 0; tries < 30; tries++) {
-    const section = document.getElementById('settings-sync');
-    if (section) {
-      section.scrollIntoView({ block: 'start' });
-      return;
-    }
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  }
-}
 
 /** A row for Memory's settings: where GitHub sync stands, and the way to Settings to change it. */
 export function SyncPointer() {

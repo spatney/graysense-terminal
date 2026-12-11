@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadHighlighter } from '../lib/highlight';
 import { Markdown } from './Markdown';
 
 vi.mock('../lib/api', () => ({ openLink: vi.fn() }));
+
+beforeAll(() => loadHighlighter());
 
 const answer = `# Plan
 

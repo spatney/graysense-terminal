@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { act, restartToUpdate, setSide } from '../lib/api';
 import { agoLong, bytes, human, modelLabel, plural } from '../lib/format';
+import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
 import { quotaStatus } from '../lib/quota';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { QuotaDto, StatsDto } from '../lib/types';
-import { showSyncSettings } from './panels/SyncCard';
 import { Icon } from './ui';
 
 function Spark({ values }: { values: number[] }) {

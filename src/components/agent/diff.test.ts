@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { highlightLines } from '../../lib/highlight';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { highlightLines, loadHighlighter } from '../../lib/highlight';
 import type { ToolDto } from '../../lib/types';
 import { composeDiffs, filesChanged, missingFrom, parseUnifiedDiff, shownPath } from './diff';
 import { FilesChanged } from './FilesChanged';
+
+beforeAll(() => loadHighlighter());
 
 /** A diff the way the edit tools write one: git headers with the absolute path, forward slashes. */
 const edit = (path: string, hunk: string) => `diff --git a/${path} b/${path}\nindex 0000000..0000000 100644\n--- a/${path}\n+++ b/${path}\n${hunk}`;

@@ -1,4 +1,3 @@
-import '../../styles/panels/memory.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act, learnsIn, pickFiles, pickSave, setProjectLearning, tryAct } from '../../lib/api';
 import { ago, agoLong, baseName, modelLabel, plural } from '../../lib/format';

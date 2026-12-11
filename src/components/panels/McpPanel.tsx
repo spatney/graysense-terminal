@@ -4,7 +4,6 @@ import { plural } from '../../lib/format';
 import { dismissToast, type LocalToast, openOverlay, useUi } from '../../lib/store';
 import type { Action, McpServerDto, McpToolDto, Result } from '../../lib/types';
 import { copyText, Icon, type MenuItem, Modal, Seg, showMenu, Toggle, useAutosize } from '../ui';
-import '../../styles/panels/mcp.css';
 
 type Json = Record<string, unknown>;
 type Ui = ReturnType<typeof useUi.getState>;

@@ -1,4 +1,3 @@
-import '../../styles/panels/notes.css';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { act, pickFiles } from '../../lib/api';

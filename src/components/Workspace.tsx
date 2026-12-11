@@ -1,4 +1,4 @@
-import { Activity, memo } from 'react';
+import { Activity, Suspense, memo } from 'react';
 import { useUi } from '../lib/store';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
@@ -6,7 +6,7 @@ import { act } from '../lib/api';
 import type { BayDto } from '../lib/types';
 import { AgentBay } from './agent/AgentBay';
 import { Hero } from './agent/Hero';
-import { TerminalBay } from './terminal/TerminalBay';
+import { TerminalBay } from './lazy';
 import { Boundary, Icon } from './ui';
 
 function DropHint({ bay }: { bay: BayDto }) {
@@ -51,7 +51,9 @@ const BayFrame = memo(function BayFrame({ bay, focused, hidden, span }: { bay: B
             <AgentBay bay={bay} visible={!hidden} />
           </Activity>
         ) : (
-          <TerminalBay bay={bay} visible={!hidden} focused={focused} />
+          <Suspense fallback={null}>
+            <TerminalBay bay={bay} visible={!hidden} focused={focused} />
+          </Suspense>
         )}
       </Boundary>
       <DropHint bay={bay} />

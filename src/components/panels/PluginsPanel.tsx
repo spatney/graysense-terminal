@@ -4,7 +4,6 @@ import { plural } from '../../lib/format';
 import { type LocalToast, openOverlay, useUi } from '../../lib/store';
 import type { Action, MarketDto, MarketPluginDto, PluginDto, Result } from '../../lib/types';
 import { copyText, Icon, type MenuItem, Seg, showMenu, Toggle } from '../ui';
-import '../../styles/panels/plugins.css';
 
 type Tab = 'installed' | 'discover';
 type Ui = ReturnType<typeof useUi.getState>;

@@ -8,7 +8,6 @@ import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, Upd
 import { Markdown } from '../Markdown';
 import { Icon, Toggle, copyText } from '../ui';
 import { SyncCard } from './SyncCard';
-import '../../styles/panels/settings.css';
 
 // ------------------------------------------------------------------ plumbing
 

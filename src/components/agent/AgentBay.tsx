@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { act, captureNote, closeBay, learnsIn, setProjectLearning, setSide } from '../../lib/api';
 import { openOverlay, setDock, useUi } from '../../lib/store';
 import type { BayDto, ItemDto } from '../../lib/types';
@@ -6,7 +6,7 @@ import { agentFolderItems } from '../folders';
 import { statusClass } from '../Strip';
 import { Icon, type MenuItem, showMenu } from '../ui';
 import { Composer } from './Composer';
-import { Dock } from './Dock';
+import { Dock } from '../lazy';
 import { Hero } from './Hero';
 import { RewindDialog } from './RewindDialog';
 import { Transcript } from './Transcript';
@@ -151,7 +151,11 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
             <Composer bay={bay} />
           </div>
         )}
-        {dockOpen && <Dock bay={bay} />}
+        {dockOpen && (
+          <Suspense fallback={null}>
+            <Dock bay={bay} />
+          </Suspense>
+        )}
       </div>
       {agent.rewind && <RewindDialog key={`${agent.rewind.index}:${agent.rewind.then}:${agent.rewind.model ?? ''}`} bay={bay} rewind={agent.rewind} />}
     </>
