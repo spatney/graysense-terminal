@@ -26,11 +26,17 @@ export function ownedShell(bays: BayDto[], owner: BayId): BayDto | null {
   return bays.find((b) => b.owner === owner) ?? null;
 }
 
-export type PageId = Exclude<PanelId, 'sessions'>;
+/** Customize's tabs: each is its own `side_panel` value, so an agent can open one. */
+export const CUSTOMIZE_TABS = ['mcp', 'plugins', 'prompts', 'skills'] as const;
+export type CustomizeTab = (typeof CUSTOMIZE_TABS)[number];
+export type PageId = 'missions' | 'memory' | 'customize' | 'settings';
+
+export const isCustomizeTab = (p: string | null | undefined): p is CustomizeTab => CUSTOMIZE_TABS.includes(p as CustomizeTab);
 
 /** The page shown in the main area in place of the sessions, if any (the sessions are the sidebar's list). */
 export function pageOf(panel: PanelId | 'hidden' | null | undefined): PageId | null {
-  return panel && panel !== 'hidden' && panel !== 'sessions' ? panel : null;
+  if (!panel || panel === 'hidden' || panel === 'sessions') return null;
+  return isCustomizeTab(panel) ? 'customize' : panel;
 }
 
 /** The split after `bay` opens beside the one in front, as the core does it (engine/panes.rs `open_beside`). */

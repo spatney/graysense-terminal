@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { applyUpdate, fillDraft, focusComposer, focusTerminal, holdApp, openOverlay, patchAgent, releaseApp, setDrawer, toast, useUi } from './store';
-import { closePaneSplit, openBesideSplit, ownedShell, pageOf } from './bays';
+import { applyUpdate, fillDraft, focusComposer, focusTerminal, holdApp, type MemoryTab, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
+import { closePaneSplit, type CustomizeTab, isCustomizeTab, openBesideSplit, ownedShell, type PageId, pageOf } from './bays';
 import { plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
@@ -320,10 +320,78 @@ export async function setProjectLearning(project: string, on: boolean, name?: st
   else toast('info', `Graysense won't learn from ${name}. Agents there still get your memories.`, ['Undo', { type: 'setSettings', changes: { 'memory.no_learn_projects': before } }]);
 }
 
-/** Open a page, or (it's open) go back to the sessions. */
-export function toggleSide(panel: PanelId) {
-  const open = useUi.getState().settings?.side_panel;
-  return setSide(open === panel ? 'hidden' : panel);
+/** Save the memories to a file you pick: JSON to import again, or Markdown to read. */
+export async function exportMemory(markdown: boolean) {
+  try {
+    const path = await pickSave('Export memories', markdown ? 'graysense-memory.md' : 'graysense-memory.json');
+    if (path) await act({ type: 'memoryExport', path, markdown });
+  } catch (e) {
+    toast('error', String(e));
+  }
+}
+
+/** Add memories from a Graysense export; they wait for review. Resolves to how many. */
+export async function importMemory(): Promise<number> {
+  try {
+    const [path] = await pickFiles('Import memories');
+    if (!path) return 0;
+    return (await act<number>({ type: 'memoryImport', path })) ?? 0;
+  } catch (e) {
+    toast('error', String(e));
+    return 0;
+  }
+}
+
+/** Ask, then delete everything learned (notes are kept). */
+export function forgetLearned() {
+  openOverlay({
+    kind: 'confirm',
+    title: 'Forget everything learned?',
+    body: 'This permanently deletes everything Graysense has learned, including suggestions and approval rules. Your notes are kept. Export first if you might want any of it back.',
+    confirm: 'Forget everything',
+    danger: true,
+    onConfirm: () => void act({ type: 'memoryClearAll' }),
+  });
+}
+
+const CUSTOMIZE_TAB_KEY = 'gs-customize-tab';
+
+/** The Customize tab you were on last: the page opens there. */
+export function lastCustomizeTab(): CustomizeTab {
+  try {
+    const t = localStorage.getItem(CUSTOMIZE_TAB_KEY);
+    return isCustomizeTab(t) ? t : 'mcp';
+  } catch {
+    return 'mcp';
+  }
+}
+
+/** Go to one of Customize's tabs (and open there next time). */
+export function showCustomize(tab: CustomizeTab = lastCustomizeTab()) {
+  try {
+    localStorage.setItem(CUSTOMIZE_TAB_KEY, tab);
+  } catch {
+    /* storage unavailable: the tab just isn't remembered */
+  }
+  return setSide(tab);
+}
+
+/** Open Settings at one of its categories (even one open with a search typed). */
+export function showSettings(cat: SettingsCat) {
+  useUi.setState((s) => ({ settingsCat: cat, settingsLink: s.settingsLink + 1 }));
+  return setSide('settings');
+}
+
+/** Open Memory at one of its tabs. */
+export function showMemory(tab: MemoryTab) {
+  setMemoryTab(tab);
+  return setSide('memory');
+}
+
+/** Open a page (Customize at the tab you were on last), or (it's open) go back to the sessions. */
+export function togglePage(page: PageId) {
+  if (pageOf(useUi.getState().settings?.side_panel) === page) return setSide('hidden');
+  return page === 'customize' ? showCustomize() : setSide(page);
 }
 
 export async function pickFolder(title = 'Choose a folder', defaultPath?: string): Promise<string | null> {

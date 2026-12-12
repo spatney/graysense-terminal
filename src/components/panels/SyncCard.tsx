@@ -493,7 +493,7 @@ function SwitchRow({ label, desc, on, onChange }: { label: string; desc: string;
 
 // ------------------------------------------------------------------ pointer from Memory
 
-/** A row for Memory's settings: where GitHub sync stands, and the way to Settings to change it. */
+/** A row for Settings › Memory: where GitHub sync stands, and the way to its settings. */
 export function SyncPointer() {
   const sync = useUi((s) => s.sync);
   const now = useNow();

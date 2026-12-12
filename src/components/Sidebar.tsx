@@ -1,8 +1,11 @@
 import { useRef } from 'react';
-import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, toggleSide } from '../lib/api';
+import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, togglePage } from '../lib/api';
 import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
+import { useDrag } from '../lib/drag';
+import { useFileDrag } from '../lib/drop';
 import { plural } from '../lib/format';
 import { openOverlay, useUi } from '../lib/store';
+import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
 import { AccountButton, PerfLine } from './AccountMenu';
 import { folderSubmenu } from './folders';
@@ -46,11 +49,10 @@ function workspacesSubmenu(): MenuItem {
   };
 }
 
-const PAGES: { id: PageId; icon: string; label: string; keys?: string }[] = [
+const PAGES: { id: PageId; icon: string; label: string; tip?: string; keys?: string }[] = [
   { id: 'missions', icon: 'rocket', label: 'Missions' },
   { id: 'memory', icon: 'lightbulb-sparkle', label: 'Memory', keys: 'Ctrl+Shift+M' },
-  { id: 'mcp', icon: 'server-process', label: 'MCP servers' },
-  { id: 'plugins', icon: 'extensions', label: 'Plugins' },
+  { id: 'customize', icon: 'extensions', label: 'Customize', tip: 'MCP servers, plugins, prompts, agents and skills' },
 ];
 
 /** What a page's item says at its end: missions to review, memories to look at, learning. */
@@ -116,7 +118,7 @@ function SidebarFull() {
           </span>
         </button>
         {PAGES.map((p) => (
-          <button key={p.id} type="button" className={`sb-item${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} data-tip={p.keys ? p.label : undefined} data-keys={p.keys} onClick={() => void toggleSide(p.id)}>
+          <button key={p.id} type="button" className={`sb-item${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} data-tip={p.keys ? p.label : p.tip} data-keys={p.keys} onClick={() => void togglePage(p.id)}>
             <Icon name={p.icon} />
             <span>{p.label}</span>
             <span className="sb-end">{end(p.id)}</span>
@@ -209,7 +211,7 @@ function SidebarRail({ onExpand }: { onExpand?: () => void }) {
       {PAGES.map((p) => {
         const count = p.id === 'missions' ? badges.missions : p.id === 'memory' ? badges.review : 0;
         return (
-          <button key={p.id} type="button" className={`sb-icon${page === p.id ? ' on' : ''}`} aria-label={p.label} aria-current={page === p.id ? 'page' : undefined} data-tip={p.label} data-keys={p.keys} onClick={() => void toggleSide(p.id)}>
+          <button key={p.id} type="button" className={`sb-icon${page === p.id ? ' on' : ''}`} aria-label={p.label} aria-current={page === p.id ? 'page' : undefined} data-tip={p.label} data-keys={p.keys} onClick={() => void togglePage(p.id)}>
             <Icon name={p.icon} />
             {count > 0 && <span className="count">{count}</span>}
           </button>
@@ -223,21 +225,31 @@ function SidebarRail({ onExpand }: { onExpand?: () => void }) {
       <hr />
       <div className="sb-initials">
         {open.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className={`sb-initial${b.id === focused && !page ? ' on' : ''}`}
-            aria-label={b.title}
-            data-tip={b.agent ? `${b.title} · ${b.agent.status.label}` : `${b.title} · ${b.folder}`}
-            onClick={() => goTo(b.id)}
-          >
-            {b.kind === 'shell' ? <Icon name="terminal" /> : (b.title.trim()[0] ?? '?').toUpperCase()}
-            {b.kind === 'agent' && <span className={`dot ${statusClass(b)}`} />}
-          </button>
+          <RailInitial key={b.id} bay={b} on={b.id === focused && !page} />
         ))}
       </div>
       <span className="sb-spacer" />
       <AccountButton compact />
     </aside>
+  );
+}
+
+/** An open session in the rail. As on its sidebar row, a mission or files dropped on it go to that session. */
+function RailInitial({ bay: b, on }: { bay: BayDto; on: boolean }) {
+  const agent = b.kind === 'agent';
+  const missionOver = useDrag((x) => agent && x.mission?.overBay === b.id);
+  const filesOver = useFileDrag((x) => agent && x.over === b.id);
+  return (
+    <button
+      type="button"
+      className={`sb-initial${on ? ' on' : ''}${missionOver || filesOver ? ' drop' : ''}`}
+      aria-label={b.title}
+      data-tip={b.agent ? `${b.title} · ${b.agent.status.label}` : `${b.title} · ${b.folder}`}
+      data-bay-drop-row={agent ? b.id : undefined}
+      onClick={() => goTo(b.id)}
+    >
+      {agent ? (b.title.trim()[0] ?? '?').toUpperCase() : <Icon name="terminal" />}
+      {agent && <span className={`dot ${statusClass(b)}`} />}
+    </button>
   );
 }

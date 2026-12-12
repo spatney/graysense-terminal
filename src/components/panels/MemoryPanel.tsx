@@ -1,13 +1,12 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { act, learnsIn, openSession, pickFiles, pickSave, setProjectLearning, tryAct } from '../../lib/api';
-import { ago, agoLong, baseName, modelLabel, plural } from '../../lib/format';
-import { openOverlay, toast, useUi } from '../../lib/store';
-import type { MemoryDto, MemoryKind, MemoryStateDto, ModelDto, Settings } from '../../lib/types';
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { act, learnsIn, openSession, setProjectLearning, showSettings, tryAct } from '../../lib/api';
+import { ago, agoLong, baseName, plural } from '../../lib/format';
+import { type MemoryTab, setMemoryTab, toast, useUi } from '../../lib/store';
+import type { MemoryDto, MemoryKind, MemoryStateDto, Settings } from '../../lib/types';
+import { PageHead, PageTabs, usePageNarrow } from '../PageHead';
 import { Icon, type MenuItem, Seg, Toggle, copyText, showMenu, useAutosize } from '../ui';
 import { NotesView } from './NotesView';
-import { SyncPointer } from './SyncCard';
 
-type Tab = 'notes' | 'learned';
 type Filter = 'review' | 'all' | 'you' | 'project' | 'sessions' | 'rules' | 'deleted';
 type CardAction = 'toggle' | 'copy' | 'pin' | 'edit' | 'delete' | 'restore' | 'purge' | 'accept' | 'dismiss';
 type UiState = ReturnType<typeof useUi.getState>;
@@ -40,9 +39,9 @@ interface Chip {
   icon?: string;
 }
 
-const TAB_KEY = 'gs-memory-tab';
 const MAX_LEN = 280;
-const FILTERS: Filter[] = ['review', 'all', 'you', 'project', 'sessions', 'rules', 'deleted'];
+/** The Learned tab's filters (suggestions to review have a tab of their own). */
+const FILTERS: Filter[] = ['all', 'you', 'project', 'sessions', 'rules', 'deleted'];
 
 const KIND_ICON: Record<MemoryKind, string> = {
   preference: 'heart',
@@ -73,7 +72,7 @@ const ORIGIN: Record<MemoryDto['origin'], { label: string; long: string }> = {
 };
 
 const VIEW_NOTE: Partial<Record<Filter, string>> = {
-  review: 'Things your agents picked up that need a quick yes or no.',
+  review: "When agents pick up something they're not sure about, it waits here for a quick yes or no.",
   rules: 'Commands agents may run without asking, learned from your approvals.',
   deleted: "Kept for 30 days so learning doesn't bring them back.",
 };
@@ -88,7 +87,7 @@ const EMPTY: Record<Filter, (project: Project | null) => { icon: string; title: 
   deleted: () => ({ icon: 'trash', title: 'Nothing deleted', body: "Deleted memories stay here for 30 days, so learning doesn't bring them back." }),
 };
 
-/** The filter to come back to when the panel reopens. */
+/** The Learned tab's filter when the page reopens. */
 let lastFilter: Filter = 'all';
 
 // ------------------------------------------------------------------ helpers
@@ -223,14 +222,6 @@ function newDraft(view: Filter, project: Project | null): Draft {
   return { id: null, text: '', kind: key ? 'fact' : 'preference', scope: key, scopeTouched: false, error: null, saving: false };
 }
 
-function readTab(): Tab {
-  try {
-    return localStorage.getItem(TAB_KEY) === 'learned' ? 'learned' : 'notes';
-  } catch {
-    return 'notes';
-  }
-}
-
 /** The clock for relative times, ticking only while it's on screen. */
 function useNow(active: boolean, ms = 30_000): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -251,44 +242,10 @@ function neighbor(from: HTMLElement, dir: 1 | -1): HTMLElement | null {
   return all[all.indexOf(from) + dir] ?? null;
 }
 
-async function exportMemory(markdown: boolean) {
-  try {
-    const path = await pickSave('Export memories', markdown ? 'graysense-memory.md' : 'graysense-memory.json');
-    if (path) await act({ type: 'memoryExport', path, markdown });
-  } catch (e) {
-    toast('error', String(e));
-  }
-}
-
-async function importMemory(): Promise<number> {
-  try {
-    const [path] = await pickFiles('Import memories');
-    if (!path) return 0;
-    return (await act<number>({ type: 'memoryImport', path })) ?? 0;
-  } catch (e) {
-    toast('error', String(e));
-    return 0;
-  }
-}
-
-function confirmClearAll() {
-  openOverlay({
-    kind: 'confirm',
-    title: 'Forget everything learned?',
-    body: 'This permanently deletes everything Graysense has learned, including suggestions and approval rules. Your notes are kept. Export first if you might want any of it back.',
-    confirm: 'Forget everything',
-    danger: true,
-    onConfirm: () => void act({ type: 'memoryClearAll' }),
-  });
-}
-
-function tidyNow() {
-  void act({ type: 'memoryTidy' });
-}
-
-function cardMenu(m: MemoryDto, expanded: boolean, selection: string, run: (a: CardAction) => void): MenuItem[] {
+/** A memory's menu. `details` offers to open or close its details in place. */
+function cardMenu(m: MemoryDto, expanded: boolean, selection: string, run: (a: CardAction) => void, details = true): MenuItem[] {
   const items: MenuItem[] = [
-    { label: expanded ? 'Hide details' : 'Show details', icon: expanded ? 'chevron-up' : 'chevron-down', hint: 'Enter', onSelect: () => run('toggle') },
+    ...(details ? [{ label: expanded ? 'Hide details' : 'Show details', icon: expanded ? 'chevron-up' : 'chevron-down', hint: 'Enter', onSelect: () => run('toggle') }] : []),
     ...(selection ? [{ label: 'Copy selection', icon: 'copy', onSelect: () => void copyText(selection, 'Copied') }] : []),
     { label: 'Copy text', icon: selection ? 'blank' : 'copy', onSelect: () => run('copy') },
   ];
@@ -313,76 +270,81 @@ const Sep = () => (
   </span>
 );
 
-// ------------------------------------------------------------------ panel
+// ------------------------------------------------------------------ page
 
-/** Memory: the Notes shelf, and everything Graysense learned (review inbox, search, editing, settings). */
+/**
+ * Memory: the Notes shelf, what Graysense learned, and its suggestions waiting for a yes or no. On a
+ * wide page the memory you pick from Learned shows beside the list; on a narrow one it opens in place.
+ */
 export function MemoryPanel() {
   const mem = useUi((s) => s.memory);
   const settings = useUi((s) => s.settings);
-  const models = useUi((s) => s.app?.models);
   const reveal = useUi((s) => s.revealMemory);
+  const tab = useUi((s) => s.memoryTab);
   const projectKey = useUi((s) => focusedAgent(s)?.projectKey || null);
   const projectName = useUi((s) => focusedAgent(s)?.project || null);
   const project = useMemo<Project | null>(() => (projectKey ? { key: projectKey, name: projectName || baseName(projectKey) } : null), [projectKey, projectName]);
   const enabled = settings?.['memory.enabled'] ?? true;
+  const narrow = usePageNarrow();
 
-  const [tab, setTabState] = useState<Tab>(readTab);
   const [filter, setFilterState] = useState<Filter>(() => lastFilter);
   const [query, setQuery] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const [picked, setPicked] = useState<number | null>(null);
   const [flash, setFlash] = useState<{ id: number; n: number } | null>(null);
-  const now = useNow(tab === 'learned');
+  const now = useNow(tab !== 'notes');
 
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const settingsBtn = useRef<HTMLButtonElement>(null);
   const noteReveal = useRef<number | null>(null);
   const draftRef = useRef(draft);
+  // The Learned list with the picked memory beside it.
+  const split = tab === 'learned' && !narrow;
+  const splitRef = useRef(split);
   useLayoutEffect(() => {
     draftRef.current = draft;
+    splitRef.current = split;
   });
 
-  const setTab = useCallback((t: Tab) => {
-    setTabState(t);
-    try {
-      localStorage.setItem(TAB_KEY, t);
-    } catch {
-      /* storage unavailable: the tab just isn't remembered */
-    }
-  }, []);
   const setFilter = useCallback((f: Filter) => {
     lastFilter = f;
     setFilterState(f);
   }, []);
-  const view: Filter = filter === 'project' && !project ? 'all' : filter;
+  const learnedView: Filter = filter === 'review' || (filter === 'project' && !project) ? 'all' : filter;
+  const view: Filter = tab === 'review' ? 'review' : learnedView;
 
   const haystacks = useMemo(() => new Map(mem.memories.map((m) => [m.id, searchText(m)] as const)), [mem.memories]);
   const terms = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
-  const matches = useCallback((m: MemoryDto) => terms.every((t) => haystacks.get(m.id)?.includes(t) ?? false), [terms, haystacks]);
-  const searching = terms.length > 0;
+  const found = useCallback((m: MemoryDto) => terms.every((t) => haystacks.get(m.id)?.includes(t) ?? false), [terms, haystacks]);
+  // Search is the Learned tab's; Review lists everything waiting.
+  const matches = useCallback((m: MemoryDto) => tab !== 'learned' || found(m), [tab, found]);
+  const searching = tab === 'learned' && terms.length > 0;
 
   const inbox = useMemo(() => mem.memories.reduce((n, m) => n + (inFilter(m, 'review', null) ? 1 : 0), 0), [mem.memories]);
+  const remembered = useMemo(() => mem.memories.reduce((n, m) => n + (m.state === 'active' ? 1 : 0), 0), [mem.memories]);
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { review: 0, all: 0, you: 0, project: 0, sessions: 0, rules: 0, deleted: 0 };
     for (const m of mem.memories) {
-      if (!matches(m)) continue;
+      if (!found(m)) continue;
       for (const f of FILTERS) if (inFilter(m, f, projectKey)) c[f] += 1;
     }
     return c;
-  }, [mem.memories, matches, projectKey]);
+  }, [mem.memories, found, projectKey]);
   const items = useMemo(() => sortFor(view, mem.memories.filter((m) => inFilter(m, view, projectKey) && matches(m))), [mem.memories, view, projectKey, matches]);
+  // Beside the list: the memory picked from it, or else its first.
+  const shown = split ? (items.find((m) => m.id === picked) ?? items[0] ?? null) : null;
 
   const chips = useMemo(() => {
-    const list: Chip[] = [];
-    if (inbox > 0 || view === 'review') list.push({ id: 'review', label: 'Review', tip: 'Suggestions waiting for a yes or no' });
-    list.push({ id: 'all', label: 'All', tip: 'Preferences, facts and how-tos' }, { id: 'you', label: 'You', tip: 'About you: your preferences and anything that applies everywhere' });
+    const list: Chip[] = [
+      { id: 'all', label: 'All', tip: 'Preferences, facts and how-tos' },
+      { id: 'you', label: 'You', tip: 'About you: your preferences and anything that applies everywhere' },
+    ];
     if (project) list.push({ id: 'project', label: project.name, icon: 'folder', tip: `Only ${project.name}, the focused agent's project` });
     list.push({ id: 'sessions', label: 'Past work', tip: 'Summaries of what past sessions did' }, { id: 'rules', label: 'Rules', tip: 'Commands agents may run without asking' }, { id: 'deleted', label: 'Deleted', tip: 'Recently deleted, kept for 30 days' });
     return list;
-  }, [inbox, view, project]);
+  }, [project]);
 
   useEffect(() => {
     if (filter === 'project' && !project) setFilter('all');
@@ -397,8 +359,8 @@ export function MemoryPanel() {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [view]);
 
-  // Reveal a memory: notes go to the Notes tab (NotesView highlights them and clears the request);
-  // anything else is shown on the Learned tab, in a view that lists it.
+  // Reveal a memory: notes go to the Notes tab (NotesView highlights them and clears the request),
+  // suggestions to Review, anything else to Learned, in a view that lists it.
   useEffect(() => {
     if (reveal == null) {
       noteReveal.current = null;
@@ -406,7 +368,7 @@ export function MemoryPanel() {
     }
     const m = mem.memories.find((x) => x.id === reveal);
     if (!m) {
-      // It may not have reached the panel yet; stop waiting after a moment.
+      // It may not have reached the page yet; stop waiting after a moment.
       const t = window.setTimeout(() => {
         if (useUi.getState().revealMemory === reveal) useUi.setState({ revealMemory: null });
       }, 4000);
@@ -415,15 +377,20 @@ export function MemoryPanel() {
     if (m.kind === 'note') {
       if (noteReveal.current !== reveal) {
         noteReveal.current = reveal;
-        setTab('notes');
+        setMemoryTab('notes');
       }
       return;
     }
-    setTab('learned');
-    if (!inFilter(m, view, projectKey) || !matches(m)) {
-      setQuery('');
-      setFilter(homeFilter(m));
+    const home = homeFilter(m);
+    if (home === 'review') setMemoryTab('review');
+    else {
+      setMemoryTab('learned');
+      if (!inFilter(m, learnedView, projectKey) || !found(m)) {
+        setQuery('');
+        setFilter(home);
+      }
     }
+    setPicked(m.id);
     setFlash((f) => ({ id: m.id, n: (f?.n ?? 0) + 1 }));
     if (useUi.getState().revealEdit && m.state !== 'archived') {
       setDraft({ id: m.id, text: m.proposal || m.text, kind: m.kind, scope: m.project, scopeTouched: true, error: null, saving: false });
@@ -446,10 +413,10 @@ export function MemoryPanel() {
   }, [flash]);
 
   const startAdd = useCallback(() => {
-    setTab('learned');
-    setDraft((d) => (d && d.id == null ? d : newDraft(view, project)));
+    setMemoryTab('learned');
+    setDraft((d) => (d && d.id == null ? d : newDraft(learnedView, project)));
     setFocusTick((n) => n + 1);
-  }, [setTab, view, project]);
+  }, [learnedView, project]);
 
   const patchDraft = useCallback((patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d)), []);
 
@@ -486,11 +453,14 @@ export function MemoryPanel() {
   const onAction = useCallback((m: MemoryDto, a: CardAction) => {
     switch (a) {
       case 'toggle':
-        setExpanded((s) => {
-          const next = new Set(s);
-          if (!next.delete(m.id)) next.add(m.id);
-          return next;
-        });
+        // Beside the list, a card shows its details there; otherwise it opens in place.
+        if (splitRef.current) setPicked(m.id);
+        else
+          setExpanded((s) => {
+            const next = new Set(s);
+            if (!next.delete(m.id)) next.add(m.id);
+            return next;
+          });
         return;
       case 'copy':
         void copyText(m.text, 'Copied');
@@ -499,6 +469,7 @@ export function MemoryPanel() {
         void act({ type: 'memoryPin', id: m.id, pinned: !m.pinned });
         return;
       case 'edit':
+        if (splitRef.current) setPicked(m.id);
         // A suggested rewording is what you'd want to tweak; a suggested deletion keeps the text.
         setDraft({ id: m.id, text: m.proposal || m.text, kind: m.kind, scope: m.project, scopeTouched: true, error: null, saving: false });
         return;
@@ -522,17 +493,13 @@ export function MemoryPanel() {
     }
   }, []);
 
-  // Accept what's listed (only the matches while searching, and never notes).
+  // Accept everything waiting for review (never notes).
   const acceptAll = () => {
     const ids = items.map((m) => m.id);
     void Promise.all(ids.map((id) => act({ type: 'memoryAccept', id }))).then(() => toast('ok', `Accepted ${plural(ids.length, 'suggestion')}`));
   };
 
-  const onImported = (n: number) => {
-    if (n > 0 && tab === 'learned') setFilter('review');
-  };
-
-  const panelKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const pageKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (tab === 'learned' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       searchRef.current?.focus();
@@ -570,141 +537,249 @@ export function MemoryPanel() {
       />
     );
 
-  return (
-    <div className="panel mem-panel" onKeyDown={panelKeys}>
-      <div className="panel-head mem-head">
-        <h2>Memory</h2>
-        <Seg
-          size="sm"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'notes', label: 'Notes' },
-            {
-              value: 'learned',
-              label: (
-                <>
-                  Learned
-                  {inbox > 0 && <span className="count">{inbox}</span>}
-                </>
-              ),
-              tip: inbox > 0 ? `${plural(inbox, 'suggestion')} to review` : undefined,
-            },
-          ]}
-        />
-        <span className="grow" />
-        {tab === 'learned' && (
-          <button type="button" className="icon-btn mem-head-btn" data-tip="Add a memory" aria-label="Add a memory" onClick={startAdd}>
-            <Icon name="add" />
-          </button>
-        )}
-        <span className="mem-master" data-tip={enabled ? 'Turn memory off' : 'Turn memory on'}>
-          <Toggle on={enabled} disabled={!settings} label="Memory" onChange={(on) => void saveSettings({ 'memory.enabled': on })} />
-        </span>
-        <button
-          ref={settingsBtn}
-          type="button"
-          className={`icon-btn mem-head-btn${showSettings ? ' active' : ''}`}
-          data-tip="Memory settings"
-          aria-label="Memory settings"
-          aria-expanded={showSettings}
-          onClick={() => setShowSettings((v) => !v)}
-        >
-          <Icon name="settings-gear" />
-        </button>
-      </div>
-
-      {showSettings && (
-        <SettingsCard
-          settings={settings}
-          models={models}
-          onImported={onImported}
-          onClose={() => {
-            setShowSettings(false);
-            settingsBtn.current?.focus();
-          }}
-        />
-      )}
-
-      {tab === 'notes' ? (
-        <NotesView />
-      ) : (
-        <div className="mem-learned">
-          <div className="panel-toolbar mem-toolbar">
-            <div className="search-field">
-              <Icon name="search" />
-              <input
-                ref={searchRef}
-                className="input mem-search"
-                data-autofocus
-                placeholder="Search memories"
-                aria-label="Search memories"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={searchKeys}
-              />
-              {query && (
-                <button
-                  type="button"
-                  className="icon-btn sm mem-search-clear"
-                  data-tip="Clear search"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setQuery('');
-                    searchRef.current?.focus();
-                  }}
-                >
-                  <Icon name="close" />
-                </button>
-              )}
-            </div>
-            <FilterChips chips={chips} value={view} counts={counts} searching={searching} onChange={setFilter} />
-            {enabled && <StatusLine mem={mem} learnOn={settings?.['memory.learn'] ?? true} now={now} onTurnOn={() => void saveSettings({ 'memory.learn': true })} />}
+  const list = items.length > 0 && (
+    <div className="mem-list" role="list" aria-label={tab === 'review' ? 'Suggestions' : 'Memories'}>
+      {items.map((m) =>
+        draft?.id === m.id && !split ? (
+          <div key={m.id} role="listitem" data-mem-id={m.id}>
+            {editorFor(m)}
           </div>
+        ) : (
+          <MemoryCard
+            key={m.id}
+            m={m}
+            expanded={!split && expanded.has(m.id)}
+            picked={split ? shown?.id === m.id : undefined}
+            decide={tab === 'review'}
+            flash={flash?.id === m.id ? flash.n : 0}
+            now={now}
+            onAction={onAction}
+          />
+        ),
+      )}
+    </div>
+  );
+  const offCard = !enabled && <OffCard onTurnOn={() => void saveSettings({ 'memory.enabled': true })} />;
+  const dim = enabled ? '' : ' mem-dim';
 
-          <div ref={bodyRef} className={`panel-body mem-body${enabled ? '' : ' mem-dim'}`}>
-            {!enabled && <OffCard onTurnOn={() => void saveSettings({ 'memory.enabled': true })} />}
-            {adding && <div className="mem-new">{editorFor(null)}</div>}
-            {view === 'all' && inbox > 0 && !searching && (
-              <button type="button" className="mem-banner" onClick={() => setFilter('review')}>
-                <Icon name="sparkle" />
-                <span className="grow">{inbox === 1 ? '1 suggestion to review' : `${inbox} suggestions to review`}</span>
-                <Icon name="chevron-right" />
+  let body: ReactNode;
+  if (tab === 'notes') {
+    body = (
+      <div className="pg-body">
+        <div className="pg-col pg-notes">
+          <NotesView />
+        </div>
+      </div>
+    );
+  } else if (tab === 'review') {
+    body = (
+      <div ref={bodyRef} className={`pg-body${dim}`}>
+        <div className="pg-col pg-review">
+          {offCard}
+          {items.length > 0 && (
+            <div className="pg-note">
+              <Icon name="info" />
+              <span className="grow">{note}</span>
+              <button type="button" className="btn sm" data-tip="Accept every suggestion" onClick={acceptAll}>
+                <Icon name="check-all" />
+                Accept all
+              </button>
+            </div>
+          )}
+          {list}
+          {items.length === 0 && <EmptyState view="review" project={project} query="" elsewhere={[]} counts={counts} onPick={setFilter} onAdd={startAdd} />}
+        </div>
+      </div>
+    );
+  } else {
+    const learned = (
+      <>
+        <div className="panel-toolbar mem-toolbar">
+          <div className="search-field">
+            <Icon name="search" />
+            <input
+              ref={searchRef}
+              className="input mem-search"
+              data-autofocus
+              placeholder="Search memories"
+              aria-label="Search memories"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={searchKeys}
+            />
+            {query && (
+              <button
+                type="button"
+                className="icon-btn sm mem-search-clear"
+                data-tip="Clear search"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+              >
+                <Icon name="close" />
               </button>
             )}
-            {view === 'project' && project && enabled && !searching && <ProjectLearning project={project} on={learnsIn(settings, project.key)} />}
-            {note && items.length > 0 && (
-              <div className="mem-viewhead">
-                <p>{note}</p>
-                {view === 'review' && (
-                  <button type="button" className="btn sm" data-tip={searching ? 'Accept the suggestions shown' : 'Accept every suggestion'} onClick={acceptAll}>
-                    <Icon name="check-all" />
-                    Accept all
-                  </button>
-                )}
+          </div>
+          <FilterChips chips={chips} value={view} counts={counts} searching={searching} onChange={setFilter} />
+          {enabled && <StatusLine mem={mem} learnOn={settings?.['memory.learn'] ?? true} now={now} onTurnOn={() => void saveSettings({ 'memory.learn': true })} />}
+        </div>
+        <div ref={bodyRef} className={`panel-body mem-body${dim}`}>
+          {offCard}
+          {adding && !split && <div className="mem-new">{editorFor(null)}</div>}
+          {view === 'project' && project && enabled && !searching && <ProjectLearning project={project} on={learnsIn(settings, project.key)} />}
+          {note && items.length > 0 && (
+            <div className="mem-viewhead">
+              <p>{note}</p>
+            </div>
+          )}
+          {list}
+          {items.length === 0 && !(adding && !split) && (enabled || searching) && (
+            <EmptyState view={view} project={project} query={query} elsewhere={elsewhere} counts={counts} onPick={setFilter} onAdd={startAdd} />
+          )}
+        </div>
+      </>
+    );
+    body = split ? (
+      <div className="pg-body mem-fill">
+        <div className="pg-split">
+          <div className="pg-list mem-learned">{learned}</div>
+          <div className="pg-detail">
+            {adding ? (
+              <div className="pg-detail-inner">
+                <div className="mem-detail-kind">
+                  <Icon name="add" />
+                  New memory
+                </div>
+                <div className="mem-detail-editor">{editorFor(null)}</div>
               </div>
-            )}
-            {items.length > 0 && (
-              <div className="mem-list" role="list" aria-label="Memories">
-                {items.map((m) =>
-                  draft?.id === m.id ? (
-                    <div key={m.id} role="listitem" data-mem-id={m.id}>
-                      {editorFor(m)}
-                    </div>
-                  ) : (
-                    <MemoryCard key={m.id} m={m} expanded={expanded.has(m.id)} flash={flash?.id === m.id ? flash.n : 0} now={now} onAction={onAction} />
-                  ),
-                )}
-              </div>
-            )}
-            {items.length === 0 && !adding && (enabled || searching) && (
-              <EmptyState view={view} project={project} query={query} elsewhere={elsewhere} counts={counts} onPick={setFilter} onAdd={startAdd} />
+            ) : shown ? (
+              <MemoryDetail m={shown} now={now} onAction={onAction} editor={draft?.id === shown.id ? editorFor(shown) : null} />
+            ) : (
+              items.length > 0 && <div className="pg-detail-empty">Pick a memory to see where it came from.</div>
             )}
           </div>
         </div>
-      )}
+      </div>
+    ) : (
+      <div className="pg-body mem-fill">
+        <div className="mem-learned mem-narrow">{learned}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pg pg-memory mem-panel" onKeyDown={pageKeys}>
+      <PageHead title="Memory" sub={enabled ? `On · ${remembered ? plural(remembered, 'memory', 'memories') : 'nothing remembered yet'}` : 'Off · nothing is learned or shared'}>
+        <button type="button" className="btn sm" onClick={startAdd}>
+          <Icon name="add" />
+          Add a memory
+        </button>
+        <span className="mem-master" data-tip={enabled ? 'Turn memory off' : 'Turn memory on'}>
+          <Toggle on={enabled} disabled={!settings} label="Memory" onChange={(on) => void saveSettings({ 'memory.enabled': on })} />
+        </span>
+        <button type="button" className="icon-btn" data-tip="Memory settings" aria-label="Memory settings" onClick={() => void showSettings('memory')}>
+          <Icon name="settings-gear" />
+        </button>
+      </PageHead>
+      <PageTabs<MemoryTab>
+        label="Memory"
+        value={tab}
+        onChange={setMemoryTab}
+        tabs={[
+          { id: 'notes', label: 'Notes' },
+          { id: 'learned', label: 'Learned' },
+          { id: 'review', label: 'Review', count: inbox, accent: true, tip: inbox > 0 ? `${plural(inbox, 'suggestion')} to review` : undefined },
+        ]}
+      />
+      {body}
     </div>
+  );
+}
+
+/** The memory picked from the list: what it says, what you can do with it, and where it came from. */
+function MemoryDetail({ m, now, onAction, editor }: { m: MemoryDto; now: number; onAction: (m: MemoryDto, a: CardAction) => void; editor: ReactNode }) {
+  const archived = m.state === 'archived';
+  const rule = m.kind === 'rule';
+  const run = (a: CardAction) => onAction(m, a);
+  const more = (e: React.MouseEvent<HTMLButtonElement>) => showMenu(e.currentTarget, cardMenu(m, true, '', run, false));
+  return (
+    <div className="pg-detail-inner mem-detail" data-mem-detail={m.id}>
+      <div className="mem-detail-kind">
+        <Icon name={KIND_ICON[m.kind]} />
+        <span>{m.kindLabel}</span>
+        <Sep />
+        <span className="mem-shrink">{archived ? (m.archivedReason ?? 'Deleted') : (m.projectName ?? 'Everywhere')}</span>
+        {m.pinned && !archived && (
+          <>
+            <Sep />
+            <span className="mem-pin">
+              <Icon name="pinned" />
+              Pinned
+            </span>
+          </>
+        )}
+      </div>
+      {editor ? (
+        <div className="mem-detail-editor">{editor}</div>
+      ) : (
+        <>
+          <p className="mem-detail-text selectable">{m.text}</p>
+          {!archived && isReview(m) && <ReviewLink m={m} />}
+          <div className="mem-detail-actions">
+            {archived ? (
+              <>
+                <button type="button" className="btn sm" data-tip="Bring it back to your memories" onClick={() => run('restore')}>
+                  <Icon name="discard" />
+                  Restore
+                </button>
+                <button type="button" className="btn sm ghost mem-danger" data-tip="Delete forever. Learning may pick it up again later." onClick={() => run('purge')}>
+                  <Icon name="trash" />
+                  Delete forever
+                </button>
+              </>
+            ) : (
+              <>
+                {canPin(m) && (
+                  <button type="button" className="btn sm" aria-pressed={m.pinned} data-tip={m.pinned ? undefined : 'Always give agents this'} onClick={() => run('pin')}>
+                    <Icon name={m.pinned ? 'pinned' : 'pin'} />
+                    {m.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                )}
+                {canEdit(m) && (
+                  <button type="button" className="btn sm" onClick={() => run('edit')}>
+                    <Icon name="edit" />
+                    Edit
+                  </button>
+                )}
+                <button type="button" className="btn sm ghost mem-danger" onClick={() => run('delete')}>
+                  <Icon name="trash" />
+                  {rule ? 'Revoke rule' : 'Delete'}
+                </button>
+              </>
+            )}
+            <span className="grow" />
+            <button type="button" className="icon-btn sm" data-tip="More" aria-label="More" onClick={more}>
+              <Icon name="ellipsis" />
+            </button>
+          </div>
+        </>
+      )}
+      <MemoryDetails m={m} now={now} />
+    </div>
+  );
+}
+
+/** A suggestion about a memory waits on the Review tab: say so, and go there. */
+function ReviewLink({ m }: { m: MemoryDto }) {
+  return (
+    <button type="button" className="mem-flag mem-flag-link" data-tip="Decide on the Review tab" onClick={() => setMemoryTab('review')}>
+      <Icon name="sparkle" />
+      {reviewInfo(m).flag}
+      <Icon name="chevron-right" />
+    </button>
   );
 }
 
@@ -923,147 +998,6 @@ function EmptyState({
   );
 }
 
-// ------------------------------------------------------------------ settings
-
-function SettingsCard({ settings, models, onImported, onClose }: { settings: Settings | null; models: ModelDto[] | undefined; onImported: (n: number) => void; onClose: () => void }) {
-  const id = useId();
-  const synced = useUi((s) => s.sync?.repo != null);
-  const tidying = useUi((s) => s.memory.tidying);
-  const lastTidy = useUi((s) => s.memory.lastTidy);
-  const bays = useUi((s) => s.bays);
-  const memories = useUi((s) => s.memory.memories);
-  const now = useNow(true);
-  const off = !settings || !settings['memory.enabled'];
-  const noLearn = settings?.['memory.no_learn_projects'] ?? [];
-  const anyOff = noLearn.length > 0;
-  // Keys are lowercased paths; show a project's name as its agents or memories spell it.
-  const projectNames = useMemo(() => {
-    const names = new Map<string, string>();
-    if (!anyOff) return names;
-    for (const m of memories) if (m.project && m.projectName) names.set(m.project, m.projectName);
-    for (const b of bays) if (b.agent?.projectKey && b.agent.project) names.set(b.agent.projectKey, b.agent.project);
-    return names;
-  }, [anyOff, bays, memories]);
-  const model = settings?.['memory.learning_model'] ?? null;
-  const list = models ?? [];
-  const keys = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.key === 'Escape' && !(e.target instanceof HTMLSelectElement)) {
-      e.stopPropagation();
-      onClose();
-    }
-  };
-  return (
-    <section className="mem-settings" aria-label="Memory settings" onKeyDown={keys}>
-      <SettingRow
-        title="Learn from conversations"
-        desc="Picks up your preferences and each project's conventions in the background."
-        on={settings?.['memory.learn'] ?? true}
-        disabled={off}
-        onChange={(v) => void saveSettings({ 'memory.learn': v })}
-      />
-      <SettingRow
-        title="Share with agents"
-        desc="Gives each agent the memories that matter for its work."
-        on={settings?.['memory.share'] ?? true}
-        disabled={off}
-        onChange={(v) => void saveSettings({ 'memory.share': v })}
-      />
-      <SettingRow
-        title="Review everything learned"
-        desc="Nothing learned is kept until you accept it."
-        on={settings?.['memory.review_all'] ?? false}
-        disabled={off}
-        onChange={(v) => void saveSettings({ 'memory.review_all': v })}
-      />
-      <SettingRow
-        title="Tidy up every week"
-        desc="Merges memories that say the same thing. Anything you wrote or pinned waits for your OK."
-        on={settings?.['memory.tidy'] ?? true}
-        disabled={off}
-        onChange={(v) => void saveSettings({ 'memory.tidy': v })}
-      />
-      <div className={`mem-set-tidy${off ? ' mem-disabled' : ''}`}>
-        <button type="button" className="btn sm" disabled={off || tidying} data-tip="Merge memories that say the same thing, now" onClick={tidyNow}>
-          {tidying ? <span className="spinner sm" /> : <Icon name="wand" />}
-          {tidying ? 'Tidying…' : 'Tidy up now'}
-        </button>
-        {lastTidy != null && !tidying && <span className="mem-set-desc">Last tidied {agoLong(lastTidy, now)}</span>}
-      </div>
-      {noLearn.length > 0 && (
-        <div className={`mem-set-field${off ? ' mem-disabled' : ''}`}>
-          <span className="mem-set-title">Not learning from</span>
-          <ul className="mem-set-projects">
-            {noLearn.map((key) => (
-              <li key={key}>
-                <Icon name="folder" />
-                <span className="ellipsis" data-tip={key}>
-                  {projectNames.get(key) ?? baseName(key)}
-                </span>
-                <button type="button" className="link-btn" disabled={off} onClick={() => void setProjectLearning(key, true)}>
-                  Learn again
-                </button>
-              </li>
-            ))}
-          </ul>
-          <span className="mem-set-desc">Agents in these projects still get your memories. Turn learning off in a project from its folder menu.</span>
-        </div>
-      )}
-      <div className={`mem-set-field${off ? ' mem-disabled' : ''}`}>
-        <label className="mem-set-title" htmlFor={`${id}-model`}>
-          Learning model
-        </label>
-        <select id={`${id}-model`} className="select" value={model ?? ''} disabled={off} onChange={(e) => void saveSettings({ 'memory.learning_model': e.target.value || null })}>
-          <option value="">Lowest cost (automatic)</option>
-          {model != null && !list.some((m) => m.id === model) && <option value={model}>{modelLabel(model)}</option>}
-          {list.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.multiplier != null ? `${m.name} · ${m.multiplier}×` : m.name}
-            </option>
-          ))}
-        </select>
-        <span className="mem-set-desc">Reads conversations in the background and never uses tools.</span>
-      </div>
-      <SyncPointer />
-      <div className="mem-set-data">
-        <div className="mem-set-actions">
-          <button type="button" className="btn sm" data-tip="Save your memories as a JSON file" onClick={() => void exportMemory(false)}>
-            <Icon name="export" />
-            Export JSON
-          </button>
-          <button type="button" className="btn sm" data-tip="Save a readable copy" onClick={() => void exportMemory(true)}>
-            <Icon name="markdown" />
-            Export Markdown
-          </button>
-          <button type="button" className="btn sm" data-tip="Add memories from a Graysense export. They wait for your review." onClick={() => void importMemory().then(onImported)}>
-            <Icon name="folder-opened" />
-            Import…
-          </button>
-        </div>
-        <button type="button" className="btn sm danger" data-tip="Permanently delete everything in memory" onClick={confirmClearAll}>
-          <Icon name="trash" />
-          Forget everything learned…
-        </button>
-      </div>
-      <p className="mem-set-note">
-        <Icon name="lock" />
-        {synced ? 'Stored on this PC. Secrets are never saved. Synced to your private GitHub repository.' : 'Stored only on this PC. Secrets are never saved.'}
-      </p>
-    </section>
-  );
-}
-
-function SettingRow({ title, desc, on, disabled, onChange }: { title: string; desc: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className={`mem-set-row${disabled ? ' mem-disabled' : ''}`}>
-      <span className="mem-set-text">
-        <span className="mem-set-title">{title}</span>
-        <span className="mem-set-desc">{desc}</span>
-      </span>
-      <Toggle on={on} disabled={disabled} label={title} onChange={onChange} />
-    </label>
-  );
-}
-
 // ------------------------------------------------------------------ editor
 
 function MemoryEditor({
@@ -1174,10 +1108,33 @@ function MemoryEditor({
 
 // ------------------------------------------------------------------ cards
 
-const MemoryCard = memo(function MemoryCard({ m, expanded, flash, now, onAction }: { m: MemoryDto; expanded: boolean; flash: number; now: number; onAction: (m: MemoryDto, a: CardAction) => void }) {
+/**
+ * A memory in a list. Beside its details (`picked` given), choosing it shows it there and the
+ * keyboard picks as it moves; otherwise it opens in place.
+ */
+const MemoryCard = memo(function MemoryCard({
+  m,
+  expanded,
+  picked,
+  decide = true,
+  flash,
+  now,
+  onAction,
+}: {
+  m: MemoryDto;
+  expanded: boolean;
+  picked?: boolean;
+  /** Offer the decision on a suggestion (Review); elsewhere it only says one is waiting there. */
+  decide?: boolean;
+  flash: number;
+  now: number;
+  onAction: (m: MemoryDto, a: CardAction) => void;
+}) {
   const toggleRef = useRef<HTMLDivElement>(null);
+  const beside = picked !== undefined;
   const archived = m.state === 'archived';
-  const review = !archived && isReview(m);
+  const suggested = !archived && isReview(m);
+  const review = suggested && decide;
   const info = review ? reviewInfo(m) : null;
   const rule = m.kind === 'rule';
   const update = review && !!m.proposal;
@@ -1215,11 +1172,11 @@ const MemoryCard = memo(function MemoryCard({ m, expanded, flash, now, onAction 
     const selection = sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode) ? sel.toString().trim() : '';
     // The menu's key hints work on the focused card.
     toggleRef.current?.focus({ preventScroll: true });
-    showMenu(e, cardMenu(m, expanded, selection, run));
+    showMenu(e, cardMenu(m, expanded, selection, run, !beside));
   };
 
   const episodeFrom = m.kind === 'episode' ? m.sources[m.sources.length - 1]?.title?.trim() : null;
-  const cls = ['mem-card', review && 'mem-review', archived && 'mem-archived', m.pinned && !archived && 'mem-pinned', expanded && 'mem-open', flash > 0 && `mem-flash-${flash % 2}`]
+  const cls = ['mem-card', review && 'mem-review', archived && 'mem-archived', m.pinned && !archived && 'mem-pinned', expanded && 'mem-open', picked && 'sel', flash > 0 && `mem-flash-${flash % 2}`]
     .filter(Boolean)
     .join(' ');
 
@@ -1235,7 +1192,19 @@ const MemoryCard = memo(function MemoryCard({ m, expanded, flash, now, onAction 
             {info.flag}
           </div>
         )}
-        <div ref={toggleRef} className="mem-toggle" role="button" tabIndex={0} aria-expanded={expanded} data-mem-toggle="" onClick={click} onKeyDown={keys}>
+        {suggested && !decide && <ReviewLink m={m} />}
+        <div
+          ref={toggleRef}
+          className="mem-toggle"
+          role="button"
+          tabIndex={0}
+          aria-expanded={beside ? undefined : expanded}
+          aria-pressed={beside ? picked : undefined}
+          data-mem-toggle=""
+          onClick={click}
+          onKeyDown={keys}
+          onFocus={beside && !picked ? () => run('toggle') : undefined}
+        >
           {update && <p className={`mem-text mem-old${clamp}`}>{m.text}</p>}
           <p className={`mem-text${clamp}`}>{update ? m.proposal : m.text}</p>
         </div>

@@ -33,7 +33,8 @@ pub fn default_sessions_root() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Graysense").join("Sessions")
 }
 
-/// Pages that show in the main area in place of the sessions (Sessions: the sidebar's list).
+/// Pages that show in the main area in place of the sessions (Sessions: the sidebar's list). Mcp,
+/// Plugins, Prompts and Skills are the tabs of one page, Customize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SidePanel {
     Missions,
@@ -41,7 +42,21 @@ pub enum SidePanel {
     Memory,
     Mcp,
     Plugins,
+    Prompts,
+    Skills,
     Settings,
+}
+
+impl SidePanel {
+    /// One of Customize's tabs.
+    pub fn customize(self) -> bool {
+        matches!(self, SidePanel::Mcp | SidePanel::Plugins | SidePanel::Prompts | SidePanel::Skills)
+    }
+
+    /// The page it shows: Customize's tabs are one page.
+    pub fn page(p: Option<SidePanel>) -> Option<SidePanel> {
+        p.map(|p| if p.customize() { SidePanel::Mcp } else { p })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +73,9 @@ pub enum LayoutMode {
 pub struct Settings {
     pub theme: ThemeId,
     pub term_font_size: f32,
-    /// The page open in the main area (settings, memory…), if any.
+    /// The page open in the main area (settings, memory…), if any. Not kept: the app opens to the
+    /// sessions.
+    #[serde(skip)]
     pub side_panel: Option<SidePanel>,
     /// The sidebar shows as a narrow rail of icons.
     pub sidebar_collapsed: bool,
@@ -234,7 +251,7 @@ impl Settings {
         add("theme", json!(theme_key(self.theme)), json!(["graphite", "carbon", "slate", "paper"]), "Color theme. Paper is light; the others are dark.");
         add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminals, in points.");
         add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How sessions shown side by side are arranged.");
-        add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which page shows in the main area in place of the sessions (hidden: none). sessions shows the sessions list in the sidebar.");
+        add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which page shows in the main area in place of the sessions (hidden: none). mcp, plugins, prompts and skills (custom agents and skills) are the tabs of the Customize page; customize opens it. sessions shows the sessions list in the sidebar.");
         add("sidebar_collapsed", json!(self.sidebar_collapsed), json!("boolean"), "Shrink the sidebar (the sessions list) to a narrow rail of icons.");
         add("sidebar_width", json!(self.sidebar_width), json!("number from 200 to 420"), "Sidebar width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
@@ -441,7 +458,7 @@ pub const SYNCED_KEYS: &[&str] = &[
     "memory.tidy",
 ];
 
-const PANELS: [&str; 7] = ["missions", "sessions", "memory", "mcp", "plugins", "settings", "hidden"];
+const PANELS: [&str; 10] = ["missions", "sessions", "memory", "customize", "mcp", "plugins", "prompts", "skills", "settings", "hidden"];
 
 fn theme_key(t: ThemeId) -> &'static str {
     match t {
@@ -477,17 +494,22 @@ fn panel_key(p: SidePanel) -> &'static str {
         SidePanel::Memory => "memory",
         SidePanel::Mcp => "mcp",
         SidePanel::Plugins => "plugins",
+        SidePanel::Prompts => "prompts",
+        SidePanel::Skills => "skills",
         SidePanel::Settings => "settings",
     }
 }
 
-/// `Some(None)` = hide the panel.
+/// `Some(None)` = hide the panel. `customize` opens Customize at its first tab.
 fn parse_panel(s: &str) -> Option<Option<SidePanel>> {
     let s = s.to_ascii_lowercase();
     if s == "hidden" || s == "none" {
         return Some(None);
     }
-    [SidePanel::Missions, SidePanel::Sessions, SidePanel::Memory, SidePanel::Mcp, SidePanel::Plugins, SidePanel::Settings].into_iter().find(|p| panel_key(*p) == s).map(Some)
+    if s == "customize" {
+        return Some(Some(SidePanel::Mcp));
+    }
+    [SidePanel::Missions, SidePanel::Sessions, SidePanel::Memory, SidePanel::Mcp, SidePanel::Plugins, SidePanel::Prompts, SidePanel::Skills, SidePanel::Settings].into_iter().find(|p| panel_key(*p) == s).map(Some)
 }
 
 // ------------------------------------------------------------------ state files
@@ -765,6 +787,22 @@ mod tests {
         assert_eq!((settings.side_panel, settings.sidebar_width), (Some(SidePanel::Settings), 300.0));
         assert!(settings.apply_patch(json!({ "sidebar_width": 900 }).as_object().unwrap(), &[]).is_err());
         assert!(!settings.synced_values().contains_key("sidebar_collapsed"));
+    }
+
+    #[test]
+    fn customize_opens_at_a_tab_and_no_page_is_kept() {
+        let mut settings = Settings::default();
+        settings.apply_patch(json!({ "side_panel": "customize" }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!(settings.values()["side_panel"], "mcp");
+        settings.apply_patch(json!({ "side_panel": "skills" }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!(settings.side_panel, Some(SidePanel::Skills));
+        assert_eq!(SidePanel::page(settings.side_panel), SidePanel::page(Some(SidePanel::Plugins)));
+        assert_ne!(SidePanel::page(settings.side_panel), SidePanel::page(Some(SidePanel::Memory)));
+        // The app opens to the sessions, so the page isn't saved, and an older version's file (or an
+        // older version reading this one) never meets a page it doesn't know.
+        assert!(serde_json::to_value(&settings).unwrap().get("side_panel").is_none());
+        let old: Settings = serde_json::from_value(json!({ "side_panel": "Mcp", "term_font_size": 15.0 })).unwrap();
+        assert_eq!((old.side_panel, old.term_font_size), (None, 15.0));
     }
 
     #[test]

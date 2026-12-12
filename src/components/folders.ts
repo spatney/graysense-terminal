@@ -1,4 +1,4 @@
-import { act, changeFolder, learnsIn, newAgent, newShell, setProjectLearning, setSide } from '../lib/api';
+import { act, changeFolder, learnsIn, newAgent, newShell, setProjectLearning, showSettings } from '../lib/api';
 import { baseName, shortPath } from '../lib/format';
 import { openOverlay, useUi } from '../lib/store';
 import type { BayDto } from '../lib/types';
@@ -57,7 +57,7 @@ export function agentFolderItems(bay: BayDto): MenuItem[] {
     return [
       folderSubmenu('Start in a folder', 'arrow-swap', move, pick),
       { sep: true },
-      { label: 'Sessions folder settings', icon: 'settings-gear', onSelect: () => void setSide('settings') },
+      { label: 'Sessions folder settings', icon: 'settings-gear', onSelect: () => void showSettings('agents') },
     ];
   }
   const worktree: MenuItem[] = w && !w.pending ? [{ label: 'Merge or open a pull request…', icon: 'git-merge', tip: `The branch ${w.branch}`, onSelect: () => openOverlay({ kind: 'worktree', bay: bay.id }) }, { sep: true }] : [];

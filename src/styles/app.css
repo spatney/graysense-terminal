@@ -412,7 +412,7 @@ body.dragging-row * {
 
 /* ------------------------------------------------------------------ pages */
 
-/* Missions, memory, MCP servers, plugins and settings, in place of the sessions, at a readable width. */
+/* Missions, Memory, Customize and Settings, in place of the sessions (laid out in pages.css). */
 .page {
   position: relative;
   flex: 1;
@@ -422,43 +422,6 @@ body.dragging-row * {
   background: var(--bg);
   container: page / inline-size;
   animation: fadeIn 0.12s ease both;
-}
-
-.page > .panel,
-.page > .empty {
-  width: 100%;
-  max-width: 880px;
-  margin: 0 auto;
-}
-
-/* Room for the page's close button, which sits in the corner of the whole area. */
-.page .panel-head {
-  height: 56px;
-  padding: 0 max(14px, calc(60px - (100cqw - 880px) / 2)) 0 24px;
-}
-
-.page .panel-head h2 {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text);
-}
-
-.page .panel-toolbar {
-  padding: 2px 24px 12px;
-}
-
-.page .panel-body {
-  padding: 0 16px 32px;
-}
-
-.page-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 5;
 }
 
 /* A copy in a comparison: its model, and keeping it. */

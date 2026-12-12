@@ -1,4 +1,4 @@
-import { setSide, startInWorktree } from '../../lib/api';
+import { showSettings, startInWorktree } from '../../lib/api';
 import { shortPath } from '../../lib/format';
 import { focusComposer, setDraft, useUi } from '../../lib/store';
 import type { BayDto } from '../../lib/types';
@@ -67,7 +67,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
                     ? `${where.path} · click for other choices`
                     : `${where.path} · Change in Settings`
               }
-              onClick={(e) => (bay?.agent ? showMenu(e.currentTarget, agentFolderItems(bay)) : void setSide('settings'))}
+              onClick={(e) => (bay?.agent ? showMenu(e.currentTarget, agentFolderItems(bay)) : void showSettings('agents'))}
             >
               <Icon name={pendingWorktree ? 'git-branch' : 'folder'} />
               <span className="ellipsis">

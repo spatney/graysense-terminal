@@ -11,6 +11,7 @@ vi.mock('../lib/api', async (original) => ({
   changeFolder: vi.fn(),
   newShell: vi.fn(),
   setSide: vi.fn(),
+  showSettings: vi.fn(),
   setProjectLearning: vi.fn(),
 }));
 

@@ -21,8 +21,7 @@ vi.mock('./lazy', () => ({
   MemoryPanel: () => null,
   SettingsPanel: () => null,
   MissionsPanel: () => null,
-  McpPanel: () => null,
-  PluginsPanel: () => null,
+  CustomizePage: () => null,
 }));
 
 const agent = (id: number) => ({ id, kind: 'agent', title: `Session ${id}`, owner: null, agent: { compare: null } }) as unknown as BayDto;

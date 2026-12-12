@@ -766,6 +766,14 @@
   outline: 1px solid var(--border-strong);
 }
 
+/* A mission or files dragged over it go to this session. */
+.sb-initial.drop {
+  background: var(--accent-soft);
+  color: var(--text);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .sb-initial .codicon {
   font-size: 14px;
 }

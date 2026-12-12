@@ -13,7 +13,7 @@ vi.mock('./lazy', () => {
       <button type="button">{`${name} button`}</button>
     </div>
   );
-  return { MemoryPanel: panel('Search memories'), SettingsPanel: panel('Search settings'), MissionsPanel: () => <div />, McpPanel: () => <div />, PluginsPanel: () => <div /> };
+  return { MemoryPanel: panel('Search memories'), SettingsPanel: panel('Search settings'), MissionsPanel: () => <div />, CustomizePage: panel('Customize') };
 });
 
 const show = (page: PanelId | 'hidden') => useUi.setState({ settings: { side_panel: page } as Settings, app: { focused: 1 } as AppDto, overlay: null });
@@ -69,5 +69,17 @@ describe('a page', () => {
     show('sessions');
     const { container } = render(<Page />);
     expect(container.innerHTML).toBe('');
+  });
+
+  it('is one page for all of Customize’s tabs, kept as you move between them', async () => {
+    show('mcp');
+    render(<Page />);
+    await frames();
+    const box = screen.getByRole('textbox', { name: 'Customize' });
+    expect(screen.getByRole('region', { name: 'Customize' })).toBeTruthy();
+    for (const tab of ['plugins', 'prompts', 'skills'] as const) {
+      await settle(async () => show(tab));
+      expect(screen.getByRole('textbox', { name: 'Customize' })).toBe(box);
+    }
   });
 });

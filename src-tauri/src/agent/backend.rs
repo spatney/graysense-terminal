@@ -22,9 +22,10 @@ use github_copilot_sdk::rpc::{
     PermissionDecision, PluginsDisableRequest, PluginsEnableRequest, PluginsInstallRequest,
     PluginsMarketplacesAddRequest, PluginsMarketplacesBrowseRequest, PluginsMarketplacesRemoveRequest,
     AgentSelectRequest, PluginsUninstallRequest, PluginsUpdateRequest, QueueSendNowRequest, QueueWithdrawMessageRequest, SessionsForkRequest,
+    AgentInfoSource,
 };
 use github_copilot_sdk::session::Session;
-use github_copilot_sdk::session_events::{ContextTier, SessionMode};
+use github_copilot_sdk::session_events::{ContextTier, SessionMode, SkillSource};
 use github_copilot_sdk::subscription::RecvErrorKind;
 use github_copilot_sdk::tool::ToolHandler;
 use github_copilot_sdk::{
@@ -263,6 +264,8 @@ pub struct AgentChoice {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Where it comes from, in a word or two (`agent_from`).
+    pub source: Option<String>,
 }
 
 /// A skill the user can ask for.
@@ -273,6 +276,39 @@ pub struct SkillChoice {
     pub description: String,
     /// What it takes, from its `argument-hint`.
     pub hint: Option<String>,
+    /// Where it comes from, in a word or two (`skill_from`).
+    pub source: Option<String>,
+}
+
+/// Where a custom agent comes from, as Customize shows it: its plugin's name (`plugin`), or the
+/// kind of place it's defined in.
+fn agent_from(source: Option<&AgentInfoSource>, plugin: Option<String>) -> Option<String> {
+    let label = match source {
+        Some(AgentInfoSource::Plugin) => return Some(plugin.unwrap_or_else(|| "plugin".into())),
+        Some(AgentInfoSource::Project) => "repository",
+        Some(AgentInfoSource::Inherited) => "parent folder",
+        Some(AgentInfoSource::User) => "your config",
+        Some(AgentInfoSource::Remote) => "remote",
+        Some(AgentInfoSource::Builtin) => "built in",
+        Some(AgentInfoSource::Unknown) | None => return plugin,
+    };
+    Some(label.into())
+}
+
+/// Where a skill comes from, as Customize shows it: its plugin's (or MCP server's) name, or the
+/// kind of place it's defined in.
+fn skill_from(source: &SkillSource, plugin: Option<String>, server: Option<&str>) -> Option<String> {
+    let label = match source {
+        SkillSource::Plugin => return Some(plugin.unwrap_or_else(|| "plugin".into())),
+        SkillSource::Mcp => server.unwrap_or("MCP server"),
+        SkillSource::Project => "repository",
+        SkillSource::Inherited => "parent folder",
+        SkillSource::PersonalCopilot | SkillSource::PersonalAgents | SkillSource::Custom => "your config",
+        SkillSource::Builtin => "built in",
+        SkillSource::Sdk => "Graysense",
+        SkillSource::Unknown => return plugin,
+    };
+    Some(label.into())
 }
 
 /// The custom agents and skills a session offers, and the agent it works as. These are new in the
@@ -285,17 +321,29 @@ async fn abilities(s: &Session, bay: BayId, ui: &UiTx) {
             Vec::new()
         }
     };
+    let agents: Vec<_> = agents.into_iter().filter(|a| a.user_invocable != Some(false)).collect();
+    // An agent names its plugin by an id: the session's plugins say what it's called.
+    let plugins: HashMap<String, String> = if agents.iter().any(|a| a.plugin_id.is_some()) {
+        s.rpc().plugins().list().await.map(|l| l.plugins.into_iter().filter_map(|p| Some((p.id?, p.name))).collect()).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
     let agents = agents
         .into_iter()
-        .filter(|a| a.user_invocable != Some(false))
-        .map(|a| AgentChoice { name: if a.display_name.trim().is_empty() { a.name } else { a.display_name }, id: a.id, description: a.description })
+        .map(|a| {
+            let source = agent_from(a.source.as_ref(), a.plugin_id.as_ref().and_then(|id| plugins.get(id).cloned()));
+            AgentChoice { name: if a.display_name.trim().is_empty() { a.name } else { a.display_name }, id: a.id, description: a.description, source }
+        })
         .collect();
     let agent = s.rpc().agent().get_current().await.ok().and_then(|c| c.agent).map(|a| a.id);
     let skills = s.rpc().skills().list().await.map(|l| l.skills).unwrap_or_default();
     let skills = skills
         .into_iter()
         .filter(|k| k.enabled && k.user_invocable)
-        .map(|k| SkillChoice { name: k.command_name.unwrap_or(k.name), description: k.description, hint: k.argument_hint })
+        .map(|k| {
+            let source = skill_from(&k.source, k.plugin_name, k.mcp_origin.as_ref().map(|o| o.server_name.as_str()));
+            SkillChoice { name: k.command_name.unwrap_or(k.name), description: k.description, hint: k.argument_hint, source }
+        })
         .collect();
     ui.send(Evt::Abilities { bay, agents, agent, skills });
 }
@@ -1861,8 +1909,8 @@ fn graysense_tools(bay: BayId, ui: UiTx, memory: Option<AgentMemory>, client: Cl
         // through the normal approval flow; appearance changes and reads are approved automatically.
         Tool::new("graysense_settings")
             .with_description(
-                "Read or change the settings of Graysense, the app you are running in: theme, terminal font size, layout, side panel, \
-                 default model, terminal shell, the folder new sessions are created in, memory switches and more. \
+                "Read or change the settings of Graysense, the app you are running in: theme, terminal font size, layout, the page shown \
+                 (Missions, Memory, Customize or Settings), default model, terminal shell, the folder new sessions are created in, memory switches and more. \
                  Call with action \"get\" first to see every setting, its current value and what it accepts, then action \"set\" with \
                  `changes`, e.g. {\"theme\": \"paper\", \"terminal_font_size\": 15}. Appearance changes apply at once; others ask the user.",
             )
@@ -2369,5 +2417,20 @@ mod tests {
         assert_eq!(Setup::from_error(&missing).kind, "missing");
         let broken = github_copilot_sdk::Error::with_message(github_copilot_sdk::ErrorKind::Io, "pipe closed");
         assert_eq!(Setup::from_error(&broken), Setup { kind: "failed", detail: broken.to_string() });
+    }
+
+    #[test]
+    fn custom_agents_and_skills_say_where_they_come_from() {
+        assert_eq!(agent_from(Some(&AgentInfoSource::Plugin), Some("azure-tools".into())).as_deref(), Some("azure-tools"));
+        assert_eq!(agent_from(Some(&AgentInfoSource::Plugin), None).as_deref(), Some("plugin"));
+        assert_eq!(agent_from(Some(&AgentInfoSource::Project), None).as_deref(), Some("repository"));
+        assert_eq!(agent_from(Some(&AgentInfoSource::User), None).as_deref(), Some("your config"));
+        assert_eq!(agent_from(None, None), None);
+        assert_eq!(agent_from(Some(&AgentInfoSource::Unknown), Some("figma".into())).as_deref(), Some("figma"));
+        assert_eq!(skill_from(&SkillSource::Plugin, Some("release-helper".into()), None).as_deref(), Some("release-helper"));
+        assert_eq!(skill_from(&SkillSource::PersonalCopilot, None, None).as_deref(), Some("your config"));
+        assert_eq!(skill_from(&SkillSource::Builtin, None, None).as_deref(), Some("built in"));
+        assert_eq!(skill_from(&SkillSource::Mcp, None, Some("docs-search")).as_deref(), Some("docs-search"));
+        assert_eq!(skill_from(&SkillSource::Unknown, None, None), None);
     }
 }

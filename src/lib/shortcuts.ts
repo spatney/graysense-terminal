@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { captureIdea, toggleSidebar, zoomBy } from '../components/Overlays';
-import { captureNote, changeSettings, closeBay, closePage, goTo, maximizeBay, newSession, newShell, setLayout, setSide, toggleDrawer, toggleSide } from './api';
+import { captureNote, changeSettings, closeBay, closePage, goTo, maximizeBay, newSession, newShell, setLayout, setSide, toggleDrawer, togglePage } from './api';
 import { pageOf, topBays } from './bays';
 import { openOverlay, useUi } from './store';
 import { goToWaiting } from './waiting';
@@ -42,7 +42,7 @@ export function useShortcuts() {
       else if (ctrl && !e.shiftKey && k === ',') void setSide('settings');
       else if (ctrl && e.shiftKey && k === 'b') toggleSidebar();
       else if (ctrl && e.shiftKey && k === 'h') openOverlay({ kind: 'palette', mode: 'tabs' });
-      else if (ctrl && e.shiftKey && k === 'm') void toggleSide('memory');
+      else if (ctrl && e.shiftKey && k === 'm') void togglePage('memory');
       else if (ctrl && e.shiftKey && k === 'i') captureIdea();
       else if (ctrl && e.shiftKey && k === 's') captureNote();
       else if (ctrl && e.shiftKey && k === 'a') goToWaiting();
@@ -66,6 +66,9 @@ export function useShortcuts() {
       } else if (ctrl && !e.altKey && k === '0') {
         if (inTerminal) void changeSettings({ terminal_font_size: 13.5 });
         else void changeSettings({ zoom: 1 });
+      } else if (e.key === 'Escape' && page && (!target || target === document.body)) {
+        // The keyboard fell out of the page (what had it went away): Esc still goes back to the session.
+        closePage();
       } else handled = false;
       if (handled) {
         e.preventDefault();

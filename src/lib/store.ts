@@ -97,6 +97,34 @@ interface UiState {
   termFocus: { bay: BayId; n: number } | null;
   /** A narrow window's sidebar, opened over the sessions for a moment. */
   sidebarPeek: boolean;
+  /** The Settings page's category. */
+  settingsCat: SettingsCat;
+  /** Bumped by each link into Settings (`showSettings`): the page shows its category, not a search. */
+  settingsLink: number;
+  /** The Memory page's tab (remembered between runs). */
+  memoryTab: MemoryTab;
+}
+
+/** Settings' categories, in the order its list shows them. */
+export const SETTINGS_CATS = ['appearance', 'agents', 'terminal', 'memory', 'sync', 'updates', 'advanced'] as const;
+export type SettingsCat = (typeof SETTINGS_CATS)[number];
+export type MemoryTab = 'notes' | 'learned' | 'review';
+
+const MEMORY_TAB_KEY = 'gs-memory-tab';
+
+function savedMemoryTab(): MemoryTab {
+  const t = typeof localStorage === 'undefined' ? null : localStorage.getItem(MEMORY_TAB_KEY);
+  return t === 'learned' || t === 'review' ? t : 'notes';
+}
+
+/** Switch the Memory page's tab, and remember it. */
+export function setMemoryTab(tab: MemoryTab) {
+  useUi.setState({ memoryTab: tab });
+  try {
+    localStorage.setItem(MEMORY_TAB_KEY, tab);
+  } catch {
+    /* storage unavailable: the tab just isn't remembered */
+  }
 }
 
 const empty = {
@@ -144,6 +172,9 @@ export const useUi = create<UiState>(() => ({
   drawerHeight: savedDrawerHeight(),
   termFocus: null,
   sidebarPeek: false,
+  settingsCat: 'appearance',
+  settingsLink: 0,
+  memoryTab: savedMemoryTab(),
 }));
 
 /** App fields shown ahead of the core (the latest change asked for), and the core's own latest app. */

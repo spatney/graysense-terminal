@@ -1,15 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { act, openLink, pickFolder, restartToUpdate, setSide } from '../../lib/api';
-import { agoLong, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
-import { openOverlay, toast, useUi } from '../../lib/store';
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { act, exportMemory, forgetLearned, importMemory, openLink, pickFolder, restartToUpdate, setProjectLearning, setSide } from '../../lib/api';
+import { agoLong, baseName, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
+import { openOverlay, type SettingsCat, toast, useUi } from '../../lib/store';
 import { THEMES } from '../../lib/theme';
 import { keyName } from '../../lib/keys';
-import { slug } from '../../lib/slash';
-import type { AppDto, MemoryDto, ModelDto, SavedPrompt, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
+import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
+import { PageHead } from '../PageHead';
 import { Icon, Seg, Toggle, copyText } from '../ui';
-import { SyncCard } from './SyncCard';
+import { SyncCard, SyncPointer } from './SyncCard';
 
 // ------------------------------------------------------------------ plumbing
 
@@ -141,29 +141,47 @@ interface RowDef {
   open?: () => void;
   /** Free-form content instead of a label and a control. */
   custom?: ReactNode;
+  /** Shown faded (memory is off, so it doesn't apply). */
+  dim?: boolean;
 }
 
-interface SectionDef {
+/** One card of rows, under its title (a category's first card has none). */
+interface GroupDef {
   id: string;
-  title: string;
+  title?: string;
   rows: RowDef[];
+}
+
+/** What Settings' list shows: one at a time. */
+interface CategoryDef {
+  id: SettingsCat;
+  title: string;
+  icon: string;
+  /** What it covers, under its title. */
+  lede: string;
+  groups: GroupDef[];
 }
 
 const NOT_WORD = /[^\p{L}\p{N}]+/gu;
 const terms = (query: string) => query.toLowerCase().split(NOT_WORD).filter(Boolean);
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
 
-/** Rows where every term starts a word ("up" finds "Update", not "support"). A section whose
- * title has every term keeps all its rows. */
-function filterSections(sections: SectionDef[], words: string[]): SectionDef[] {
-  if (words.length === 0) return sections;
+/** Each category's rows where every term starts a word ("up" finds "Update", not "support"). A
+ * category or card whose title has every term keeps all its rows. */
+function searchCategories(cats: CategoryDef[], words: string[]): { cat: CategoryDef; rows: RowDef[] }[] {
   const has = (text: string) => {
     const t = ` ${text.toLowerCase().replace(NOT_WORD, ' ')}`;
     return words.every((w) => t.includes(` ${w}`));
   };
-  return sections
-    .map((s) => ({ ...s, rows: has(s.title) ? s.rows : s.rows.filter((r) => has(`${s.title} ${r.label} ${r.desc ?? ''} ${r.keywords ?? ''}`)) }))
-    .filter((s) => s.rows.length > 0);
+  return cats
+    .map((cat) => ({
+      cat,
+      rows: cat.groups.flatMap((g) => {
+        const titles = `${cat.title} ${g.title ?? ''}`;
+        return has(titles) ? g.rows : g.rows.filter((r) => has(`${titles} ${r.label} ${r.desc ?? ''} ${r.keywords ?? ''}`));
+      }),
+    }))
+    .filter((f) => f.rows.length > 0);
 }
 
 function highlight(text: string, words: string[]): ReactNode {
@@ -195,7 +213,8 @@ function highlight(text: string, words: string[]): ReactNode {
 }
 
 function RowView({ row, words }: { row: RowDef; words: string[] }) {
-  if (row.custom) return <div className="set-row set-row-custom">{row.custom}</div>;
+  const dim = row.dim ? ' dim' : '';
+  if (row.custom) return <div className={`set-row set-row-custom${dim}`}>{row.custom}</div>;
   const text = (
     <span className="set-row-text">
       <span className="set-row-label">
@@ -206,13 +225,13 @@ function RowView({ row, words }: { row: RowDef; words: string[] }) {
           </button>
         )}
       </span>
-      {row.status ?? (row.desc ? <span className="set-row-desc">{row.desc}</span> : null)}
+      {row.status ?? (row.desc ? <span className="set-row-desc">{highlight(row.desc, words)}</span> : null)}
     </span>
   );
   if (row.toggle) {
     const t = row.toggle;
     return (
-      <label className={`set-row ${t.disabled ? 'disabled' : ''}`}>
+      <label className={`set-row${t.disabled ? ' disabled' : ''}${dim}`}>
         {text}
         <Toggle on={t.on} onChange={t.onChange} disabled={t.disabled} label={row.label} />
       </label>
@@ -220,14 +239,14 @@ function RowView({ row, words }: { row: RowDef; words: string[] }) {
   }
   if (row.open) {
     return (
-      <button type="button" className="set-row set-row-link" onClick={row.open}>
+      <button type="button" className={`set-row set-row-link${dim}`} onClick={row.open}>
         {text}
         <Icon name="chevron-right" className="set-row-chevron" />
       </button>
     );
   }
   return (
-    <div className="set-row">
+    <div className={`set-row${dim}`}>
       {text}
       {row.control && <div className="set-row-control">{row.control}</div>}
       {row.below && <div className="set-row-below">{row.below}</div>}
@@ -235,15 +254,17 @@ function RowView({ row, words }: { row: RowDef; words: string[] }) {
   );
 }
 
-function SectionView({ section, words }: { section: SectionDef; words: string[] }) {
-  const titleId = `settings-${section.id}-title`;
+function GroupView({ id, title, rows, words }: { id?: string; title?: string; rows: RowDef[]; words: string[] }) {
+  const titleId = useId();
   return (
-    <section className="set-section" id={`settings-${section.id}`} aria-labelledby={titleId}>
-      <h3 className="section-label set-section-title" id={titleId}>
-        {section.title}
-      </h3>
+    <section className="set-section" id={id} aria-labelledby={title ? titleId : undefined}>
+      {title && (
+        <h3 className="section-label set-section-title" id={titleId}>
+          {title}
+        </h3>
+      )}
       <div className="set-card">
-        {section.rows.map((r) => (
+        {rows.map((r) => (
           <RowView key={r.id} row={r} words={words} />
         ))}
       </div>
@@ -829,31 +850,6 @@ function KeyRecorder({ value, onChange }: { value: string; onChange: (key: strin
   );
 }
 
-/** Saved prompts: change, delete or add one. */
-function PromptList({ prompts }: { prompts: SavedPrompt[] }) {
-  return (
-    <div className="prompt-list">
-      {prompts.length === 0 && <span className="faint">None yet. Save one from one of your messages (hover it) or from the + menu in the message box.</span>}
-      {prompts.map((p) => (
-        <div key={p.id} className="prompt-row">
-          <span className="grow ellipsis">
-            <b>/{slug(p.name)}</b> <span className="faint">{p.text.split('\n')[0]}</span>
-          </span>
-          <button type="button" className="icon-btn sm" data-tip="Change" aria-label={`Change ${p.name}`} onClick={() => openOverlay({ kind: 'savePrompt', id: p.id, name: p.name, text: p.text })}>
-            <Icon name="edit" />
-          </button>
-          <button type="button" className="icon-btn sm" data-tip="Delete" aria-label={`Delete ${p.name}`} onClick={() => void act({ type: 'promptDelete', id: p.id })}>
-            <Icon name="trash" />
-          </button>
-        </div>
-      ))}
-      <button type="button" className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => openOverlay({ kind: 'savePrompt', text: '' })}>
-        <Icon name="add" /> New prompt
-      </button>
-    </div>
-  );
-}
-
 /** What a bug report needs: version, connection, updates and settings (home as "~", no recent folders). */
 function diagnostics(app: AppDto, settings: Settings, update: UpdateStatus | null): string {
   const tidy = (p: string) => tilde(p, app.home);
@@ -885,6 +881,19 @@ interface Ctx {
   shells: TerminalShell[] | null;
   memories: number;
   toReview: number;
+  memory: MemoryCtx;
+}
+
+/** What Settings › Memory shows besides settings. */
+interface MemoryCtx {
+  tidying: boolean;
+  lastTidy: number | null;
+  now: number;
+  /** Projects' names by memory key, for the ones not learned from. */
+  projectNames: Map<string, string>;
+  synced: boolean;
+  /** Whether the core has said how sync stands yet. */
+  syncKnown: boolean;
 }
 
 function modelDesc(app: AppDto): string {
@@ -899,216 +908,359 @@ function resetTo(value: number, fallback: number, format: (v: number) => string,
   return { tip: `Reset to ${format(fallback)}`, run: () => void set(fallback) };
 }
 
-function buildSections({ settings, app, update, shells, memories, toReview }: Ctx): SectionDef[] {
+function buildCategories(ctx: Ctx): CategoryDef[] {
+  const { settings, app, update, shells } = ctx;
   const log = joinPath(app.configDir, 'graysense.log');
   return [
     {
       id: 'appearance',
       title: 'Appearance',
-      rows: [
+      icon: 'symbol-color',
+      lede: 'How Graysense looks, and what it shows while agents work.',
+      groups: [
         {
           id: 'theme',
-          label: 'Theme',
-          desc: 'Paper is light; the others are dark.',
-          keywords: `colour color dark light mode ${THEMES.map((t) => t.name).join(' ')}`,
-          below: <ThemePicker value={settings.theme} />,
+          rows: [
+            {
+              id: 'theme',
+              label: 'Theme',
+              desc: 'Paper is light; the others are dark.',
+              keywords: `colour color dark light mode ${THEMES.map((t) => t.name).join(' ')}`,
+              below: <ThemePicker value={settings.theme} />,
+            },
+          ],
         },
         {
-          id: 'zoom',
-          label: 'Zoom',
-          desc: 'Scale the interface.',
-          keywords: 'interface ui size scale bigger smaller text',
-          reset: resetTo(settings.zoom, DEFAULT_ZOOM, formatZoom, (zoom) => change({ zoom })),
-          control: <Stepper label="Zoom" value={settings.zoom} min={0.7} max={1.6} step={0.1} format={formatZoom} parse={parseZoom} onChange={(zoom) => change({ zoom })} />,
+          id: 'text',
+          title: 'Text',
+          rows: [
+            {
+              id: 'zoom',
+              label: 'Zoom',
+              desc: 'Scale the interface.',
+              keywords: 'interface ui size scale bigger smaller text',
+              reset: resetTo(settings.zoom, DEFAULT_ZOOM, formatZoom, (zoom) => change({ zoom })),
+              control: <Stepper label="Zoom" value={settings.zoom} min={0.7} max={1.6} step={0.1} format={formatZoom} parse={parseZoom} onChange={(zoom) => change({ zoom })} />,
+            },
+            {
+              id: 'chat-text',
+              label: 'Chat text',
+              desc: 'Size of the text in conversations and the message box.',
+              keywords: 'font size reading answers messages bigger smaller compact large',
+              control: (
+                <Seg
+                  value={settings.chat_text}
+                  onChange={(chat_text) => void change({ chat_text })}
+                  options={[
+                    { value: 'compact', label: 'Compact', tip: '14px' },
+                    { value: 'default', label: 'Default', tip: '15px' },
+                    { value: 'large', label: 'Large', tip: '16px' },
+                  ]}
+                />
+              ),
+            },
+          ],
         },
         {
-          id: 'chat-text',
-          label: 'Chat text',
-          desc: 'Size of the text in conversations and the message box.',
-          keywords: 'font size reading answers messages bigger smaller compact large',
-          control: (
-            <Seg
-              value={settings.chat_text}
-              onChange={(chat_text) => void change({ chat_text })}
-              options={[
-                { value: 'compact', label: 'Compact', tip: '14px' },
-                { value: 'default', label: 'Default', tip: '15px' },
-                { value: 'large', label: 'Large', tip: '16px' },
-              ]}
-            />
-          ),
-        },
-        {
-          id: 'reasoning',
-          label: 'Show agent reasoning',
-          desc: "Include agents' thinking in transcripts.",
-          keywords: 'thoughts thinking',
-          toggle: { on: settings.show_reasoning, onChange: (on) => void change({ show_reasoning: on }) },
-        },
-        {
-          id: 'smooth',
-          label: 'Smooth streaming',
-          desc: 'Reveal answers smoothly as they arrive, instead of a chunk at a time. Off when Windows is set to show fewer animations.',
-          keywords: 'animation motion typing stream text answer reduce',
-          toggle: { on: settings.smooth_streaming, onChange: (on) => void change({ smooth_streaming: on }) },
-        },
-        {
-          id: 'tips',
-          label: 'Tips',
-          desc: "Now and then, a tip under the message box about something you haven't used yet. At most one new tip a day.",
-          keywords: 'hints help learn shortcuts',
-          toggle: { on: settings.show_tips, onChange: (on) => void change({ show_tips: on }) },
-        },
-        {
-          id: 'stats',
-          label: 'System stats in the sidebar',
-          desc: 'Show CPU and memory use at the foot of the sidebar, and how quickly Graysense keeps up with its agents (hover it for the details).',
-          keywords: 'performance hud ram usage speed slow lag',
-          toggle: { on: settings.performance_hud, onChange: (on) => void change({ performance_hud: on }) },
-        },
-        {
-          id: 'notifications',
-          label: 'Desktop notifications',
-          desc: 'Show a Windows notification when an agent finishes or needs you while Graysense is in the background. Click it to go to the agent.',
-          keywords: 'notify alert toast windows background finished done approval question',
-          toggle: { on: settings.desktop_notifications, onChange: (on) => void change({ desktop_notifications: on }) },
+          id: 'working',
+          title: 'While you work',
+          rows: [
+            {
+              id: 'reasoning',
+              label: 'Show agent reasoning',
+              desc: "Include agents' thinking in transcripts.",
+              keywords: 'thoughts thinking',
+              toggle: { on: settings.show_reasoning, onChange: (on) => void change({ show_reasoning: on }) },
+            },
+            {
+              id: 'smooth',
+              label: 'Smooth streaming',
+              desc: 'Reveal answers smoothly as they arrive, instead of a chunk at a time. Off when Windows is set to show fewer animations.',
+              keywords: 'animation motion typing stream text answer reduce',
+              toggle: { on: settings.smooth_streaming, onChange: (on) => void change({ smooth_streaming: on }) },
+            },
+            {
+              id: 'tips',
+              label: 'Tips',
+              desc: "Now and then, a tip under the message box about something you haven't used yet. At most one new tip a day.",
+              keywords: 'hints help learn shortcuts',
+              toggle: { on: settings.show_tips, onChange: (on) => void change({ show_tips: on }) },
+            },
+            {
+              id: 'stats',
+              label: 'System stats in the sidebar',
+              desc: 'Show CPU and memory use at the foot of the sidebar, and how quickly Graysense keeps up with its agents (hover it for the details).',
+              keywords: 'performance hud ram usage speed slow lag',
+              toggle: { on: settings.performance_hud, onChange: (on) => void change({ performance_hud: on }) },
+            },
+            {
+              id: 'notifications',
+              label: 'Desktop notifications',
+              desc: 'Show a Windows notification when an agent finishes or needs you while Graysense is in the background. Click it to go to the agent.',
+              keywords: 'notify alert toast windows background finished done approval question',
+              toggle: { on: settings.desktop_notifications, onChange: (on) => void change({ desktop_notifications: on }) },
+            },
+          ],
         },
       ],
     },
     {
       id: 'agents',
       title: 'Agents',
-      rows: [
+      icon: 'copilot',
+      lede: 'What new sessions start with.',
+      groups: [
         {
-          id: 'account',
-          label: 'GitHub account',
-          desc: app.account
-            ? `Copilot works as ${app.account.login}${hostName(app.account.host)}.`
-            : app.setup?.kind === 'signedOut'
-              ? 'Not signed in: sign in to use Copilot.'
-              : app.setup
-                ? "Copilot isn't running."
-                : 'Asking Copilot…',
-          keywords: 'login sign in user github copilot account',
-          control: !app.account && app.setup ? (
-            <button type="button" className="btn sm" onClick={() => openOverlay({ kind: 'setup' })}>
-              {app.setup.kind === 'signedOut' ? 'Sign in' : 'Set up'}
-            </button>
-          ) : undefined,
+          id: 'copilot',
+          title: 'Copilot',
+          rows: [
+            {
+              id: 'account',
+              label: 'GitHub account',
+              desc: app.account
+                ? `Copilot works as ${app.account.login}${hostName(app.account.host)}.`
+                : app.setup?.kind === 'signedOut'
+                  ? 'Not signed in: sign in to use Copilot.'
+                  : app.setup
+                    ? "Copilot isn't running."
+                    : 'Asking Copilot…',
+              keywords: 'login sign in user github copilot account',
+              control: !app.account && app.setup ? (
+                <button type="button" className="btn sm" onClick={() => openOverlay({ kind: 'setup' })}>
+                  {app.setup.kind === 'signedOut' ? 'Sign in' : 'Set up'}
+                </button>
+              ) : undefined,
+            },
+            {
+              id: 'model',
+              label: 'Default model',
+              desc: modelDesc(app),
+              keywords: `ai llm ${app.models.map((m) => m.name).join(' ')}`,
+              control: <ModelSelect value={settings.default_model} models={app.models} />,
+            },
+            {
+              id: 'effort',
+              label: 'Thinking effort',
+              desc: 'How hard new agents think. More is slower but handles harder problems; models without the level use their own default.',
+              keywords: 'reasoning effort think high low medium xhigh max',
+              control: <EffortSelect value={settings.default_effort} models={app.models} />,
+            },
+            {
+              id: 'context',
+              label: 'Context window',
+              desc: 'How much new agents hold before older work is compacted. Only some models have a long window, and some charge more per token for it.',
+              keywords: 'context window size tokens long 1m compact compaction',
+              control: <ContextSelect value={settings.default_context} />,
+            },
+          ],
         },
         {
-          id: 'model',
-          label: 'Default model',
-          desc: modelDesc(app),
-          keywords: `ai llm ${app.models.map((m) => m.name).join(' ')}`,
-          below: <ModelSelect value={settings.default_model} models={app.models} />,
+          id: 'approvals',
+          title: 'Approvals and undo',
+          rows: [
+            {
+              id: 'auto-approve',
+              label: 'Approve all tool calls by default',
+              desc: 'New sessions run tools without asking, including commands and file changes. Existing and resumed sessions are unchanged. You can turn this off for each session.',
+              keywords: 'approval permissions allow automatic new sessions',
+              toggle: { on: settings.default_auto_approve, onChange: (on) => void change({ default_auto_approve: on }) },
+            },
+            {
+              id: 'track-files',
+              label: 'Track file changes for undo',
+              desc: 'Record the files agents change, so undoing a turn can put them back. Uses some disk space. Applies to sessions started or resumed after you change it.',
+              keywords: 'rewind undo restore revert snapshot checkpoint history files edits',
+              toggle: { on: settings.track_file_changes, onChange: (on) => void change({ track_file_changes: on }) },
+            },
+          ],
         },
         {
-          id: 'effort',
-          label: 'Thinking effort',
-          desc: 'How hard new agents think. More is slower but handles harder problems; models without the level use their own default.',
-          keywords: 'reasoning effort think high low medium xhigh max',
-          below: <EffortSelect value={settings.default_effort} models={app.models} />,
-        },
-        {
-          id: 'context',
-          label: 'Context window',
-          desc: 'How much new agents hold before older work is compacted. Only some models have a long window, and some charge more per token for it.',
-          keywords: 'context window size tokens long 1m compact compaction',
-          below: <ContextSelect value={settings.default_context} />,
-        },
-        {
-          id: 'auto-approve',
-          label: 'Approve all tool calls by default',
-          desc: 'New sessions run tools without asking, including commands and file changes. Existing and resumed sessions are unchanged. You can turn this off for each session.',
-          keywords: 'approval permissions allow automatic new sessions',
-          toggle: { on: settings.default_auto_approve, onChange: (on) => void change({ default_auto_approve: on }) },
-        },
-        {
-          id: 'track-files',
-          label: 'Track file changes for undo',
-          desc: 'Record the files agents change, so undoing a turn can put them back. Uses some disk space. Applies to sessions started or resumed after you change it.',
-          keywords: 'rewind undo restore revert snapshot checkpoint history files edits',
-          toggle: { on: settings.track_file_changes, onChange: (on) => void change({ track_file_changes: on }) },
-        },
-        {
-          id: 'session-folders',
-          label: 'Give each session its own folder',
-          desc: 'Named after its first message, inside the sessions folder.',
-          keywords: 'new directory',
-          toggle: { on: settings.session_folders, onChange: (on) => void change({ session_folders: on }) },
-        },
-        {
-          id: 'sessions-folder',
-          label: 'Sessions folder',
-          desc: 'Where new session folders are made.',
-          keywords: 'path location directory browse',
-          below: <SessionsFolder path={settings.sessions_folder} home={app.home} />,
-        },
-      ],
-    },
-    {
-      id: 'prompts',
-      title: 'Prompts',
-      rows: [
-        {
-          id: 'saved-prompts',
-          label: 'Saved prompts',
-          desc: 'Messages you keep to send again: type / and a prompt’s name in the message box. Parts written {{like this}} are filled in each time (Tab goes from one to the next).',
-          keywords: 'snippets templates saved messages slash placeholders',
-          below: <PromptList prompts={app.prompts ?? []} />,
+          id: 'folders',
+          title: 'Session folders',
+          rows: [
+            {
+              id: 'session-folders',
+              label: 'Give each session its own folder',
+              desc: 'Named after its first message, inside the sessions folder.',
+              keywords: 'new directory',
+              toggle: { on: settings.session_folders, onChange: (on) => void change({ session_folders: on }) },
+            },
+            {
+              id: 'sessions-folder',
+              label: 'Sessions folder',
+              desc: 'Where new session folders are made.',
+              keywords: 'path location directory browse',
+              below: <SessionsFolder path={settings.sessions_folder} home={app.home} />,
+            },
+          ],
         },
       ],
     },
     {
       id: 'terminal',
       title: 'Terminal',
-      rows: [
+      icon: 'terminal',
+      lede: 'How terminals look, and what they run.',
+      groups: [
         {
-          id: 'font-size',
-          label: 'Font size',
-          desc: 'Terminal text size.',
-          keywords: 'text points zoom',
-          reset: resetTo(settings.terminal_font_size, DEFAULT_FONT_SIZE, formatPoints, (size) => change({ terminal_font_size: size })),
-          control: (
-            <Stepper
-              label="Font size"
-              value={settings.terminal_font_size}
-              min={9}
-              max={28}
-              step={0.5}
-              format={formatPoints}
-              parse={parsePoints}
-              onChange={(size) => change({ terminal_font_size: size })}
-            />
-          ),
-        },
-        {
-          id: 'cursor-blink',
-          label: 'Blinking cursor',
-          desc: 'Blink the cursor in terminals.',
-          keywords: 'caret',
-          toggle: { on: settings.cursor_blink, onChange: (on) => void change({ cursor_blink: on }) },
-        },
-        {
-          id: 'shell-integration',
-          label: 'Shell integration',
-          desc: 'PowerShell and Command Prompt tell Graysense their folder and mark each command: Ctrl+↑/↓ jumps between them, a failed one offers Fix with Copilot, and a command and its output can go to an agent. For new terminals.',
-          keywords: 'osc prompt marks commands exit code folder cwd fix',
-          toggle: { on: settings.shell_integration, onChange: (on) => void change({ shell_integration: on }) },
-        },
-        {
-          id: 'shell',
-          label: 'Shell',
-          desc: 'What new terminals run.',
-          keywords: `program command line custom powershell pwsh cmd bash wsl ${(shells ?? []).map((s) => s.name).join(' ')}`,
-          below: <ShellPicker value={settings.shell} shells={shells} />,
+          id: 'terminal',
+          rows: [
+            {
+              id: 'font-size',
+              label: 'Font size',
+              desc: 'Terminal text size.',
+              keywords: 'text points zoom',
+              reset: resetTo(settings.terminal_font_size, DEFAULT_FONT_SIZE, formatPoints, (size) => change({ terminal_font_size: size })),
+              control: (
+                <Stepper
+                  label="Font size"
+                  value={settings.terminal_font_size}
+                  min={9}
+                  max={28}
+                  step={0.5}
+                  format={formatPoints}
+                  parse={parsePoints}
+                  onChange={(size) => change({ terminal_font_size: size })}
+                />
+              ),
+            },
+            {
+              id: 'cursor-blink',
+              label: 'Blinking cursor',
+              desc: 'Blink the cursor in terminals.',
+              keywords: 'caret',
+              toggle: { on: settings.cursor_blink, onChange: (on) => void change({ cursor_blink: on }) },
+            },
+            {
+              id: 'shell-integration',
+              label: 'Shell integration',
+              desc: 'PowerShell and Command Prompt tell Graysense their folder and mark each command: Ctrl+↑/↓ jumps between them, a failed one offers Fix with Copilot, and a command and its output can go to an agent. For new terminals.',
+              keywords: 'osc prompt marks commands exit code folder cwd fix',
+              toggle: { on: settings.shell_integration, onChange: (on) => void change({ shell_integration: on }) },
+            },
+            {
+              id: 'shell',
+              label: 'Shell',
+              desc: 'What new terminals run.',
+              keywords: `program command line custom powershell pwsh cmd bash wsl ${(shells ?? []).map((s) => s.name).join(' ')}`,
+              below: <ShellPicker value={settings.shell} shells={shells} />,
+            },
+          ],
         },
       ],
     },
     {
       id: 'memory',
       title: 'Memory',
+      icon: 'lightbulb-sparkle',
+      lede: 'What agents learn and remember, and what they’re given.',
+      groups: memoryGroups(ctx),
+    },
+    {
+      id: 'sync',
+      title: 'Sync',
+      icon: 'cloud',
+      lede: 'Your memory, notes and missions, kept in a private GitHub repository and the same on each of your PCs.',
+      groups: [
+        {
+          id: 'sync',
+          rows: [
+            {
+              id: 'sync-card',
+              label: 'GitHub sync',
+              keywords: 'github git backup back up restore reinstall repository repo private cloud syncing memory notes missions preferences merge devices pc computers sign in login connect disconnect',
+              custom: <SyncCard />,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'updates',
+      title: 'Updates & about',
+      icon: 'cloud-download',
+      lede: 'The version you have, and how new ones arrive.',
+      groups: [
+        {
+          id: 'updates',
+          rows: [
+            {
+              id: 'about',
+              label: 'About Graysense',
+              keywords: "version check download install restart release notes changelog what's new",
+              custom: <About app={app} update={update} auto={settings.auto_update} />,
+            },
+            {
+              id: 'auto-update',
+              label: 'Update automatically',
+              desc: 'Download new versions in the background and install them on restart.',
+              keywords: 'auto',
+              toggle: { on: settings.auto_update, onChange: (on) => void change({ auto_update: on }), disabled: update?.phase === 'unsupported' },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'advanced',
+      title: 'Advanced',
+      icon: 'tools',
+      lede: 'A key that brings Graysense to the front, and where it keeps its files.',
+      groups: [
+        {
+          id: 'advanced',
+          rows: [
+            {
+              id: 'summon',
+              label: 'Summon Graysense',
+              desc: settings.summon_key
+                ? `Press ${settings.summon_key} in any app to bring Graysense to the front, with the keyboard in the message box; press it again to send it back.`
+                : 'A key that brings Graysense to the front from any app. Off at first: a key that works everywhere can clash with other apps.',
+              keywords: 'global hotkey shortcut keyboard bring front window show hide',
+              toggle: { on: !!settings.summon_key, onChange: (on) => void change({ summon_key: on ? 'Ctrl+Alt+Space' : null }) },
+              below: settings.summon_key ? <KeyRecorder value={settings.summon_key} onChange={(key) => void change({ summon_key: key })} /> : undefined,
+            },
+            {
+              id: 'config',
+              label: 'Config folder',
+              desc: 'Settings, memories and workspace state.',
+              keywords: 'configuration appdata profile files path',
+              below: <PathField path={app.configDir} home={app.home} />,
+            },
+            {
+              id: 'log',
+              label: 'Log file',
+              desc: 'Starts fresh each time Graysense opens.',
+              keywords: 'logs logging debug troubleshoot',
+              below: <PathField path={log} home={app.home} onOpen={() => void act({ type: 'openPath', path: log })} />,
+            },
+            {
+              id: 'diagnostics',
+              label: 'Diagnostics',
+              desc: 'Version, connection and settings, for bug reports.',
+              keywords: 'copy debug bug report support troubleshoot',
+              control: (
+                <button type="button" className="btn sm" onClick={() => void copyText(diagnostics(app, settings, update), 'Diagnostics copied')}>
+                  <Icon name="copy" />
+                  Copy
+                </button>
+              ),
+            },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+/** Settings › Memory: memory on or off, then how it learns, tidies and keeps your data. */
+function memoryGroups({ settings, app, memories, toReview, memory }: Ctx): GroupDef[] {
+  const off = !settings['memory.enabled'];
+  const noLearn = settings['memory.no_learn_projects'] ?? [];
+  const flip = (key: 'memory.learn' | 'memory.share' | 'memory.review_all' | 'memory.tidy') => ({ on: settings[key], onChange: (on: boolean) => void change({ [key]: on }), disabled: off });
+  return [
+    {
+      id: 'memory',
       rows: [
         {
           id: 'memory',
@@ -1121,78 +1273,108 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           id: 'manage-memory',
           label: 'Manage memory',
           desc: 'Review, edit and search what agents remember.',
-          keywords: 'memories',
+          keywords: 'memories notes',
           open: () => void setSide('memory'),
         },
       ],
     },
     {
-      id: 'sync',
-      title: 'Sync',
+      id: 'learning',
+      title: 'Learning',
       rows: [
         {
-          id: 'sync-card',
-          label: 'GitHub sync',
-          keywords: 'github git backup back up restore reinstall repository repo private cloud syncing memory notes missions preferences merge devices pc computers sign in login connect disconnect',
-          custom: <SyncCard />,
+          id: 'learn',
+          label: 'Learn from conversations',
+          desc: "Picks up your preferences and each project's conventions in the background.",
+          keywords: 'background',
+          toggle: flip('memory.learn'),
         },
+        { id: 'share', label: 'Share with agents', desc: 'Gives each agent the memories that matter for its work.', toggle: flip('memory.share') },
+        { id: 'review-all', label: 'Review everything learned', desc: 'Nothing learned is kept until you accept it.', keywords: 'approve accept suggestions', toggle: flip('memory.review_all') },
+        {
+          id: 'learning-model',
+          label: 'Learning model',
+          desc: 'Reads conversations in the background and never uses tools.',
+          keywords: `ai llm cost cheap ${app.models.map((m) => m.name).join(' ')}`,
+          dim: off,
+          control: <LearningModelSelect value={settings['memory.learning_model']} models={app.models} disabled={off} />,
+        },
+        ...(noLearn.length
+          ? [
+              {
+                id: 'no-learn',
+                label: 'Not learning from',
+                desc: 'Nothing said in these projects is learned. Agents there still get your memories. Turn learning off in a project from its folder menu.',
+                keywords: 'projects folders excluded',
+                dim: off,
+                below: <NoLearnList keys={noLearn} names={memory.projectNames} disabled={off} />,
+              },
+            ]
+          : []),
       ],
     },
     {
-      id: 'updates',
-      title: 'Updates & about',
+      id: 'tidying',
+      title: 'Tidying',
       rows: [
         {
-          id: 'about',
-          label: 'About Graysense',
-          keywords: "version check download install restart release notes changelog what's new",
-          custom: <About app={app} update={update} auto={settings.auto_update} />,
+          id: 'tidy',
+          label: 'Tidy up every week',
+          desc: 'Merges memories that say the same thing. Anything you wrote or pinned waits for your OK.',
+          keywords: 'merge duplicates clean',
+          toggle: flip('memory.tidy'),
         },
         {
-          id: 'auto-update',
-          label: 'Update automatically',
-          desc: 'Download new versions in the background and install them on restart.',
-          keywords: 'auto',
-          toggle: { on: settings.auto_update, onChange: (on) => void change({ auto_update: on }), disabled: update?.phase === 'unsupported' },
-        },
-      ],
-    },
-    {
-      id: 'advanced',
-      title: 'Advanced',
-      rows: [
-        {
-          id: 'summon',
-          label: 'Summon Graysense',
-          desc: settings.summon_key
-            ? `Press ${settings.summon_key} in any app to bring Graysense to the front, with the keyboard in the message box; press it again to send it back.`
-            : 'A key that brings Graysense to the front from any app. Off at first: a key that works everywhere can clash with other apps.',
-          keywords: 'global hotkey shortcut keyboard bring front window show hide',
-          toggle: { on: !!settings.summon_key, onChange: (on) => void change({ summon_key: on ? 'Ctrl+Alt+Space' : null }) },
-          below: settings.summon_key ? <KeyRecorder value={settings.summon_key} onChange={(key) => void change({ summon_key: key })} /> : undefined,
-        },        {
-          id: 'config',
-          label: 'Config folder',
-          desc: 'Settings, memories and workspace state.',
-          keywords: 'configuration appdata profile files path',
-          below: <PathField path={app.configDir} home={app.home} />,
-        },
-        {
-          id: 'log',
-          label: 'Log file',
-          desc: 'Starts fresh each time Graysense opens.',
-          keywords: 'logs logging debug troubleshoot',
-          below: <PathField path={log} home={app.home} onOpen={() => void act({ type: 'openPath', path: log })} />,
-        },
-        {
-          id: 'diagnostics',
-          label: 'Diagnostics',
-          desc: 'Version, connection and settings, for bug reports.',
-          keywords: 'copy debug bug report support troubleshoot',
+          id: 'tidy-now',
+          label: 'Tidy up now',
+          desc: memory.lastTidy != null && !memory.tidying ? `Last tidied ${agoLong(memory.lastTidy, memory.now)}.` : 'Merges memories that say the same thing, now.',
+          keywords: 'merge duplicates clean',
+          dim: off,
           control: (
-            <button type="button" className="btn sm" onClick={() => void copyText(diagnostics(app, settings, update), 'Diagnostics copied')}>
-              <Icon name="copy" />
-              Copy
+            <button type="button" className="btn sm" disabled={off || memory.tidying} onClick={() => void act({ type: 'memoryTidy' })}>
+              {memory.tidying ? <span className="spinner sm" /> : <Icon name="wand" />}
+              {memory.tidying ? 'Tidying…' : 'Tidy up now'}
+            </button>
+          ),
+        },
+      ],
+    },
+    {
+      id: 'data',
+      title: 'Your data',
+      rows: [
+        {
+          id: 'export',
+          label: 'Export and import',
+          desc: memory.synced ? 'Stored on this PC and synced to your private GitHub repository. Secrets are never saved.' : 'Stored only on this PC. Secrets are never saved.',
+          keywords: 'backup json markdown file save load',
+          control: (
+            <div className="set-row-actions">
+              <button type="button" className="btn sm" data-tip="Save your memories as a JSON file" onClick={() => void exportMemory(false)}>
+                <Icon name="export" />
+                Export JSON
+              </button>
+              <button type="button" className="btn sm" data-tip="Save a readable copy" onClick={() => void exportMemory(true)}>
+                <Icon name="markdown" />
+                Export Markdown
+              </button>
+              <button type="button" className="btn sm" data-tip="Add memories from a Graysense export. They wait for your review." onClick={() => void importMemory()}>
+                <Icon name="folder-opened" />
+                Import…
+              </button>
+            </div>
+          ),
+        },
+        ...(memory.syncKnown ? [{ id: 'sync-pointer', label: 'GitHub sync', keywords: 'github backup repository', custom: <SyncPointer /> }] : []),
+        {
+          id: 'forget',
+          label: 'Forget everything learned',
+          desc: 'Deletes everything learned, suggestions and approval rules too. Notes are kept.',
+          keywords: 'delete clear erase reset',
+          control: (
+            <button type="button" className="btn sm danger" onClick={forgetLearned}>
+              <Icon name="trash" />
+              Forget everything…
             </button>
           ),
         },
@@ -1201,101 +1383,210 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
   ];
 }
 
+function LearningModelSelect({ value, models, disabled }: { value: string | null; models: ModelDto[]; disabled: boolean }) {
+  return (
+    <select className="select" aria-label="Learning model" value={value ?? ''} disabled={disabled} onChange={(e) => void change({ 'memory.learning_model': e.target.value || null })}>
+      <option value="">Lowest cost (automatic)</option>
+      {value != null && !models.some((m) => m.id === value) && <option value={value}>{modelLabel(value)}</option>}
+      {models.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.multiplier === null ? m.name : `${m.name} · ${multiplier(m.multiplier)}`}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Projects memory doesn't learn from, each with a way back. */
+function NoLearnList({ keys, names, disabled }: { keys: string[]; names: Map<string, string>; disabled: boolean }) {
+  return (
+    <ul className="set-projects">
+      {keys.map((key) => (
+        <li key={key}>
+          <Icon name="folder" />
+          <span className="ellipsis" data-tip={key}>
+            {names.get(key) ?? baseName(key)}
+          </span>
+          <button type="button" className="link-btn" disabled={disabled} onClick={() => void setProjectLearning(key, true)}>
+            Learn again
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Projects' names by memory key (keys are lowercased paths), as their agents or memories spell them. */
+function useProjectNames(keys: string[]): Map<string, string> {
+  const any = keys.length > 0;
+  const memories = useUi((s) => (any ? s.memory.memories : null));
+  const bays = useUi((s) => (any ? s.bays : null));
+  return useMemo(() => {
+    const names = new Map<string, string>();
+    for (const m of memories ?? []) if (m.project && m.projectName) names.set(m.project, m.projectName);
+    for (const b of bays ?? []) if (b.agent?.projectKey && b.agent.project) names.set(b.agent.projectKey, b.agent.project);
+    return names;
+  }, [memories, bays]);
+}
+
 export function SettingsPanel() {
   const settings = useUi((s) => s.settings);
   const app = useUi((s) => s.app);
   const update = useUi((s) => s.update);
   const memories = useUi((s) => countActive(s.memory.memories));
   const toReview = useUi((s) => countToReview(s.memory.memories));
+  const tidying = useUi((s) => s.memory.tidying);
+  const lastTidy = useUi((s) => s.memory.lastTidy);
+  const synced = useUi((s) => s.sync?.repo != null);
+  const syncKnown = useUi((s) => s.sync != null);
+  const cat = useUi((s) => s.settingsCat);
+  const link = useUi((s) => s.settingsLink);
+  const projectNames = useProjectNames(settings?.['memory.no_learn_projects'] ?? []);
   const shells = useShells(settings?.shell ?? null);
+  const now = useNow(60_000);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bodyRef.current?.scrollTo({ top: 0 });
-  }, [query]);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [query, cat]);
+
+  // A link into Settings (the account menu's About) shows its category, not what was being searched for.
+  useEffect(() => setQuery(''), [link]);
 
   const head = (
-    <div className="panel-head">
-      <h2>Settings</h2>
+    <PageHead title="Settings" sub="Agents can change these too — just ask">
       <button type="button" className="icon-btn" data-tip="Keyboard shortcuts" data-keys="Ctrl+/" aria-label="Keyboard shortcuts" onClick={() => openOverlay({ kind: 'shortcuts' })}>
         <Icon name="keyboard" />
       </button>
-    </div>
+    </PageHead>
   );
 
   if (!settings || !app) {
     return (
-      <div className="panel set-panel">
+      <div className="pg pg-settings set-panel">
         {head}
-        <div className="panel-body set-body">
-          <div className="empty">
-            <div className="spinner" />
-          </div>
+        <div className="empty">
+          <div className="spinner" />
         </div>
       </div>
     );
   }
 
+  const cats = buildCategories({ settings, app, update, shells, memories, toReview, memory: { tidying, lastTidy, now, projectNames, synced, syncKnown } });
   const words = terms(query);
-  const sections = filterSections(buildSections({ settings, app, update, shells, memories, toReview }), words);
+  const found = words.length ? searchCategories(cats, words) : null;
+  const counts = new Map(found?.map((f) => [f.cat.id, f.rows.length]));
+  const total = found?.reduce((n, f) => n + f.rows.length, 0) ?? 0;
+  const current = cats.find((c) => c.id === cat) ?? cats[0];
+
+  const pick = (id: SettingsCat) => {
+    setQuery('');
+    useUi.setState({ settingsCat: id });
+  };
+  // Up and down go through the categories, showing each.
+  const navKeys = (e: KeyboardEvent<HTMLElement>) => {
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-set-cat]'));
+    const at = items.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    const next = e.key === 'ArrowDown' ? Math.min(at + 1, items.length - 1) : e.key === 'ArrowUp' ? Math.max(at - 1, 0) : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    items[next].focus();
+    pick(cats[next].id);
+  };
 
   return (
-    <div className="panel set-panel">
+    <div className="pg pg-settings set-panel">
       {head}
-      <div className="panel-toolbar">
-        <div className="search-field set-search">
-          <Icon name="search" />
-          <input
-            ref={searchRef}
-            className="input"
-            value={query}
-            data-autofocus
-            placeholder="Search settings"
-            spellCheck={false}
-            aria-label="Search settings"
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && query) {
-                e.stopPropagation();
-                setQuery('');
-              }
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="icon-btn sm set-search-clear"
-              data-tip="Clear"
-              aria-label="Clear search"
-              onClick={() => {
-                setQuery('');
-                searchRef.current?.focus();
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          )}
-        </div>
-      </div>
-      <div ref={bodyRef} className="panel-body set-body">
-        {words.length === 0 && (
-          <div className="set-callout">
-            <Icon name="sparkle" />
-            <span>Agents can change these settings too — just ask, e.g. “switch to the light theme”.</span>
-          </div>
-        )}
-        {sections.map((s) => (
-          <SectionView key={s.id} section={s} words={words} />
-        ))}
-        {sections.length === 0 && (
-          <div className="empty set-empty">
+      <div className="pg-body">
+        <nav className="set-nav" aria-label="Settings" onKeyDown={navKeys}>
+          <div className="search-field set-search">
             <Icon name="search" />
-            <h4>No matching settings</h4>
-            <p>Nothing matches “{query.trim()}”. Try another word, or ask an agent.</p>
+            <input
+              ref={searchRef}
+              className="input"
+              value={query}
+              data-autofocus
+              placeholder="Search settings"
+              spellCheck={false}
+              aria-label="Search settings"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.stopPropagation();
+                  setQuery('');
+                }
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className="icon-btn sm set-search-clear"
+                data-tip="Clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+              >
+                <Icon name="close" />
+              </button>
+            )}
           </div>
-        )}
+          {cats.map((c) => {
+            const on = !found && c.id === current.id;
+            const n = counts.get(c.id) ?? 0;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`set-nav-item${on ? ' on' : ''}`}
+                aria-current={on ? 'true' : undefined}
+                aria-label={n ? `${c.title}: ${plural(n, 'match', 'matches')}` : undefined}
+                data-set-cat
+                onClick={() => pick(c.id)}
+              >
+                <Icon name={c.icon} />
+                <span>{c.title}</span>
+                {n > 0 && (
+                  <span className="set-nav-n" aria-hidden>
+                    {n}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+        <div ref={mainRef} className="set-main">
+          <div className="set-main-inner">
+            {found === null ? (
+              <section id={`settings-${current.id}`} aria-labelledby="settings-title">
+                <h2 id="settings-title">{current.title}</h2>
+                <p className="set-lede">{current.lede}</p>
+                {current.groups.map((g) => (
+                  <GroupView key={g.id} title={g.title} rows={g.rows} words={[]} />
+                ))}
+              </section>
+            ) : found.length > 0 ? (
+              <>
+                <p className="set-found" role="status">
+                  {plural(total, 'setting')} {total === 1 ? 'matches' : 'match'} “{query.trim()}”
+                </p>
+                {found.map((f) => (
+                  <GroupView key={f.cat.id} id={`settings-${f.cat.id}`} title={f.cat.title} rows={f.rows} words={words} />
+                ))}
+              </>
+            ) : (
+              <div className="empty set-empty">
+                <Icon name="search" />
+                <h4>No matching settings</h4>
+                <p>Nothing matches “{query.trim()}”. Try another word, or ask an agent.</p>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

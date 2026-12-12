@@ -54,7 +54,8 @@ back; **Settings > Agents** shows the account Copilot works as.
   mode menu switches between them (or `/agent <name>`). Type `/` for Graysense's commands, your skills
   (they ask Copilot to use one) and your saved prompts. Save any message as a prompt (its ⋯ menu, or the
   + menu in the message box), with parts written `{{like this}}` to fill in each time: Tab goes from one to
-  the next. **Settings > Prompts** lists them (kept on this PC).
+  the next. **Customize › Prompts** lists them (kept on this PC), and **Customize › Agents & skills**
+  shows what the session in front can use, where each comes from, with **Work as** and **Use**.
 - **Steer the agent while it works**: Enter sends a message that Copilot reads at its next step,
   without waiting for the turn to finish. Ctrl+Enter queues it for after the turn instead. Until
   Copilot reads it, hover a waiting message to **edit** it (it goes back to the message box),
@@ -124,6 +125,10 @@ back; **Settings > Agents** shows the account Copilot works as.
   reads finished conversations); new agents start with what's relevant. Review suggestions,
   edit, pin or delete anything, see where each memory came from, export or import it, and turn
   learning — or all of memory — off. Incognito sessions never read or write memory.
+- **The Memory page** (Ctrl+Shift+M) has three tabs: **Notes**, **Learned** (pick a memory and its
+  details — where it came from, how often it's used, its history — show beside the list) and
+  **Review** (suggestions waiting for a yes or no, with **Accept all**). How memory learns, tidies
+  and keeps your data is in **Settings › Memory** (the gear on the page).
 - **See what an agent was given, and correct it**: the "Used 3 memories" chip under an answer opens
   into those memories, each with Show, Edit, Pin and **Wrong or outdated** (it's forgotten, with
   Undo, and agents that were given it are told).
@@ -135,11 +140,12 @@ back; **Settings > Agents** shows the account Copilot works as.
   Resuming the session (or reopening one left for more than 12 hours) shows a card with the summary
   and that step; **Continue** puts it in the message box. New agents in the project are told what
   was left to do.
-- **Tidies itself**: about once a week (or **Tidy up now** in Memory) the curator merges memories
+- **Tidies itself**: about once a week (or **Tidy up now** in Settings › Memory) the curator merges memories
   that say the same thing. What you wrote or pinned is only proposed for change, and anything
   dropped waits in Deleted for 30 days.
-- **Don't learn from a project**: choose it from the session's folder menu or in Memory. Agents
-  there still get your memories.
+- **Don't learn from a project**: choose it from the session's folder menu, or in Memory › Learned
+  when the project is picked. Agents there still get your memories, and Settings › Memory lists the
+  projects it doesn't learn from.
 
 **Sync to GitHub**
 - Keep your **memories, notes (with their files), missions and a few preferences** in a **private
@@ -169,7 +175,7 @@ back; **Settings > Agents** shows the account Copilot works as.
 
 **Sessions**
 - **One sidebar** for everything: **New session** (its ⌄ has the other ways to start), **Search**
-  (Ctrl+K), the Missions, Memory, MCP servers and Plugins pages, what needs you, and your sessions:
+  (Ctrl+K), the Missions, Memory and Customize pages, what needs you, and your sessions:
   the ones open (sessions and terminals, with what each is doing), pinned ones, then Today /
   Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. Sessions started in the
   Copilot CLI are listed too. Drag open ones to reorder them. At its foot, your account: premium
@@ -243,18 +249,25 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto a session in
   the sidebar to delegate it. Missions follow their agent: in progress → ready for review → done.
   Agents can add missions too.
+- The **Missions page** is a board: Ideas, In progress, Ready for review and Done, left to right.
+  Drag a card to another column to move it along (or use its menu); Done shows the latest few. In a
+  window too narrow for four columns, it's a list by status.
 
 **Canvases, MCP Apps, MCP servers and plugins**
 - Agents open native **canvases** next to the conversation: checklists you can tick, sortable
   tables, dashboards with charts, and documents.
 - **MCP Apps** (SEP-1865) render in a sandboxed frame with their own content security policy.
-- Manage **MCP servers** (local commands or remote URLs, status, tools, restart) and **plugins**
-  (installed, marketplaces, browse and install).
+- **Customize** (in the sidebar) has your **MCP servers** (local commands or remote URLs, status,
+  tools, restart; pick one to see its details beside the list), **plugins** (installed,
+  marketplaces, browse and install), saved **prompts**, and the **custom agents and skills** the
+  session in front can use.
 
 **Ask agents to set things up**
 - Everything you can configure, agents can configure for you: *"switch to the light theme"*,
   *"make new sessions go in D:\Work"*, *"add the GitHub MCP server"*. Appearance changes apply
   right away; anything else shows the exact change and asks first.
+- Or do it yourself in **Settings** (Ctrl+, or the account menu): Appearance, Agents, Terminal,
+  Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
 **Look and feel**
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to

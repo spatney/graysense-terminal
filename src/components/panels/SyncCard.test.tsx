@@ -1,11 +1,11 @@
-import { act as reactAct, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act as reactAct, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, openLink, revealMemory, setSide } from '../../lib/api';
+import { act, openLink, revealMemory, setSide, showSettings } from '../../lib/api';
 import { useUi } from '../../lib/store';
 import type { MemoryDto, SyncDto, SyncPending } from '../../lib/types';
 import { SyncCard, SyncPointer } from './SyncCard';
 
-vi.mock('../../lib/api', () => ({ act: vi.fn(), openLink: vi.fn(), revealMemory: vi.fn(), setSide: vi.fn() }));
+vi.mock('../../lib/api', () => ({ act: vi.fn(), openLink: vi.fn(), revealMemory: vi.fn(), setSide: vi.fn(), showSettings: vi.fn() }));
 
 const ago = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
 const idle: SyncDto = {
@@ -307,7 +307,7 @@ describe('before there is anything to show', () => {
   });
 });
 
-describe('the pointer in Memory settings', () => {
+describe('the pointer in Settings › Memory', () => {
   const pointer = (sync: SyncDto | null) => {
     useUi.setState({ sync });
     return render(<SyncPointer />);
@@ -337,18 +337,9 @@ describe('the pointer in Memory settings', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('opens Settings and scrolls to the Sync section once it is there', async () => {
-    const section = document.createElement('section');
-    section.id = 'settings-sync';
-    section.scrollIntoView = vi.fn();
-    document.body.append(section);
-    try {
-      pointer(idle);
-      fireEvent.click(screen.getByRole('button', { name: 'Set up GitHub sync' }));
-      await waitFor(() => expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start' }));
-      expect(setSide).toHaveBeenCalledWith('settings');
-    } finally {
-      section.remove();
-    }
+  it('opens Settings at Sync', () => {
+    pointer(idle);
+    fireEvent.click(screen.getByRole('button', { name: 'Set up GitHub sync' }));
+    expect(showSettings).toHaveBeenCalledWith('sync');
   });
 });

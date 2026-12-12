@@ -5,7 +5,7 @@ import { useUi } from '../lib/store';
 import type { AppDto, Settings, UpdateStatus } from '../lib/types';
 import { AccountButton, initials } from './AccountMenu';
 
-vi.mock('../lib/api', () => ({ act: vi.fn(), restartToUpdate: vi.fn(), setSide: vi.fn(() => Promise.resolve()) }));
+vi.mock('../lib/api', () => ({ act: vi.fn(), restartToUpdate: vi.fn(), setSide: vi.fn(() => Promise.resolve()), showSettings: vi.fn(() => Promise.resolve()) }));
 vi.mock('../lib/nav', () => ({ showSyncSettings: vi.fn() }));
 
 const app = (more: Partial<AppDto> = {}) =>

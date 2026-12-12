@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, startInWorktree, toggleDrawer } from './api';
+import { changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -12,6 +12,16 @@ const sent = () => vi.mocked(invoke).mock.calls.map((c) => (c[1] as { action: un
 afterEach(() => {
   useUi.setState({ settings: null, toasts: [] });
   vi.mocked(invoke).mockClear();
+});
+
+describe('links into Settings', () => {
+  it('open it at the category asked for, each time (a search on it gives way)', async () => {
+    useUi.setState({ settings: { side_panel: 'hidden' } as Settings, settingsCat: 'appearance', settingsLink: 0 });
+    await showSettings('sync');
+    await showSettings('sync');
+    expect(useUi.getState()).toMatchObject({ settingsCat: 'sync', settingsLink: 2 });
+    expect(sent()).toContainEqual({ type: 'setSide', panel: 'settings' });
+  });
 });
 
 describe('learning per project', () => {

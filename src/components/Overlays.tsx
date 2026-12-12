@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleDrawer } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
 import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
@@ -779,15 +779,18 @@ function useCommands(): Command[] {
     { id: 'term-in', label: 'New terminal in folder…', icon: 'folder', group: 'Start', run: () => void newShellIn() },
     { id: 'idea', label: 'Capture an idea', icon: 'rocket', group: 'Start', keys: ['Ctrl', 'Shift', 'I'], run: () => captureIdea() },
     { id: 'note', label: 'Save a note', icon: 'bookmark', group: 'Start', keys: ['Ctrl', 'Shift', 'S'], run: () => setTimeout(() => captureNote()) },
-    { id: 'p-notes', label: 'Show notes', icon: 'archive', group: 'Go', run: () => { localStorage.setItem('gs-memory-tab', 'notes'); void setSide('memory'); } },
+    { id: 'p-notes', label: 'Show notes', icon: 'archive', group: 'Go', run: () => void showMemory('notes') },
     { id: 'search', label: 'Search sessions and files', icon: 'search', group: 'Go', keys: ['Ctrl', 'K'], run: () => setTimeout(() => openOverlay({ kind: 'search' })) },
     ...(waitingPrompts(s.bays, s.transcripts).length ? [{ id: 'waiting', label: 'Go to what needs you', icon: 'bell-dot', group: 'Go', keys: ['Ctrl', 'Shift', 'A'], run: () => setTimeout(() => nextWaiting()) }] : []),
     { id: 'agents', label: 'Show all agents', icon: 'organization', group: 'Go', keys: ['Ctrl', 'Shift', 'O'], run: () => setTimeout(() => openOverlay({ kind: 'agents' })) },
     { id: 'p-sessions', label: 'Find a session', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => setTimeout(() => openOverlay({ kind: 'palette', mode: 'tabs' })) },
     { id: 'p-missions', label: 'Show missions', icon: 'rocket', group: 'Go', run: () => void setSide('missions') },
     { id: 'p-memory', label: 'Show memory', icon: 'lightbulb-sparkle', group: 'Go', keys: ['Ctrl', 'Shift', 'M'], run: () => void setSide('memory') },
-    { id: 'p-mcp', label: 'Show MCP servers', icon: 'server-process', group: 'Go', run: () => void setSide('mcp') },
-    { id: 'p-plugins', label: 'Show plugins', icon: 'extensions', group: 'Go', run: () => void setSide('plugins') },
+    { id: 'p-review', label: 'Review what agents learned', icon: 'checklist', group: 'Go', run: () => void showMemory('review') },
+    { id: 'p-mcp', label: 'Show MCP servers', icon: 'server-process', group: 'Go', run: () => void showCustomize('mcp') },
+    { id: 'p-plugins', label: 'Show plugins', icon: 'extensions', group: 'Go', run: () => void showCustomize('plugins') },
+    { id: 'p-prompts', label: 'Show saved prompts', icon: 'comment', group: 'Go', run: () => void showCustomize('prompts') },
+    { id: 'p-skills', label: 'Show custom agents and skills', icon: 'sparkle', group: 'Go', run: () => void showCustomize('skills') },
     { id: 'p-settings', label: 'Open settings', icon: 'settings-gear', group: 'Go', keys: ['Ctrl', ','], run: () => void setSide('settings') },
     { id: 'p-toggle', label: 'Show or hide the sidebar', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidebar() },
     ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),

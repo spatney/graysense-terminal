@@ -3,6 +3,55 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.8.0 — 2026-12-11
+
+The third part of a calmer Graysense: Settings, Memory, Missions and Customize become pages with
+room to work, the way Claude and ChatGPT lay out their settings and the Codex app its Customize.
+
+### Settings
+
+- **One category at a time**: Appearance, Agents, Terminal, Memory, Sync, Updates & about and
+  Advanced, listed on the left (a row of chips in a narrow window). Up and down go through them.
+- **Search finds a setting in any category**, listed under its category's name, with how many
+  match beside each category in the list.
+- **Settings › Memory** has everything about how memory works: learning, sharing, reviewing
+  everything learned, the learning model, the projects it doesn't learn from, tidying, export and
+  import, and forgetting everything. The gear on the Memory page goes there.
+- Links into Settings land on the right category: About in the account menu opens Updates &
+  about, GitHub sync's buttons open Sync, and a folder's "Sessions folder settings" opens Agents.
+
+### Memory
+
+- **Notes, Learned and Review.** Review, counted on its tab and in the sidebar, has what waits for
+  a yes or no: new memories (Accept, Edit, Dismiss), suggested updates and approval rules, and
+  **Accept all**.
+- **Learned shows the memory you pick beside the list**: where it came from (with a link to the
+  conversation), when agents last used it, how sure learning is, and its history, with Pin, Edit
+  and Delete. Up and down go through the list. In a narrow window it opens in place, as before.
+
+### Missions
+
+- **A board**: Ideas (with the capture box at its top), In progress, Ready for review and Done.
+  Drag a card to another column to move it along, or onto a session in the sidebar to hand it
+  over, as before. Done shows the latest five, and Show all the rest. The arrow keys go between
+  cards and columns.
+- In a window too narrow for four columns, it's the list by status.
+
+### Customize
+
+- **One page for what your agents work with**, in the sidebar in place of MCP servers and
+  Plugins: **MCP servers** (pick one to see its details beside the list), **Plugins**, **Prompts**
+  (moved from Settings, with the parts you fill in) and, new, **Agents & skills**: the custom
+  agents and skills the session in front can use, where each comes from (a plugin, the repository,
+  your config), with **Work as** and **Use**.
+- Agents can open a tab for you: the page setting takes `mcp`, `plugins`, `prompts`, `skills` or
+  `customize`.
+
+### Also
+
+- In the collapsed sidebar, a session's initial takes a dragged mission or files, like its row.
+- Esc goes back to your session from a page even when nothing on the page has the keyboard.
+
 ## 0.7.0 — 2026-12-11
 
 The second part of a calmer Graysense, after Claude and the Codex and Claude Code apps: one

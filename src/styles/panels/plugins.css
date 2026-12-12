@@ -1,19 +1,16 @@
-/* Plugins panel: installed plugins, and marketplaces to discover more. */
+/* Customize › Plugins: installed plugins, and marketplaces to discover more. */
 
-.plg-tabs > .seg {
+/* Installed or Discover, beside the search. */
+.plg-bar {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
 }
 
-.plg-tabs > .seg > button {
+.plg-bar > .plg-search {
   flex: 1;
-  justify-content: center;
-}
-
-.plg-tab-count {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .plg-search > .input {
@@ -333,7 +330,7 @@
   font-size: inherit;
 }
 
-/* ------------------------------------------------------------------ add forms, errors, footnote */
+/* ------------------------------------------------------------------ add forms and errors */
 
 .plg-add {
   margin-top: 8px;
@@ -395,20 +392,4 @@
   line-height: 1.45;
   color: var(--text-dim);
   overflow-wrap: anywhere;
-}
-
-.plg-foot {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 18px 6px 4px;
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--text-faint);
-}
-
-.plg-foot .codicon {
-  margin-top: 1px;
-  font-size: 13px;
-  color: var(--accent);
 }

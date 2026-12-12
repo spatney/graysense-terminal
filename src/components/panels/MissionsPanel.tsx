@@ -1,18 +1,23 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { act, goTo, openSession, pickFolder } from '../../lib/api';
 import { startMissionDrag, useDrag } from '../../lib/drag';
 import { ago, baseName } from '../../lib/format';
 import { useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
+import { PageHead, usePageNarrow } from '../PageHead';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
 
-const SECTIONS: { status: MissionStatus; label: string }[] = [
-  { status: 'active', label: 'In progress' },
-  { status: 'review', label: 'Ready for review' },
-  { status: 'idea', label: 'Ideas' },
-  { status: 'done', label: 'Done' },
-];
+const LABELS: Record<MissionStatus, string> = { idea: 'Ideas', active: 'In progress', review: 'Ready for review', done: 'Done' };
+
+/** A narrow page's list, top to bottom: what's under way first. */
+const SECTIONS: MissionStatus[] = ['active', 'review', 'idea', 'done'];
+
+/** The board's columns, left to right: the way a mission goes. */
+const COLUMNS: MissionStatus[] = ['idea', 'active', 'review', 'done'];
+
+/** Done shows this many (the latest) until you ask for all of them. */
+const DONE_SHOWN = 5;
 
 const MARKS: { status: MissionStatus; label: string; icon: string }[] = [
   { status: 'idea', label: 'Mark as idea', icon: 'lightbulb' },
@@ -21,12 +26,16 @@ const MARKS: { status: MissionStatus; label: string; icon: string }[] = [
   { status: 'done', label: 'Mark as done', icon: 'pass' },
 ];
 
-const HINT_KEY = 'gs-missions-drag-hint';
+/** Dismissed with "Got it" or by handing an idea over (the board's hint, which also says cards move between columns). */
+const HINT_KEY = 'gs-missions-board-hint';
 const COLLAPSED_KEY = 'gs-missions-collapsed';
 
 /** The capture request last handled. Module-level: Ctrl+Shift+I asks before this panel has mounted
  * (or loaded: one asked for before then is handled when it mounts). */
 let seenCaptureTick = 0;
+
+/** A card on its way to another column: there it's a new element, so the keyboard follows it. */
+let follow: { id: number; status: MissionStatus } | null = null;
 
 function readPref(key: string): string | null {
   try {
@@ -47,7 +56,7 @@ function writePref(key: string, value: string) {
 function loadCollapsed(): Set<MissionStatus> {
   try {
     const v: unknown = JSON.parse(readPref(COLLAPSED_KEY) ?? 'null');
-    if (Array.isArray(v)) return new Set(SECTIONS.map((s) => s.status).filter((s) => v.includes(s)));
+    if (Array.isArray(v)) return new Set(SECTIONS.filter((s) => v.includes(s)));
   } catch {
     // A malformed value falls back to the default.
   }
@@ -119,26 +128,66 @@ async function chooseFolder(m: MissionDto) {
 }
 
 function setStatus(m: MissionDto, status: MissionStatus) {
-  if (m.status !== status) void act({ type: 'missionStatus', id: m.id, status });
+  if (m.status === status) return;
+  follow = { id: m.id, status };
+  void act({ type: 'missionStatus', id: m.id, status });
 }
 
 const cardsIn = (root: Element | null) => Array.from(root?.querySelectorAll<HTMLElement>('[data-msn-card][tabindex]') ?? []);
 
-/** The card to focus once this one is gone. */
+/** The card to focus once this one is gone: the next in its column (or list), else the one before. */
 function neighbour(el: HTMLElement): HTMLElement | null {
-  const cards = cardsIn(el.closest('.msn-body'));
+  const cards = cardsIn(el.closest('.msn-col, .msn-stack'));
   const i = cards.indexOf(el);
   return cards[i + 1] ?? cards[i - 1] ?? null;
 }
 
+/**
+ * Missions marked done while the page is open, the latest first. Done shows them at its top: the
+ * list is in the order missions were made, which could leave one just finished out of its five.
+ */
+function useJustDone(missions: MissionDto[]): number[] {
+  const [seen, setSeen] = useState(missions);
+  const [ids, setIds] = useState<number[]>([]);
+  if (missions !== seen) {
+    const was = new Map(seen.map((m) => [m.id, m.status]));
+    const now = missions.filter((m) => m.status === 'done' && was.has(m.id) && was.get(m.id) !== 'done').map((m) => m.id);
+    setSeen(missions);
+    if (now.length) setIds((d) => [...now, ...d.filter((id) => !now.includes(id))]);
+  }
+  return ids;
+}
+
 // ------------------------------------------------------------------ capture
 
-function Capture({ onAdded }: { onAdded: (id: number) => void }) {
-  const [text, setText] = useState('');
-  const [dir, setDir] = useState<string | null>(null);
+/** The capture box's idea, kept while the page switches between the board and the list (each has a box of its own). */
+interface Draft {
+  text: string;
+  dir: string | null;
+  /** The box had the keyboard when it went. */
+  focused: boolean;
+}
+
+function Capture({ draft, onAdded }: { draft: RefObject<Draft>; onAdded: (id: number) => void }) {
+  const [text, setText] = useState(draft.current.text);
+  const [dir, setDir] = useState(draft.current.dir);
   const ref = useRef<HTMLTextAreaElement>(null);
   const tick = useUi((s) => s.captureTick);
   useAutosize(ref, text, 220);
+
+  useEffect(() => {
+    draft.current.text = text;
+    draft.current.dir = dir;
+  }, [draft, text, dir]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (draft.current.focused) el?.focus({ preventScroll: true });
+    return () => {
+      // Still on the page here (a layout effect's cleanup runs before its element goes).
+      draft.current.focused = !!el && document.activeElement === el;
+    };
+  }, [draft]);
 
   useEffect(() => {
     if (tick === seenCaptureTick) return;
@@ -193,6 +242,7 @@ function Capture({ onAdded }: { onAdded: (id: number) => void }) {
         rows={2}
         placeholder="Capture an idea…"
         aria-label="Capture an idea"
+        data-autofocus
         onChange={(e) => setText(e.target.value)}
         onKeyDown={keys}
       />
@@ -319,9 +369,10 @@ function MissionCard({ m, bay, sendTo, fresh, onDelegated }: CardProps) {
 
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as Element).closest('button, a, input, textarea')) return;
-    startMissionDrag(e, m.id, m.title, (target) => {
+    startMissionDrag(e, m, (to) => {
+      if ('status' in to) return setStatus(m, to.status);
       onDelegated();
-      void act({ type: 'missionDelegate', id: m.id, bay: target });
+      void act({ type: 'missionDelegate', id: m.id, bay: to.bay });
     });
   };
 
@@ -478,24 +529,52 @@ function MissionEditor({ m, onClose }: { m: MissionDto; onClose: () => void }) {
   );
 }
 
-// ------------------------------------------------------------------ panel
+// ------------------------------------------------------------------ page
 
+/** A column of the board. A card dragged over it from another column shows it's where it would land. */
+function Column({ status, count, children }: { status: MissionStatus; count: number; children: ReactNode }) {
+  const id = useId();
+  const drop = useDrag((s) => s.mission?.overCol === status);
+  return (
+    <section className={`msn-col${drop ? ' drop' : ''}`} data-msn-col={status} aria-labelledby={id}>
+      <header className="msn-col-head">
+        <span className={`msn-sec-dot ${status}`} />
+        <h2 id={id}>{LABELS[status]}</h2>
+        {count > 0 && <span className="msn-sec-count">{count}</span>}
+      </header>
+      <div className="msn-col-body">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * The Missions page: a board of four columns that cards move along by drag, or on a narrow page the
+ * list by status. A card dragged onto a session in the sidebar goes to that session.
+ */
 export function MissionsPanel() {
   useTick(30_000);
+  const narrow = usePageNarrow();
   const missions = useUi((s) => s.missions);
   const bays = useUi((s) => s.bays);
   const focusedId = useUi((s) => s.app?.focused ?? null);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [hintSeen, setHintSeen] = useState(() => readPref(HINT_KEY) === '1');
   const [fresh, setFresh] = useState<number | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const [allDone, setAllDone] = useState(false);
+  const justDone = useJustDone(missions);
+  const draft = useRef<Draft>({ text: '', dir: null, focused: false });
+  const rootRef = useRef<HTMLDivElement>(null);
   const scrolledTo = useRef<number | null>(null);
 
   const groups = useMemo(() => {
     const g: Record<MissionStatus, MissionDto[]> = { active: [], review: [], idea: [], done: [] };
     for (const m of missions) ((g[m.status] as MissionDto[] | undefined) ?? g.idea).push(m);
+    if (justDone.length) {
+      const rank = new Map(justDone.map((id, i) => [id, i]));
+      g.done.sort((a, b) => (rank.get(a.id) ?? justDone.length) - (rank.get(b.id) ?? justDone.length));
+    }
     return g;
-  }, [missions]);
+  }, [missions, justDone]);
   const bayMap = useMemo(() => new Map(bays.map((b) => [b.id, b])), [bays]);
   const focusedAgent = bays.find((b) => b.id === focusedId && b.kind === 'agent' && !b.agent?.status.busy) ?? null;
 
@@ -510,11 +589,23 @@ export function MissionsPanel() {
   // Bring a just-captured idea into view once it arrives from the core.
   useEffect(() => {
     if (fresh == null || scrolledTo.current === fresh) return;
-    const el = bodyRef.current?.querySelector(`[data-msn-card="${fresh}"]`);
+    const el = rootRef.current?.querySelector(`[data-msn-card="${fresh}"]`);
     if (!el) return;
     scrolledTo.current = fresh;
     el.scrollIntoView({ block: 'nearest' });
   }, [fresh, missions]);
+
+  // A card that moved column once the core says so: the keyboard follows it, unless it went elsewhere meanwhile.
+  useLayoutEffect(() => {
+    const f = follow;
+    if (!f) return;
+    const m = missions.find((x) => x.id === f.id);
+    if (m && m.status !== f.status) return;
+    follow = null;
+    const el = m ? rootRef.current?.querySelector<HTMLElement>(`[data-msn-card="${m.id}"][tabindex]`) : null;
+    const now = document.activeElement;
+    if (el && (!now || now === document.body)) el.focus();
+  }, [missions]);
 
   const added = (id: number) => {
     setFresh(id);
@@ -539,86 +630,116 @@ export function MissionsPanel() {
     writePref(HINT_KEY, '1');
   };
 
+  // Up and down go through a column's cards (or the list's); left and right, to the next column that has any.
   const navigate = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const el = e.target as HTMLElement;
     if (!el.matches('[data-msn-card][tabindex]')) return;
-    const cards = cardsIn(e.currentTarget);
-    const next = cards[cards.indexOf(el) + (e.key === 'ArrowDown' ? 1 : -1)];
+    let next: HTMLElement | undefined;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const cards = cardsIn(el.closest('.msn-col, .msn-stack'));
+      next = cards[cards.indexOf(el) + (e.key === 'ArrowDown' ? 1 : -1)];
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const from = el.closest('.msn-col');
+      if (!from) return;
+      const cols = Array.from(e.currentTarget.querySelectorAll('.msn-col'));
+      const at = cardsIn(from).indexOf(el);
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      for (let i = cols.indexOf(from) + step; !next && i >= 0 && i < cols.length; i += step) {
+        const cards = cardsIn(cols[i]);
+        next = cards[Math.min(at, cards.length - 1)];
+      }
+    }
     if (next) {
       e.preventDefault();
       next.focus();
     }
   };
 
+  const card = (m: MissionDto) => {
+    const linked = m.bay != null ? bayMap.get(m.bay) : undefined;
+    return <MissionCard key={m.id} m={m} bay={linked?.kind === 'agent' ? linked : null} sendTo={focusedAgent && focusedAgent.id !== m.bay ? focusedAgent : null} fresh={fresh === m.id} onDelegated={seeHint} />;
+  };
+
   const open = missions.length - groups.done.length;
-  const rows: ReactNode[] = [];
-  for (const sec of SECTIONS) {
-    const list = groups[sec.status];
-    if (!list.length) continue;
-    const shut = collapsed.has(sec.status);
-    rows.push(
-      <button key={`sec-${sec.status}`} type="button" className="panel-section msn-sec" aria-expanded={!shut} onClick={() => toggle(sec.status)}>
-        <Icon name="chevron-right" className={`msn-sec-chev${shut ? '' : ' open'}`} />
-        <span className={`msn-sec-dot ${sec.status}`} />
-        <span className="section-label">{sec.label}</span>
-        <span className="msn-sec-count">{list.length}</span>
-      </button>,
+  const review = groups.review.length;
+  const head = <PageHead title="Missions" sub={open > 0 ? `${open} open${review > 0 ? ` · ${review} ready for review` : ''}` : undefined} />;
+  const hint = groups.idea.length > 0 && !hintSeen && (
+    <p className="pg-note msn-note">
+      <Icon name="info" />
+      <span>{narrow ? 'Drag an idea onto a session in the sidebar to hand it over.' : 'Drag an idea onto a session in the sidebar to hand it over, or between columns to move it along.'}</span>
+      <button type="button" className="link-btn" onClick={seeHint}>
+        Got it
+      </button>
+    </p>
+  );
+  const capture = <Capture draft={draft} onAdded={added} />;
+  const notice =
+    missions.length === 0 ? (
+      <div className="empty msn-empty">
+        <span className="msn-empty-icon">
+          <Icon name="rocket" />
+        </span>
+        <h4>Your idea board is empty</h4>
+        <p>Capture ideas as they come. Launch one in a new session, or drag it onto a session in the sidebar to hand it over.</p>
+      </div>
+    ) : (
+      open === 0 && (
+        <div className="msn-clear">
+          <Icon name="pass" />
+          <span>All caught up. Capture the next idea above.</span>
+        </div>
+      )
     );
-    if (shut) continue;
-    for (const m of list) {
-      const linked = m.bay != null ? bayMap.get(m.bay) : undefined;
+
+  if (narrow) {
+    const rows: ReactNode[] = [];
+    for (const status of SECTIONS) {
+      const list = groups[status];
+      if (!list.length) continue;
+      const shut = collapsed.has(status);
       rows.push(
-        <MissionCard
-          key={m.id}
-          m={m}
-          bay={linked?.kind === 'agent' ? linked : null}
-          sendTo={focusedAgent && focusedAgent.id !== m.bay ? focusedAgent : null}
-          fresh={fresh === m.id}
-          onDelegated={seeHint}
-        />,
+        <button key={`sec-${status}`} type="button" className="panel-section msn-sec" aria-expanded={!shut} onClick={() => toggle(status)}>
+          <Icon name="chevron-right" className={`msn-sec-chev${shut ? '' : ' open'}`} />
+          <span className={`msn-sec-dot ${status}`} />
+          <span className="section-label">{LABELS[status]}</span>
+          <span className="msn-sec-count">{list.length}</span>
+        </button>,
       );
+      if (!shut) rows.push(...list.map(card));
     }
+    return (
+      <div ref={rootRef} className="pg pg-missions">
+        {head}
+        <div className="pg-body">
+          <div className="msn-stack" onKeyDown={navigate}>
+            {capture}
+            {hint}
+            {notice}
+            {rows}
+          </div>
+        </div>
+      </div>
+    );
   }
 
+  const done = allDone ? groups.done : groups.done.slice(0, DONE_SHOWN);
   return (
-    <div className="panel msn-panel">
-      <div className="panel-head">
-        <h2>Missions</h2>
-        {open > 0 && <span className="msn-head-count">{open} open</span>}
-      </div>
-      <div className="panel-toolbar msn-toolbar">
-        <Capture onAdded={added} />
-        {groups.idea.length > 0 && !hintSeen && (
-          <div className="msn-hint">
-            <Icon name="info" />
-            <span className="grow">Drag an idea onto an agent to delegate it</span>
-            <button type="button" className="icon-btn sm" aria-label="Dismiss hint" data-tip="Got it" onClick={seeHint}>
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
-      </div>
-      <div ref={bodyRef} className="panel-body msn-body" onKeyDown={navigate}>
-        {missions.length === 0 ? (
-          <div className="empty msn-empty">
-            <span className="msn-empty-icon">
-              <Icon name="rocket" />
-            </span>
-            <h4>Your idea board is empty</h4>
-            <p>Capture ideas as they come. Launch one in a new session, or drag it onto an agent to delegate it.</p>
-          </div>
-        ) : (
-          <>
-            {open === 0 && (
-              <div className="msn-clear">
-                <Icon name="pass" />
-                <span>All caught up. Capture the next idea above.</span>
-              </div>
+    <div ref={rootRef} className="pg pg-missions">
+      {head}
+      {hint}
+      <div className="msn-board" onKeyDown={navigate}>
+        {COLUMNS.map((status) => (
+          <Column key={status} status={status} count={groups[status].length}>
+            {status === 'idea' && capture}
+            {status === 'idea' && notice}
+            {(status === 'done' ? done : groups[status]).map(card)}
+            {status === 'done' && groups.done.length > DONE_SHOWN && (
+              <button type="button" className="msn-col-more" aria-expanded={allDone} onClick={() => setAllDone((v) => !v)}>
+                {allDone ? 'Show fewer' : `Show all ${groups.done.length}`}
+              </button>
             )}
-            {rows}
-          </>
-        )}
+          </Column>
+        ))}
       </div>
     </div>
   );
@@ -626,7 +747,7 @@ export function MissionsPanel() {
 
 // ------------------------------------------------------------------ drag ghost
 
-/** The chip that follows the pointer while a mission is dragged onto a bay (mounted once, app-wide). */
+/** The chip that follows the pointer while a mission is dragged, onto a bay or along the board (mounted once, app-wide). */
 export function MissionDragGhost() {
   const drag = useDrag((s) => s.mission);
   const over = useUi((s) => (drag?.overBay != null ? (s.bays.find((b) => b.id === drag.overBay) ?? null) : null));

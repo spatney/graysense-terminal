@@ -30,6 +30,8 @@ export interface AgentChoice {
   id: string;
   name: string;
   description: string;
+  /** Where it comes from, in a word or two (its plugin, "repository", "your config"…). */
+  source?: string | null;
 }
 
 /** A skill you can ask for. */
@@ -38,6 +40,8 @@ export interface SkillChoice {
   description: string;
   /** What it takes. */
   hint: string | null;
+  /** Where it comes from, in a word or two (its plugin, "repository", "your config"…). */
+  source?: string | null;
 }
 
 /** What a session's calls to one model used. */
@@ -735,7 +739,7 @@ export interface ToastDto {
 }
 
 export type ThemeId = 'graphite' | 'carbon' | 'slate' | 'paper';
-export type PanelId = 'missions' | 'sessions' | 'memory' | 'mcp' | 'plugins' | 'settings';
+export type PanelId = 'missions' | 'sessions' | 'memory' | 'mcp' | 'plugins' | 'prompts' | 'skills' | 'settings';
 export type LayoutId = 'grid' | 'focus' | 'columns' | 'rows';
 export type ChatText = 'compact' | 'default' | 'large';
 

@@ -1,8 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { act, pickFolder, setSide } from '../../lib/api';
+import { createPortal } from 'react-dom';
+import { act, pickFolder, showCustomize } from '../../lib/api';
 import { plural } from '../../lib/format';
 import { dismissToast, type LocalToast, openOverlay, useUi } from '../../lib/store';
 import type { Action, McpServerDto, McpToolDto, Result } from '../../lib/types';
+import { usePageNarrow } from '../PageHead';
 import { copyText, Icon, type MenuItem, Modal, Seg, showMenu, Toggle, useAutosize } from '../ui';
 
 type Json = Record<string, unknown>;
@@ -32,6 +34,17 @@ const SOURCES: Record<string, { label: string; tip: string }> = {
 const ORDER = Object.keys(SOURCES);
 const rank = (src: string) => (ORDER.includes(src) ? ORDER.indexOf(src) : ORDER.length);
 const sourceLabel = (src: string) => SOURCES[src]?.label ?? humanize(src);
+
+/** Where one server comes from, after its state in its details ("Connected · 21 tools · …"). */
+const FROM: Record<string, string> = {
+  user: 'in your Copilot config, for every folder',
+  workspace: 'in this folder’s MCP config',
+  plugin: 'from a plugin',
+  account: 'from your GitHub account',
+  managed: 'set up by your organization',
+  builtin: 'built into Copilot',
+  session: 'in the agent’s session only',
+};
 
 const KIND_TIP: Record<Kind, string> = {
   local: 'Runs a command on this computer',
@@ -464,7 +477,8 @@ interface EditorInit {
 const NEW_SERVER: EditorInit = { original: null, name: '', config: {} };
 
 interface Ctl {
-  toggleOpen: (name: string) => void;
+  /** A row was clicked: narrow, its details open or close under it; wide, they show beside the list. */
+  pick: (name: string) => void;
   setEnabled: (name: string, on: boolean) => void;
   loadTools: (name: string) => void;
   lifecycle: (name: string, op: Op) => void;
@@ -478,13 +492,23 @@ function targetAgent(s: Ui): number | null {
   return (agents.find((b) => b.id === s.app?.focused) ?? agents[0])?.id ?? null;
 }
 
-export function McpPanel() {
+/** The server shown beside the list last: it's shown again when you come back. */
+let lastPicked: string | null = null;
+
+/**
+ * Customize › MCP servers: the servers grouped by where their config lives, with live status from
+ * the focused agent's session. A wide page shows the picked server's details beside the list; a
+ * narrow one opens a server's details in place, under it. Its buttons go in the page head (`actions`).
+ */
+export function McpPanel({ actions }: { actions: HTMLElement | null }) {
+  const narrow = usePageNarrow();
   const mcp = useUi((s) => s.mcp);
   const target = useUi(targetAgent);
   const liveTitle = useUi((s) => (s.mcp?.liveBay == null ? null : (s.bays.find((b) => b.id === s.mcp?.liveBay)?.title ?? null)));
   const hasAgent = target !== null;
   const live = liveTitle !== null;
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [picked, setPicked] = useState(lastPicked);
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const [flip, setFlip] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<Record<string, string>>({});
@@ -518,6 +542,14 @@ export function McpPanel() {
     for (const s of list ?? []) by.set(s.source, [...(by.get(s.source) ?? []), s]);
     return [...by].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
   }, [list]);
+  // The one picked, or (none was, or it's gone) the first.
+  const listed = groups.flatMap(([, items]) => items);
+  const current = listed.find((s) => s.name === picked) ?? listed[0] ?? null;
+
+  const pick = (name: string) => {
+    lastPicked = name;
+    setPicked(name);
+  };
 
   const run = async (name: string, label: string, action: Action) => {
     setBusy((b) => ({ ...b, [name]: label }));
@@ -546,7 +578,7 @@ export function McpPanel() {
     });
 
   const ctl: Ctl = {
-    toggleOpen: (name) => setOpen((o) => toggled(o, name)),
+    pick: (name) => (narrow ? setOpen((o) => toggled(o, name)) : pick(name)),
     setEnabled: (name, on) => void setEnabled(name, on),
     loadTools: (name) => {
       setAsked((a) => new Set(a).add(name));
@@ -571,88 +603,118 @@ export function McpPanel() {
   };
 
   const closeEditor = useCallback(() => setEditor(null), []);
+  const propsOf = (s: McpServerDto): ServerProps => ({ s, live, hasAgent, enabled: flip[s.name] ?? s.enabled, busy: busy[s.name], tools: tools.get(s.name), asked: asked.has(s.name), ctl });
+
+  // Wide, up and down go through the servers, showing each.
+  const listKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (narrow || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.mcp-hit'));
+    const at = rows.indexOf(e.target as HTMLElement);
+    const next = at < 0 ? undefined : rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (!next?.dataset.server) return;
+    e.preventDefault();
+    next.focus();
+    pick(next.dataset.server);
+  };
+
+  const hint = !hasAgent ? 'Open an agent to see live status and tools.' : live ? `Live status from “${liveTitle}”.` : mcp?.loading ? 'Checking live status…' : 'Live status shows once the agent is ready.';
+  const foot = <p className="pg-foot">Agents can add and manage servers too — just ask.</p>;
 
   let body: ReactNode;
   if (!servers) {
     body = (
-      <div className="mcp-loading" role="status">
-        <span className="spinner sm" />
-        Loading servers…
+      <div className="pg-col">
+        <div className="mcp-loading" role="status">
+          <span className="spinner sm" />
+          Loading servers…
+        </div>
+        {foot}
       </div>
     );
   } else if ('Err' in servers) {
-    body = <Problem title="Couldn't load MCP servers" detail={servers.Err} onRetry={refresh} />;
+    body = (
+      <div className="pg-col">
+        <Problem title="Couldn't load MCP servers" detail={servers.Err} onRetry={refresh} />
+        {foot}
+      </div>
+    );
   } else if (!servers.Ok.length) {
     body = (
-      <div className="empty">
-        <Icon name="server-process" />
-        <h4>No MCP servers yet</h4>
-        <p>MCP servers give agents more tools, like searching docs or reading an issue tracker. Some show interactive apps right in the chat.</p>
-        <div className="mcp-empty-actions">
-          <button type="button" className="btn primary sm" onClick={() => setEditor(NEW_SERVER)}>
-            <Icon name="add" />
-            Add server
-          </button>
-          <button type="button" className="btn ghost sm" onClick={() => setEditor({ original: null, name: 'mcp-apps-demo', config: demoConfig() })}>
-            Try the MCP Apps demo
-          </button>
+      <div className="pg-col">
+        <div className="empty">
+          <Icon name="server-process" />
+          <h4>No MCP servers yet</h4>
+          <p>MCP servers give agents more tools, like searching docs or reading an issue tracker. Some show interactive apps right in the chat.</p>
+          <div className="mcp-empty-actions">
+            <button type="button" className="btn primary sm" onClick={() => setEditor(NEW_SERVER)}>
+              <Icon name="add" />
+              Add server
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => setEditor({ original: null, name: 'mcp-apps-demo', config: demoConfig() })}>
+              Try the MCP Apps demo
+            </button>
+          </div>
         </div>
+        {foot}
       </div>
     );
   } else {
-    body = groups.map(([source, items]) => (
-      <section key={source} aria-label={sourceLabel(source)}>
-        <div className="panel-section">
-          <span className="section-label">
-            <span data-tip={SOURCES[source]?.tip}>{sourceLabel(source)}</span>
-          </span>
-          <span className="mcp-count">{items.length}</span>
-        </div>
-        {items.map((s) => (
-          <ServerItem key={s.name} s={s} open={open.has(s.name)} live={live} hasAgent={hasAgent} enabled={flip[s.name] ?? s.enabled} busy={busy[s.name]} tools={tools.get(s.name)} asked={asked.has(s.name)} ctl={ctl} />
-        ))}
-      </section>
-    ));
-  }
-
-  const hint = !hasAgent ? 'Open an agent to see live status and tools.' : live ? `Live status from “${liveTitle}”.` : mcp?.loading ? 'Checking live status…' : 'Live status shows once the agent is ready.';
-
-  return (
-    <div className="panel mcp">
-      <div className="panel-head">
-        <h2>MCP servers</h2>
-        <button type="button" className="icon-btn" data-tip="Refresh" aria-label="Refresh" aria-busy={!!mcp?.loading} onClick={refresh}>
-          {mcp?.loading ? <span className="spinner sm" /> : <Icon name="refresh" />}
-        </button>
-        <button type="button" className="icon-btn" data-tip="Add server" aria-label="Add server" onClick={() => setEditor(NEW_SERVER)}>
-          <Icon name="add" />
-        </button>
-      </div>
-      {!!list?.length && (
-        <div className="panel-toolbar">
+    body = (
+      <div className="pg-split">
+        <div className="pg-list mcp-list" onKeyDown={listKeys}>
           <p className={`mcp-hint ${live ? 'live' : ''}`}>
             <Icon name={live ? 'pulse' : 'info'} />
             <span>{hint} Changes apply to new sessions.</span>
           </p>
+          {groups.map(([source, items]) => (
+            <section key={source} aria-label={sourceLabel(source)}>
+              <div className="panel-section">
+                <span className="section-label">
+                  <span data-tip={SOURCES[source]?.tip}>{sourceLabel(source)}</span>
+                </span>
+                <span className="mcp-count">{items.length}</span>
+              </div>
+              {items.map((s) => (
+                <ServerItem key={s.name} {...propsOf(s)} {...(narrow ? { open: open.has(s.name) } : { picked: s.name === current?.name })} />
+              ))}
+            </section>
+          ))}
+          {foot}
         </div>
-      )}
-      <div className="panel-body mcp-list">
-        {body}
-        <p className="mcp-foot">
-          <Icon name="sparkle" />
-          <span>Agents can add and manage servers too — just ask.</span>
-        </p>
+        {!narrow && current && (
+          <div className="pg-detail">
+            <ServerDetail key={current.name} {...propsOf(current)} />
+          </div>
+        )}
       </div>
-      {editor && <ServerEditor init={editor} taken={taken} onClose={closeEditor} />}
-    </div>
+    );
+  }
+
+  return (
+    <>
+      {actions &&
+        createPortal(
+          <>
+            <button type="button" className="icon-btn" data-tip="Refresh" aria-label="Refresh servers" aria-busy={!!mcp?.loading} onClick={refresh}>
+              {mcp?.loading ? <span className="spinner sm" /> : <Icon name="refresh" />}
+            </button>
+            <button type="button" className="btn sm primary" onClick={() => setEditor(NEW_SERVER)}>
+              <Icon name="add" />
+              Add server
+            </button>
+          </>,
+          actions,
+        )}
+      <div className="pg-body mcp">{body}</div>
+      {editor && <ServerEditor init={editor} taken={taken} onSaved={pick} onClose={closeEditor} />}
+    </>
   );
 }
 
 // ------------------------------------------------------------------ server rows
 
-interface ItemProps {
+interface ServerProps {
   s: McpServerDto;
-  open: boolean;
   live: boolean;
   hasAgent: boolean;
   /** Enabled, as the user last set it (before the core confirms). */
@@ -664,16 +726,32 @@ interface ItemProps {
   ctl: Ctl;
 }
 
-function ServerItem(props: ItemProps) {
-  const { s, open, live, enabled, busy, tools, ctl } = props;
+/** How a server is doing, and how many tools it has once it's connected and they've loaded. */
+function stateOf({ s, live, enabled, busy, tools }: ServerProps) {
   const st = look(s, live, enabled, busy);
+  return { ...st, count: st.tone === 'ok' && tools && 'Ok' in tools ? tools.Ok.length : null };
+}
+
+/** Turns a server on or off for new sessions. One running only in the agent's session has no config to change. */
+function EnabledSwitch({ s, enabled, busy, ctl }: ServerProps) {
+  if (s.source === 'session') return null;
+  return (
+    <span className="mcp-switch" data-tip={enabled ? 'Turn off for new sessions' : 'Turn on for new sessions'}>
+      <Toggle on={enabled} onChange={(on) => ctl.setEnabled(s.name, on)} label={s.name} disabled={busy === REMOVING} />
+    </span>
+  );
+}
+
+/** A server in the list. Narrow, it `open`s to show its details under it; wide, the one `picked` has them beside the list. */
+function ServerItem({ open, picked, ...props }: ServerProps & { open?: boolean; picked?: boolean }) {
+  const { s, enabled, busy, ctl } = props;
+  const st = stateOf(props);
   const kind = kindOf(s.config);
-  const count = st.tone === 'ok' && tools && 'Ok' in tools ? tools.Ok.length : null;
   const summary = st.text ? null : s.plugin ? `From ${s.plugin}` : summaryOf(s.config);
-  const sub = count !== null ? `${st.text} · ${plural(count, 'tool')}` : (st.text ?? summary);
+  const sub = st.count !== null ? `${st.text} · ${plural(st.count, 'tool')}` : (st.text ?? summary);
   const tone = st.tone === 'danger' || st.tone === 'warn' ? st.tone : '';
   return (
-    <div className={`mcp-server ${open ? 'open' : ''} ${enabled ? '' : 'off'} ${busy === REMOVING ? 'removing' : ''}`}>
+    <div className={`mcp-server ${open ? 'open' : ''} ${picked ? 'sel' : ''} ${enabled ? '' : 'off'} ${busy === REMOVING ? 'removing' : ''}`}>
       <div
         className="list-row mcp-row"
         onContextMenu={(e) => {
@@ -681,7 +759,7 @@ function ServerItem(props: ItemProps) {
           showMenu(e, ctl.menu(s));
         }}
       >
-        <button type="button" className="mcp-hit" aria-expanded={open} onClick={() => ctl.toggleOpen(s.name)}>
+        <button type="button" className="mcp-hit" data-server={s.name} aria-expanded={open} aria-current={picked || undefined} onClick={() => ctl.pick(s.name)}>
           <Icon name="chevron-right" className="mcp-chev" />
           <span className={`dot ${DOT[st.tone]}`} />
           <span className="mcp-main">
@@ -696,18 +774,40 @@ function ServerItem(props: ItemProps) {
             {sub && <span className={`mcp-sub ellipsis ${tone} ${summary && !s.plugin ? 'mono' : ''}`}>{sub}</span>}
           </span>
         </button>
-        {s.source !== 'session' && (
-          <span className="mcp-switch" data-tip={enabled ? 'Turn off for new sessions' : 'Turn on for new sessions'}>
-            <Toggle on={enabled} onChange={(on) => ctl.setEnabled(s.name, on)} label={s.name} disabled={busy === REMOVING} />
-          </span>
-        )}
+        <EnabledSwitch {...props} />
       </div>
       {open && <Details {...props} />}
     </div>
   );
 }
 
-function Details({ s, live, hasAgent, enabled, busy, tools, asked, ctl }: ItemProps) {
+/** The server picked from the list, beside it: its name, state and switch, then its details. */
+function ServerDetail(props: ServerProps) {
+  const { s } = props;
+  const st = stateOf(props);
+  const kind = kindOf(s.config);
+  // What went wrong is in the details, under this line.
+  const state = st.tone === 'danger' ? 'Couldn’t start' : st.text;
+  const line = [state, st.count !== null && plural(st.count, 'tool'), s.plugin ? `from the ${s.plugin} plugin` : FROM[s.source]].filter(Boolean).join(' · ');
+  return (
+    <div className="pg-detail-inner">
+      <div className="cz-detail-head">
+        <span className={`dot ${DOT[st.tone]}`} />
+        <h2 className="ellipsis">{s.name}</h2>
+        {kind && (
+          <span className="mcp-kind" data-tip={KIND_TIP[kind]}>
+            {kind}
+          </span>
+        )}
+        <EnabledSwitch {...props} />
+      </div>
+      {line && <p className="cz-detail-sub">{line[0].toUpperCase() + line.slice(1)}</p>}
+      <Details {...props} />
+    </div>
+  );
+}
+
+function Details({ s, live, hasAgent, enabled, busy, tools, asked, ctl }: ServerProps) {
   const cfg = isObj(s.config) ? s.config : null;
   const kind = kindOf(cfg);
   const status = live ? s.status : null;
@@ -867,7 +967,7 @@ function Details({ s, live, hasAgent, enabled, busy, tools, asked, ctl }: ItemPr
             {s.plugin && (
               <>
                 {' '}
-                <button type="button" className="link-btn" onClick={() => void setSide('plugins')}>
+                <button type="button" className="link-btn" onClick={() => void showCustomize('plugins')}>
                   Manage plugins
                 </button>
               </>
@@ -977,7 +1077,8 @@ function Field({ id, label, optional, hint, error, children }: { id?: string; la
 
 const JSON_PLACEHOLDER = '{\n  "type": "local",\n  "command": "npx",\n  "args": ["-y", "@scope/server"],\n  "tools": ["*"]\n}';
 
-function ServerEditor({ init, taken, onClose }: { init: EditorInit; taken: ReadonlySet<string>; onClose: () => void }) {
+/** Adds a server, or (`init.original`) changes one. `onSaved`: the name it was saved under. */
+function ServerEditor({ init, taken, onSaved, onClose }: { init: EditorInit; taken: ReadonlySet<string>; onSaved: (name: string) => void; onClose: () => void }) {
   const id = useId();
   const start = useMemo(() => draftOf(init.name, init.config), [init]);
   const [draft, setDraft] = useState<Draft>(start.draft);
@@ -1074,6 +1175,7 @@ function ServerEditor({ init, taken, onClose }: { init: EditorInit; taken: Reado
     }
     // A new name is a new server: the old one goes once the new one saved.
     if (editing && init.original !== name) void act({ type: 'mcpRemove', name: init.original! });
+    onSaved(name);
     if (alive.current) onClose();
   };
 

@@ -1,43 +1,6 @@
-/* Memory panel: the Notes | Learned header, settings, and the Learned tab (filters, review inbox,
-   memory cards, inline editor). Notes has its own sheet (notes.css). */
-
-/* ------------------------------------------------------------------ header */
-
-.mem-panel .mem-head {
-  gap: 2px;
-  /* The title steps aside when the panel is too narrow for it (see the container query below). */
-  container-type: inline-size;
-}
-
-.mem-panel .mem-head h2 {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-right: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mem-panel .mem-head .seg {
-  flex: none;
-  padding: 2px;
-}
-
-.mem-panel .mem-head .seg > button {
-  height: 22px;
-  padding: 0 7px;
-  font-size: 11.5px;
-}
-
-.mem-panel .mem-head .seg .count {
-  min-width: 15px;
-  height: 15px;
-  font-size: 9.5px;
-}
-
-.mem-head-btn {
-  width: 26px;
-  height: 26px;
-}
+/* Memory: the Learned and Review tabs' cards (filters, memory cards, the inline editor, details) and
+   the master switch in the page head. Notes has its own sheet (notes.css); pages.css lays out the
+   page. */
 
 .mem-master {
   display: inline-flex;
@@ -46,82 +9,7 @@
   margin: 0 3px;
 }
 
-@container (max-width: 315px) {
-  .mem-panel .mem-head h2 {
-    display: none;
-  }
-}
-
-/* ------------------------------------------------------------------ settings */
-
-.mem-settings {
-  flex: none;
-  max-height: 50%;
-  overflow-y: auto;
-  margin: 0 8px 10px;
-  padding: 2px 12px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--elev);
-  animation: popIn 0.16s var(--ease-out) both;
-}
-
-.mem-set-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 0;
-  cursor: pointer;
-}
-
-.mem-set-row + .mem-set-row {
-  border-top: 1px solid var(--border-soft);
-}
-
-.mem-set-row.mem-disabled {
-  cursor: default;
-}
-
-.mem-set-row.mem-disabled .mem-set-text,
-.mem-set-field.mem-disabled,
-.mem-set-tidy.mem-disabled {
-  opacity: 0.55;
-}
-
-.mem-set-tidy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 0 0 12px;
-}
-
-.mem-set-projects {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mem-set-projects li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-  font-size: 12.5px;
-  color: var(--text);
-}
-
-.mem-set-projects li > .ellipsis {
-  flex: 1;
-  min-width: 0;
-}
-
-.mem-set-projects .codicon {
-  color: var(--text-faint);
-}
+/* ------------------------------------------------------------------ learning in a project */
 
 .mem-project-learn {
   display: flex;
@@ -145,10 +33,6 @@
   color: var(--text-faint);
 }
 
-.mem-set-row .toggle {
-  margin-top: 1px;
-}
-
 .mem-set-text {
   flex: 1;
   min-width: 0;
@@ -167,52 +51,6 @@
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--text-faint);
-}
-
-.mem-set-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 0 12px;
-  border-top: 1px solid var(--border-soft);
-}
-
-.mem-panel .mem-set-field .select {
-  height: 30px;
-  min-height: 30px;
-  padding-top: 0;
-  padding-bottom: 0;
-  font-size: 12.5px;
-}
-
-.mem-set-data {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-soft);
-}
-
-.mem-set-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.mem-set-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 12px 0 0;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-faint);
-}
-
-.mem-set-note .codicon {
-  margin-top: 1px;
-  font-size: 12px;
 }
 
 /* ------------------------------------------------------------------ learned tab */
@@ -576,6 +414,23 @@
 
 .mem-flag.mem-warn {
   color: var(--warn);
+}
+
+/* Learned: a suggestion waits on the Review tab. */
+.mem-flag-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.mem-flag-link:hover {
+  text-decoration: underline;
+}
+
+.mem-flag-link .codicon-chevron-right {
+  font-size: 11px;
 }
 
 /* The text toggles the details; it reaches a little past its box so the focus ring has room. */
@@ -1051,7 +906,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mem-settings,
   .mem-learned,
   .mem-editor,
   .mem-details,

@@ -1154,11 +1154,14 @@ impl Core {
         focused.or_else(|| self.bays.iter().find(|b| matches!(b.kind, BayKind::Agent(_))).map(|b| b.id))
     }
 
-    /// Reload what the open side panel shows.
+    /// Reload what the open page shows. Customize's tabs show counts of servers and plugins, so it
+    /// loads both.
     pub fn refresh_side(&mut self) {
         match self.settings.side_panel {
-            Some(SidePanel::Mcp) => self.refresh_mcp(),
-            Some(SidePanel::Plugins) => self.backend.send(Cmd::Plugin(PluginCmd::Refresh)),
+            Some(p) if p.customize() => {
+                self.refresh_mcp();
+                self.backend.send(Cmd::Plugin(PluginCmd::Refresh));
+            }
             Some(SidePanel::Sessions) => self.backend.send(Cmd::ListSessions),
             _ => {}
         }
@@ -1272,7 +1275,8 @@ impl Core {
 
     /// Apply settings that changed (from the UI or an agent).
     pub fn settings_changed(&mut self, before: &Settings) {
-        if self.settings.side_panel != before.side_panel {
+        // Moving between Customize's tabs isn't opening a page.
+        if SidePanel::page(self.settings.side_panel) != SidePanel::page(before.side_panel) {
             self.refresh_side();
         }
         if self.settings.layout != before.layout {
@@ -1372,7 +1376,7 @@ impl Core {
                     }
                 }
                 self.dirty.sessions = true;
-                if self.settings.side_panel == Some(SidePanel::Mcp) {
+                if self.settings.side_panel.is_some_and(SidePanel::customize) {
                     self.refresh_mcp();
                 }
             }
@@ -1722,7 +1726,7 @@ impl Core {
                     self.notify_os(bay, "Finished", reply, false);
                 }
                 Effect::McpChanged => {
-                    if self.settings.side_panel == Some(SidePanel::Mcp) && self.mcp_refresh_at.is_none() {
+                    if self.settings.side_panel.is_some_and(SidePanel::customize) && self.mcp_refresh_at.is_none() {
                         self.mcp_refresh_at = Some(Instant::now() + Duration::from_millis(400));
                     }
                 }

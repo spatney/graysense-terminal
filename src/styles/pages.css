@@ -1,0 +1,556 @@
+/* Pages: Missions, Memory, Customize and Settings in the main area. Each has a head (its title, a
+   line on where things stand, its actions, the way back) and, where it has more than one view,
+   tabs. Their rows and cards are the panels' own (settings.css, memory.css, missions.css, mcp.css,
+   plugins.css); this lays them out at full width. Under 860px (`NARROW_PAGE` in Page.tsx) a page
+   lays out as in a narrow window. */
+
+/* ------------------------------------------------------------------ frame */
+
+.pg {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  height: 64px;
+  padding: 0 14px 0 32px;
+}
+
+.pg-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pg-title h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.pg-sub {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* Views of one page: quiet tabs, the one you're on underlined in the text color. */
+.pg-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.pg-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.pg-tab:hover,
+.pg-tab.on {
+  color: var(--text);
+}
+
+.pg-tab.on::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.pg-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+.pg-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--elev-3);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-count.accent {
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+.pg-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* One readable column. */
+.pg-col {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 32px 64px;
+}
+
+.pg-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.pg-note > .codicon {
+  flex: none;
+  font-size: 14px;
+}
+
+.pg-note > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.pg-foot {
+  margin: 22px 0 0;
+  color: var(--text-faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* A list beside the one picked from it. */
+.pg-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.pg-split > .pg-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 12px 32px 20px;
+  border-right: 1px solid var(--border-soft);
+}
+
+.pg-split > .pg-detail {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 40px 48px;
+}
+
+.pg-detail-inner {
+  max-width: 680px;
+}
+
+.pg-detail-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ settings */
+
+/* Categories on the left (with the search), one category at a time beside them. */
+.pg-settings > .pg-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.set-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 24px 24px;
+}
+
+.set-nav .search-field {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.set-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.set-nav-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.set-nav-item.on {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.set-nav-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+.set-nav-item > .codicon {
+  font-size: 16px;
+}
+
+.set-nav-n {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-main {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.set-main-inner {
+  max-width: 740px;
+  padding: 2px 40px 64px 20px;
+}
+
+.set-main-inner h2 {
+  margin: 4px 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.set-lede {
+  margin: 0 0 20px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* Searching: what matches, from every category, under its name. */
+.set-found {
+  margin: 0 0 10px 4px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.pg-settings .set-row-control > .select {
+  max-width: 280px;
+}
+
+.set-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Memory is off: what's left doesn't apply. */
+.set-row.dim .set-row-text {
+  opacity: 0.6;
+}
+
+.set-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-projects li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.set-projects li > .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-projects .codicon {
+  color: var(--text-faint);
+}
+
+/* GitHub sync's line in Settings › Memory, as a row. */
+.set-row-custom > .syn-ptr {
+  margin: 0;
+  padding: 12px;
+  border-top: 0;
+}
+
+.set-row-custom > .syn-ptr .syn-ptr-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.set-row-custom > .syn-ptr .syn-ptr-desc:not(.warn) {
+  color: var(--set-desc);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ memory */
+
+/* Learned: the list scrolls under its search and filters, with the memory picked from it beside. */
+.pg-body.mem-fill {
+  overflow: hidden;
+}
+
+.pg-split > .pg-list.mem-learned {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.mem-learned > .mem-toolbar {
+  padding: 16px 12px 8px 20px;
+}
+
+.mem-learned > .mem-body {
+  padding: 0 12px 32px 20px;
+}
+
+/* Narrow: the list alone, a memory's details opening in place. */
+.mem-learned.mem-narrow {
+  width: 100%;
+  height: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.mem-narrow > .mem-toolbar {
+  padding: 12px 20px 8px;
+}
+
+.mem-narrow > .mem-body {
+  padding: 0 20px 32px;
+}
+
+.mem-card.sel {
+  border-color: var(--border-strong);
+  background: var(--active);
+}
+
+/* Its actions are beside the list. */
+.mem-card.sel .mem-actions {
+  display: none;
+}
+
+.mem-detail-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.mem-detail-kind > .codicon {
+  font-size: 15px;
+}
+
+.mem-detail-kind .mem-pin {
+  align-items: center;
+  gap: 4px;
+}
+
+.mem-detail .mem-flag-link {
+  margin: -4px 0 14px;
+  font-size: 12px;
+}
+
+.mem-detail-text {
+  margin: 10px 0 14px;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mem-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 22px;
+}
+
+.mem-detail-actions > .grow {
+  flex: 1;
+}
+
+.mem-detail-actions .mem-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.mem-detail-editor {
+  margin: 12px 0 22px;
+}
+
+.pg-detail .mem-details {
+  gap: 16px;
+  margin: 0;
+  padding-top: 18px;
+}
+
+.pg-detail .mem-facts {
+  gap: 6px 18px;
+  font-size: 12.5px;
+}
+
+/* Review: a column of decisions. */
+.pg-review .pg-note {
+  margin-bottom: 12px;
+}
+
+.pg-review .mem-list {
+  gap: 10px;
+}
+
+.pg-review .mem-card {
+  padding: 12px 14px 8px;
+}
+
+/* Notes: the shelf in a readable column. */
+.pg-notes .nts > .panel-toolbar {
+  padding: 0 0 8px;
+}
+
+.pg-notes .nts > .panel-body {
+  overflow: visible;
+  padding: 0;
+}
+
+/* ------------------------------------------------------------------ narrow pages */
+
+@container page (max-width: 860px) {
+  .pg-head {
+    padding-left: 20px;
+  }
+
+  .pg-tabs {
+    padding: 0 10px;
+  }
+
+  .pg-split {
+    display: block;
+    height: auto;
+    overflow-y: auto;
+  }
+
+  .pg-split > .pg-list {
+    padding: 12px 14px 32px;
+    border-right: 0;
+  }
+
+  .pg-col {
+    padding: 16px 20px 48px;
+  }
+
+  /* Settings: the categories wrap under the search box. */
+  .pg-settings > .pg-body {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .set-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex: none;
+    gap: 6px;
+    overflow: visible;
+    padding: 0 20px 14px;
+  }
+
+  .set-nav .search-field {
+    flex: 1 0 100%;
+    margin-bottom: 4px;
+  }
+
+  .set-nav-item {
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12.5px;
+  }
+
+  .set-nav-item.on {
+    border-color: var(--border-strong);
+  }
+
+  .set-nav-item > .codicon {
+    display: none;
+  }
+
+  .set-main {
+    overflow: visible;
+  }
+
+  .set-main-inner {
+    padding: 8px 20px 48px;
+  }
+}

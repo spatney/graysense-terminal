@@ -559,7 +559,7 @@ impl Core {
             }
             Action::LearnNow { bay } => {
                 if !self.settings.memory.learning() {
-                    return Err("Learning is off. Turn it on in Memory settings.".into());
+                    return Err("Learning is off. Turn it on in Settings › Memory.".into());
                 }
                 if let Some(v) = self.agent(bay).filter(|v| !self.settings.memory.learns_in(&v.project.key)) {
                     return Err(format!("Learning is off in {}. Turn it back on from the folder menu.", v.project.name));

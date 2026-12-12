@@ -6,8 +6,7 @@ import { loadHighlighter } from '../lib/highlight';
 const load = {
   missions: () => import('./panels/MissionsPanel'),
   memory: () => import('./panels/MemoryPanel'),
-  mcp: () => import('./panels/McpPanel'),
-  plugins: () => import('./panels/PluginsPanel'),
+  customize: () => import('./panels/CustomizePage'),
   settings: () => import('./panels/SettingsPanel'),
   terminal: () => import('./terminal/TerminalBay'),
   dock: () => import('./agent/Dock'),
@@ -17,8 +16,7 @@ const load = {
 export const MissionsPanel = lazy(() => load.missions().then((m) => ({ default: m.MissionsPanel })));
 export const MissionDragGhost = lazy(() => load.missions().then((m) => ({ default: m.MissionDragGhost })));
 export const MemoryPanel = lazy(() => load.memory().then((m) => ({ default: m.MemoryPanel })));
-export const McpPanel = lazy(() => load.mcp().then((m) => ({ default: m.McpPanel })));
-export const PluginsPanel = lazy(() => load.plugins().then((m) => ({ default: m.PluginsPanel })));
+export const CustomizePage = lazy(() => load.customize().then((m) => ({ default: m.CustomizePage })));
 export const SettingsPanel = lazy(() => load.settings().then((m) => ({ default: m.SettingsPanel })));
 export const TerminalBay = lazy(() => load.terminal().then((m) => ({ default: m.TerminalBay })));
 export const Dock = lazy(() => load.dock().then((m) => ({ default: m.Dock })));

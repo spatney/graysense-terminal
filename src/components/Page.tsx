@@ -1,12 +1,18 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { setSide } from '../lib/api';
 import { type PageId, pageOf } from '../lib/bays';
 import { isEditable } from '../lib/focus';
 import { focusComposer, useUi } from '../lib/store';
-import { McpPanel, MemoryPanel, MissionsPanel, PluginsPanel, SettingsPanel } from './lazy';
-import { Boundary, Icon } from './ui';
+import { CustomizePage, MemoryPanel, MissionsPanel, SettingsPanel } from './lazy';
+import { PageNarrow } from './PageHead';
+import { Boundary } from './ui';
 
-const TITLES: Record<PageId, string> = { missions: 'Missions', memory: 'Memory', mcp: 'MCP servers', plugins: 'Plugins', settings: 'Settings' };
+const TITLES: Record<PageId, string> = { missions: 'Missions', memory: 'Memory', customize: 'Customize', settings: 'Settings' };
+
+/** At this width and under, a page lays out as in a narrow window (pages.css says the same). */
+const NARROW_PAGE = 860;
+/** Under this width the missions board's four columns don't fit (missions.css: 4 × 220px, gaps and padding), so it shows its list. */
+const BOARD_MIN = 970;
 
 /**
  * A page in the main area, in place of the sessions (which stay open behind it). One you open (not
@@ -19,6 +25,17 @@ export function Page() {
   // What had the keyboard before a page opened, and the page shown last.
   const opener = useRef<Element | null>(null);
   const shown = useRef(page);
+  const [narrow, setNarrow] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setNarrow(page === 'missions' ? el.clientWidth < BOARD_MIN : el.clientWidth <= NARROW_PAGE);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [page]);
 
   useEffect(() => {
     const was = shown.current;
@@ -64,18 +81,16 @@ export function Page() {
         close();
       }}
     >
-      <button type="button" className="icon-btn page-close" aria-label="Back to the session" data-tip="Back to the session" data-keys="Esc" onClick={close}>
-        <Icon name="close" />
-      </button>
-      <Boundary key={page} label="This page">
-        <Suspense fallback={<div className="empty" style={{ flex: 1 }}><span className="spinner" /></div>}>
-          {page === 'missions' && <MissionsPanel />}
-          {page === 'memory' && <MemoryPanel />}
-          {page === 'mcp' && <McpPanel />}
-          {page === 'plugins' && <PluginsPanel />}
-          {page === 'settings' && <SettingsPanel />}
-        </Suspense>
-      </Boundary>
+      <PageNarrow.Provider value={narrow}>
+        <Boundary key={page} label="This page">
+          <Suspense fallback={<div className="empty" style={{ flex: 1 }}><span className="spinner" /></div>}>
+            {page === 'missions' && <MissionsPanel />}
+            {page === 'memory' && <MemoryPanel />}
+            {page === 'customize' && <CustomizePage />}
+            {page === 'settings' && <SettingsPanel />}
+          </Suspense>
+        </Boundary>
+      </PageNarrow.Provider>
     </section>
   );
 }

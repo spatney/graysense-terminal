@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { act, restartToUpdate, setSide } from '../lib/api';
+import { act, restartToUpdate, setSide, showSettings } from '../lib/api';
 import { agoLong, bytes, hostName, plural } from '../lib/format';
 import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
@@ -159,19 +159,14 @@ function AccountMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: () => 
       )}
       <div className="menu-sep" />
       {update?.phase === 'ready' && <Item icon="cloud-download" label="Restart to update" status={update.nextVersion ? `${update.nextVersion} is ready` : 'Ready'} accent autoFocus={!setupLabel} onClick={run(restartToUpdate)} />}
-      {update?.phase === 'downloading' && <Item icon="cloud-download" label="Downloading an update" status={`${Math.round((update.progress ?? 0) * 100)}%`} onClick={run(() => setSide('settings'))} />}
+      {update?.phase === 'downloading' && <Item icon="cloud-download" label="Downloading an update" status={`${Math.round((update.progress ?? 0) * 100)}%`} onClick={run(() => showSettings('updates'))} />}
       {s && sync && <Item icon={s.warn ? 'warning' : 'cloud'} label={sync.pending || sync.lastError ? 'GitHub sync' : 'Sync now'} status={s.text} warn={s.warn} onClick={run(() => (sync.pending || sync.lastError || sync.busy ? showSyncSettings() : act({ type: 'syncNow' })))} />}
       <Item icon="lightbulb-sparkle" label="Memory" status={memoryOn ? (learning > 0 ? 'On · learning' : 'On') : 'Off'} warn={!memoryOn} onClick={run(() => setSide('memory'))} />
       <div className="menu-sep" />
       <Item icon="settings-gear" label="Settings" hint="Ctrl+," onClick={run(() => setSide('settings'))} />
       <Item icon="keyboard" label="Keyboard shortcuts" hint="Ctrl+/" onClick={run(() => openOverlay({ kind: 'shortcuts' }))} />
       <Item icon="megaphone" label={`What’s new in ${app.version}`} onClick={run(() => openOverlay({ kind: 'whatsNew', version: app.version }))} />
-      <Item
-        icon="info"
-        label="About Graysense"
-        status={app.version}
-        onClick={run(() => setSide('settings').then(() => window.setTimeout(() => document.getElementById('settings-updates')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 90)))}
-      />
+      <Item icon="info" label="About Graysense" status={app.version} onClick={run(() => showSettings('updates'))} />
     </Popover>
   );
 }

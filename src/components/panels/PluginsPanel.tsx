@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { act, openLink } from '../../lib/api';
 import { plural } from '../../lib/format';
 import { type LocalToast, openOverlay, useUi } from '../../lib/store';
@@ -152,7 +153,8 @@ function Problem({ title, detail, onRetry }: { title: string; detail: string; on
 
 // ------------------------------------------------------------------ panel
 
-export function PluginsPanel() {
+/** Customize › Plugins: installed plugins, and marketplaces to discover more. Its refresh button goes in the page head (`actions`). */
+export function PluginsPanel({ actions }: { actions: HTMLElement | null }) {
   const data = useUi((s) => s.plugins);
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [query, setQuery] = useState('');
@@ -584,72 +586,62 @@ export function PluginsPanel() {
   }
 
   return (
-    <div className="panel plg">
-      <div className="panel-head">
-        <h2>Plugins</h2>
-        <button type="button" className="icon-btn" data-tip="Refresh" aria-label="Refresh plugins" aria-busy={refreshing} onClick={refresh}>
-          {refreshing ? <span className="spinner sm" /> : <Icon name="refresh" />}
-        </button>
-      </div>
-      <div className="panel-toolbar">
-        <div className="plg-tabs">
-          <Seg
-            value={tab}
-            onChange={setTab}
-            options={[
-              {
-                value: 'installed',
-                label: (
-                  <>
-                    Installed
-                    {!!mine?.length && <span className="plg-tab-count">{mine.length}</span>}
-                  </>
-                ),
-              },
-              { value: 'discover', label: 'Discover' },
-            ]}
-          />
-        </div>
-        <div className="search-field plg-search">
-          <Icon name="search" />
-          <input
-            ref={searchRef}
-            className="input"
-            value={query}
-            data-autofocus
-            placeholder="Search plugins"
-            aria-label="Search plugins"
-            spellCheck={false}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && query) {
-                e.stopPropagation();
-                setQuery('');
-              }
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="icon-btn sm plg-search-clear"
-              aria-label="Clear search"
-              onClick={() => {
-                setQuery('');
-                searchRef.current?.focus();
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          )}
+    <>
+      {actions &&
+        createPortal(
+          <button type="button" className="icon-btn" data-tip="Refresh" aria-label="Refresh plugins" aria-busy={refreshing} onClick={refresh}>
+            {refreshing ? <span className="spinner sm" /> : <Icon name="refresh" />}
+          </button>,
+          actions,
+        )}
+      <div className="pg-body">
+        <div className="pg-col plg">
+          <div className="plg-bar">
+            <Seg
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'installed', label: 'Installed' },
+                { value: 'discover', label: 'Discover' },
+              ]}
+            />
+            <div className="search-field plg-search">
+              <Icon name="search" />
+              <input
+                ref={searchRef}
+                className="input"
+                value={query}
+                data-autofocus
+                placeholder="Search plugins"
+                aria-label="Search plugins"
+                spellCheck={false}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && query) {
+                    e.stopPropagation();
+                    setQuery('');
+                  }
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="icon-btn sm plg-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery('');
+                    searchRef.current?.focus();
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </div>
+          </div>
+          {tab === 'installed' ? installedView : discoverView}
+          <p className="pg-foot">Agents can manage plugins too — just ask.</p>
         </div>
       </div>
-      <div className="panel-body plg-body">
-        {tab === 'installed' ? installedView : discoverView}
-        <p className="plg-foot">
-          <Icon name="sparkle" />
-          <span>Agents can manage plugins too — just ask.</span>
-        </p>
-      </div>
-    </div>
+    </>
   );
 }
