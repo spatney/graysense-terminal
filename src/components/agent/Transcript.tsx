@@ -6,7 +6,7 @@ import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
-import { setDraft, fillDraft, focusComposer, openOverlay, useUi } from '../../lib/store';
+import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, useUi } from '../../lib/store';
 import type { AgentDto, AssistantItem, BayDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
@@ -15,7 +15,7 @@ import { filesChanged, missingFrom } from './diff';
 import { DiffView, Stats } from './DiffView';
 import { FilesChanged } from './FilesChanged';
 import { findHits, matcher, paint, rangesIn, reveal, stepRow } from './find';
-import { PromptCard, isPrompt } from './Prompts';
+import { isPrompt } from './Prompts';
 
 // ------------------------------------------------------------------ grouping
 
@@ -357,10 +357,39 @@ function kinds(steps: Part[]): { icon: string; n: number; tip: string }[] {
   return out.filter((k) => k.n > 0);
 }
 
-function WorkLog({ turn, agent, now, cwd }: { turn: AgentTurn; agent: AgentDto | null; now: number; cwd: string | null }) {
+/** What a prompt waiting for you says on the timeline. */
+const WAITING: Partial<Record<ItemDto['type'], { icon: string; meta: string }>> = {
+  permission: { icon: 'shield', meta: 'Waiting for your approval' },
+  ask: { icon: 'question', meta: 'Waiting for your answer' },
+  elicit: { icon: 'edit', meta: 'Waiting for your answer' },
+  plan: { icon: 'checklist', meta: 'Waiting for your review' },
+  switch: { icon: 'arrow-swap', meta: 'Waiting for you' },
+};
+
+/** A prompt waiting for you, where it came in the work: it sits above the message box, and this goes to it. */
+function WaitingStep({ bay, part }: { bay: number; part: Part }) {
+  const it = part.item;
+  const row = stepRow(it);
+  const [label, target] = it.type === 'permission' ? [it.what || row.label, it.command ?? it.fileName ?? it.url ?? it.paths[0] ?? (it.what ? it.summary : null)] : [row.label, row.target];
+  const w = WAITING[it.type] ?? { icon: 'bell', meta: 'Waiting for you' };
+  return (
+    <div className="step waiting">
+      <button type="button" className="step-row" data-tip="Go to it" onClick={() => revealPrompt(bay, part.i)}>
+        <span className="step-ico">
+          <Icon name={w.icon} />
+        </span>
+        <span className="step-label">{label}</span>
+        <span className="step-target">{target}</span>
+        <span className="step-meta">{w.meta}</span>
+      </button>
+    </div>
+  );
+}
+
+function WorkLog({ bay, turn, agent, now, cwd }: { bay: number; turn: AgentTurn; agent: AgentDto | null; now: number; cwd: string | null }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const [all, setAll] = useState(false);
-  const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note');
+  const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note' || p.t === 'prompt');
   const found = useContext(FindReveal);
   const revealed = found != null && steps.some((p) => p.i === found.i);
   useEffect(() => {
@@ -414,9 +443,7 @@ function WorkLog({ turn, agent, now, cwd }: { turn: AgentTurn; agent: AgentDto |
               Show {plural(steps.length - shown.length, 'earlier step')}
             </button>
           )}
-          {shown.map((p) => (
-            <Step key={p.i} part={p} now={now} cwd={cwd} />
-          ))}
+          {shown.map((p) => (p.t === 'prompt' ? <WaitingStep key={p.i} bay={bay} part={p} /> : <Step key={p.i} part={p} now={now} cwd={cwd} />))}
         </div>
       )}
     </div>
@@ -544,6 +571,8 @@ interface AgentTurnProps {
   cwd: string | null;
   /** The message this turn answered, when it can be retried (the last turn, settled). */
   retry: number | null;
+  /** The conversation's last turn, settled: its actions stay in sight. */
+  last: boolean;
   /** It came after the conversation was shown (it fades in). */
   fresh: boolean;
 }
@@ -555,6 +584,7 @@ const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
   a.sessionTitle === b.sessionTitle &&
   a.cwd === b.cwd &&
   a.retry === b.retry &&
+  a.last === b.last &&
   a.fresh === b.fresh &&
   a.turn.live === b.turn.live &&
   a.turn.took === b.turn.took &&
@@ -563,9 +593,8 @@ const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
   a.turn.parts.length === b.turn.parts.length &&
   a.turn.parts.every((p, i) => p.item === b.turn.parts[i].item && p.t === b.turn.parts[i].t && p.n === b.turn.parts[i].n);
 
-const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, fresh }: AgentTurnProps) {
+const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, last, fresh }: AgentTurnProps) {
   const now = useNow(turn.live);
-  const prompts = turn.parts.filter((p) => p.t === 'prompt');
   const notices = turn.parts.filter((p) => p.t === 'notice');
   const memories = turn.parts.filter((p) => p.t === 'memory');
   const answer = turn.answer;
@@ -580,14 +609,10 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
           ),
     [turn, cwd],
   );
+  // Prompts waiting for you show above the message box (PromptDock); the work log marks where they came.
   return (
-    <div className={fresh ? 'turn turn--new' : 'turn'}>
-      <WorkLog turn={turn} agent={agent} now={now} cwd={cwd} />
-      {prompts.map((p) => (
-        <div key={p.i} className="find-wrap" data-find={p.i}>
-          <PromptCard bay={bayId} index={p.i} item={p.item} cwd={cwd} />
-        </div>
-      ))}
+    <div className={`turn${last ? ' turn--last' : ''}${fresh ? ' turn--new' : ''}`}>
+      <WorkLog bay={bayId} turn={turn} agent={agent} now={now} cwd={cwd} />
       {answer && (
         <div className="answer" data-find={answer.i}>
           <Answer text={answer.item.text} done={answer.item.done} />
@@ -605,23 +630,23 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
         <div className="msg-actions">
           {answer?.item.done && (
             <>
-              <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(answer.item.text)}>
+              <button type="button" className="icon-btn sm" data-tip="Copy" aria-label="Copy" onClick={() => void copyText(answer.item.text)}>
                 <Icon name="copy" />
               </button>
-              <button type="button" className="icon-btn sm" data-tip="Save to notes" onClick={() => captureNote({ text: answer.item.text, session: sessionId, title: sessionTitle })}>
+              <button type="button" className="icon-btn sm" data-tip="Save to notes" aria-label="Save to notes" onClick={() => captureNote({ text: answer.item.text, session: sessionId, title: sessionTitle })}>
                 <Icon name="bookmark" />
               </button>
             </>
           )}
           {retry !== null && (
-            <>
-              <button type="button" className="icon-btn sm" data-tip="Retry" onClick={() => void act({ type: 'rewindStart', bay: bayId, index: retry, then: 'retry' })}>
+            <span className="msg-retry">
+              <button type="button" className="icon-btn sm" data-tip="Retry" aria-label="Retry" onClick={() => void act({ type: 'rewindStart', bay: bayId, index: retry, then: 'retry' })}>
                 <Icon name="refresh" />
               </button>
-              <button type="button" className="icon-btn sm" data-tip="Retry with another model" onClick={(e) => retryMenu(e.currentTarget, bayId, retry)}>
+              <button type="button" className="icon-btn sm" data-tip="Retry with another model" aria-label="Retry with another model" onClick={(e) => retryMenu(e.currentTarget, bayId, retry)}>
                 <Icon name="chevron-down" />
               </button>
-            </>
+            </span>
           )}
         </div>
       )}
@@ -672,20 +697,32 @@ const UserTurnView = memo(function UserTurnView({
   fresh: boolean;
 }) {
   const rewindable = canRewind && !!it.eventId;
+  const forkable = !!sessionId && !!it.eventId;
+  const more = (anchor: Element) =>
+    showMenu(anchor, [
+      ...(rewindable ? [{ label: 'Undo from here', icon: 'discard', tip: 'Go back to just before this message; it returns to the message box', onSelect: () => void act({ type: 'rewindStart', bay: bayId, index: i, then: 'undo' }) }] : []),
+      ...(forkable
+        ? [
+            { label: 'Fork into a new session', icon: 'repo-forked', tip: 'A new session with the conversation up to this message, which goes in its message box', onSelect: () => void act({ type: 'fork', bay: bayId, index: i }) },
+            { label: 'Fork into a worktree', icon: 'git-branch', tip: 'The copy works in a worktree of its own, so the two sessions don’t change the same files', onSelect: () => void act({ type: 'fork', bay: bayId, index: i, worktree: true }) },
+          ]
+        : []),
+      ...(rewindable || forkable ? [{ sep: true } as const] : []),
+      { label: 'Save as a prompt…', icon: 'symbol-snippet', onSelect: () => openOverlay({ kind: 'savePrompt', text: it.text }) },
+      { label: 'Save to notes', icon: 'bookmark', onSelect: () => captureNote({ text: it.text, session: sessionId, title: sessionTitle }) },
+    ]);
   return (
     <div className={fresh ? 'turn turn--user turn--new' : 'turn turn--user'}>
       <UserMessage text={it.text} files={it.files} find={i} />
       <div className="msg-actions">
-        <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(it.text)}>
+        <button type="button" className="icon-btn sm" data-tip="Copy" aria-label="Copy" onClick={() => void copyText(it.text)}>
           <Icon name="copy" />
-        </button>
-        <button type="button" className="icon-btn sm" data-tip="Save as a prompt" onClick={() => openOverlay({ kind: 'savePrompt', text: it.text })}>
-          <Icon name="bookmark" />
         </button>
         <button
           type="button"
           className="icon-btn sm"
           data-tip={rewindable ? 'Edit and send again' : 'Copy to the message box'}
+          aria-label={rewindable ? 'Edit and send again' : 'Copy to the message box'}
           onClick={() => {
             if (rewindable) {
               void act({ type: 'rewindStart', bay: bayId, index: i, then: 'edit' });
@@ -697,30 +734,8 @@ const UserTurnView = memo(function UserTurnView({
         >
           <Icon name="edit" />
         </button>
-        {rewindable && (
-          <button type="button" className="icon-btn sm" data-tip="Undo from here" onClick={() => void act({ type: 'rewindStart', bay: bayId, index: i, then: 'undo' })}>
-            <Icon name="discard" />
-          </button>
-        )}
-        {sessionId && it.eventId && (
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tip="Fork a new session from here"
-            onClick={() => void act({ type: 'fork', bay: bayId, index: i })}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              showMenu(e, [
-                { label: 'Fork into a new session', icon: 'repo-forked', onSelect: () => void act({ type: 'fork', bay: bayId, index: i }) },
-                { label: 'Fork into a worktree', icon: 'git-branch', tip: 'The copy works in a worktree of its own, so the two sessions don’t change the same files', onSelect: () => void act({ type: 'fork', bay: bayId, index: i, worktree: true }) },
-              ]);
-            }}
-          >
-            <Icon name="repo-forked" />
-          </button>
-        )}
-        <button type="button" className="icon-btn sm" data-tip="Save to notes" onClick={() => captureNote({ text: it.text, session: sessionId, title: sessionTitle })}>
-          <Icon name="bookmark" />
+        <button type="button" className="icon-btn sm" data-tip="More" aria-label="More" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}>
+          <Icon name="ellipsis" />
         </button>
       </div>
     </div>
@@ -978,18 +993,26 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
       return;
     }
     const frame = requestAnimationFrame(() => {
-      const all = Array.from(el.querySelectorAll('[data-find]')).flatMap((n) => rangesIn(n, re));
+      // The conversation, and the prompts waiting above the message box.
+      const root = el.closest('.chat') ?? el;
+      const all = Array.from(root.querySelectorAll('[data-find]')).flatMap((n) => rangesIn(n, re));
       let now: Range | null = null;
       if (hit) {
-        const host = el.querySelector(`[data-find="${hit.i}"]`);
+        const host = root.querySelector(`[data-find="${hit.i}"]`);
         const scope = host && hit.part !== 'text' ? host.querySelector(hit.part === 'row' ? '.step-row' : '.step-detail') : host;
         const mine = scope ? rangesIn(scope, re) : [];
         now = mine[Math.min(hit.n, mine.length - 1)] ?? null;
         const key = `${find}\n${hit.i}\n${hit.part}\n${hit.n}`;
         if (host && shownAt.current !== key) {
           shownAt.current = key;
-          stick.current = false;
-          reveal(now ?? host, sc);
+          if (sc.contains(host)) {
+            stick.current = false;
+            reveal(now ?? host, sc);
+          } else {
+            // A waiting prompt, above the message box: bring the match into view within it (down a long diff, say).
+            const dock = host.closest<HTMLElement>('.prompt-dock');
+            if (dock) reveal(now ?? host, dock);
+          }
         }
       }
       paint(bay.id, all, now);
@@ -1105,60 +1128,63 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
           </button>
         </div>
       )}
-      <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
-        <div className="chat-feed" ref={feed}>
-          {(shown.length < blocks.length || from > 0) && (
-            <button
-              type="button"
-              className="btn ghost sm chat-earlier"
-              onClick={() => {
-                // Past what's here, the core sends the turns before it.
-                if (shown.length >= blocks.length) void act({ type: 'transcriptWindow', bay: bay.id, from: Math.max(0, from - EARLIER) });
-                setLimit(lim + PAGE);
-              }}
-            >
-              Show earlier messages
-            </button>
-          )}
-          <FindReveal.Provider value={revealed}>
-            {shown.map((b) =>
-              b.kind === 'user' ? (
-                <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} fresh={b.i >= since} />
-              ) : (
-                <AgentTurnView
-                  key={b.key}
-                  bayId={bay.id}
-                  turn={b}
-                  agent={b.live ? agent : null}
-                  sessionId={agent.sessionId}
-                  sessionTitle={title}
-                  cwd={cwd}
-                  retry={b === lastBlock ? retryAt : null}
-                  fresh={Number(b.key.slice(1)) >= since}
-                />
-              ),
+      <div className="chat-pane">
+        <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
+          <div className="chat-feed" ref={feed}>
+            {(shown.length < blocks.length || from > 0) && (
+              <button
+                type="button"
+                className="btn ghost sm chat-earlier"
+                onClick={() => {
+                  // Past what's here, the core sends the turns before it.
+                  if (shown.length >= blocks.length) void act({ type: 'transcriptWindow', bay: bay.id, from: Math.max(0, from - EARLIER) });
+                  setLimit(lim + PAGE);
+                }}
+              >
+                Show earlier messages
+              </button>
             )}
-          </FindReveal.Provider>
-          {agent.queued.map((m, i) => (
-            <QueuedTurnView key={`queued-${i}`} bayId={bay.id} m={m} />
-          ))}
-          {agent.handoff && !agent.status.busy && <HandoffCard bayId={bay.id} handoff={agent.handoff} />}
+            <FindReveal.Provider value={revealed}>
+              {shown.map((b) =>
+                b.kind === 'user' ? (
+                  <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} fresh={b.i >= since} />
+                ) : (
+                  <AgentTurnView
+                    key={b.key}
+                    bayId={bay.id}
+                    turn={b}
+                    agent={b.live ? agent : null}
+                    sessionId={agent.sessionId}
+                    sessionTitle={title}
+                    cwd={cwd}
+                    retry={b === lastBlock ? retryAt : null}
+                    last={b === lastBlock && !b.live}
+                    fresh={Number(b.key.slice(1)) >= since}
+                  />
+                ),
+              )}
+            </FindReveal.Provider>
+            {agent.queued.map((m, i) => (
+              <QueuedTurnView key={`queued-${i}`} bayId={bay.id} m={m} />
+            ))}
+            {agent.handoff && !agent.status.busy && <HandoffCard bayId={bay.id} handoff={agent.handoff} />}
+          </div>
         </div>
+        {away && (
+          <button
+            type="button"
+            className="jump-latest"
+            onClick={() => {
+              stick.current = true;
+              setAway(false);
+              toBottom();
+            }}
+          >
+            <Icon name="arrow-down" /> Jump to latest
+          </button>
+        )}
       </div>
       <QuoteSelection bay={bay.id} scroller={scroller} />
-      {away && (
-        <button
-          type="button"
-          className="jump-latest"
-          onClick={() => {
-            stick.current = true;
-            setAway(false);
-            toBottom();
-          }}
-        >
-          <Icon name="arrow-down" /> Jump to latest
-        </button>
-      )}
     </>
   );
 }

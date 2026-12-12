@@ -76,6 +76,8 @@ pub struct Settings {
     pub show_reasoning: bool,
     /// Reveal streaming answers smoothly instead of a chunk at a time.
     pub smooth_streaming: bool,
+    /// Size of the text in conversations: one of [`CHAT_TEXT`].
+    pub chat_text: String,
     /// Now and then, a tip under the message box about something not used yet.
     pub show_tips: bool,
     /// The terminal cursor blinks.
@@ -159,6 +161,7 @@ impl Default for Settings {
             shell: None,
             show_reasoning: true,
             smooth_streaming: true,
+            chat_text: "default".into(),
             show_tips: true,
             cursor_blink: true,
             shell_integration: true,
@@ -231,6 +234,7 @@ impl Settings {
         add("side_panel_width", json!(self.side_width), json!("number from 260 to 620"), "Side panel width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
         add("smooth_streaming", json!(self.smooth_streaming), json!("boolean"), "Reveal agents' answers smoothly as they stream in, instead of a chunk at a time.");
+        add("chat_text", json!(self.chat_text), json!(CHAT_TEXT), "Size of the text in conversations (answers, the user's messages and the message box): compact is 14px, default 15px, large 16px.");
         add("show_tips", json!(self.show_tips), json!("boolean"), "Now and then, show a tip under the message box about a feature the user hasn't used yet.");
         add("cursor_blink", json!(self.cursor_blink), json!("boolean"), "Blink the terminal cursor.");
         add("shell_integration", json!(self.shell_integration), json!("boolean"), "New terminals running PowerShell or Command Prompt tell Graysense their folder and mark each command with its exit code (for jumping between commands, sending output to agents and fixing failures).");
@@ -321,6 +325,7 @@ impl Settings {
                 "side_panel_width" => next.side_width = number(260.0, 620.0)?,
                 "show_reasoning" => next.show_reasoning = flag()?,
                 "smooth_streaming" => next.smooth_streaming = flag()?,
+                "chat_text" => next.chat_text = Some(text()?.to_ascii_lowercase()).filter(|t| CHAT_TEXT.contains(&t.as_str())).ok_or_else(bad)?,
                 "show_tips" => next.show_tips = flag()?,
                 "cursor_blink" => next.cursor_blink = flag()?,
                 "shell_integration" => next.shell_integration = flag()?,
@@ -394,8 +399,11 @@ pub const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "ma
 /// Context window tiers: the standard window and the long one some models offer.
 pub const CONTEXT_TIERS: [&str; 2] = ["default", "long_context"];
 
+/// Sizes of the text in conversations (14, 15 and 16px).
+pub const CHAT_TEXT: [&str; 3] = ["compact", "default", "large"];
+
 /// Settings an agent may change without asking: appearance and layout only.
-pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
+pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
 
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
@@ -720,6 +728,18 @@ mod tests {
         assert!(settings.apply_patch(json!({ "default_context": "1M" }).as_object().unwrap(), &[]).is_err());
         settings.apply_patch(json!({ "default_context": null }).as_object().unwrap(), &[]).unwrap();
         assert_eq!(settings.default_context, None);
+    }
+
+    #[test]
+    fn chat_text_takes_one_of_its_sizes_and_stays_on_this_pc() {
+        let mut settings: Settings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(settings.values()["chat_text"], "default");
+        settings.apply_patch(json!({ "chat_text": "Large" }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!(settings.values()["chat_text"], "large");
+        assert!(settings.apply_patch(json!({ "chat_text": "16px" }).as_object().unwrap(), &[]).is_err());
+        assert_eq!(settings.describe(&[])["chat_text"]["asks_user"], false);
+        // Like zoom, it suits one PC's screen.
+        assert!(!settings.synced_values().contains_key("chat_text"));
     }
 
     #[test]

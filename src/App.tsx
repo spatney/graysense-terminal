@@ -20,6 +20,7 @@ export function App() {
   const ready = useUi((s) => s.ready);
   const theme = useUi((s) => s.settings?.theme);
   const zoom = useUi((s) => s.settings?.zoom);
+  const chatText = useUi((s) => s.settings?.chat_text);
   // A mission being dragged onto an agent (the drag starts in the missions panel, so it's loaded).
   const draggingMission = useDrag((s) => s.mission != null);
   const revealed = useRef(false);
@@ -57,7 +58,7 @@ export function App() {
     );
   }
   return (
-    <div className="app">
+    <div className="app" data-chat-text={chatText}>
       <Rail />
       <SidePanel />
       <main className="main">

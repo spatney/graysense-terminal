@@ -8,7 +8,7 @@ import { keyName } from '../../lib/keys';
 import { slug } from '../../lib/slash';
 import type { AppDto, MemoryDto, ModelDto, SavedPrompt, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
-import { Icon, Toggle, copyText } from '../ui';
+import { Icon, Seg, Toggle, copyText } from '../ui';
 import { SyncCard } from './SyncCard';
 
 // ------------------------------------------------------------------ plumbing
@@ -920,6 +920,23 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
           keywords: 'interface ui size scale bigger smaller text',
           reset: resetTo(settings.zoom, DEFAULT_ZOOM, formatZoom, (zoom) => change({ zoom })),
           control: <Stepper label="Zoom" value={settings.zoom} min={0.7} max={1.6} step={0.1} format={formatZoom} parse={parseZoom} onChange={(zoom) => change({ zoom })} />,
+        },
+        {
+          id: 'chat-text',
+          label: 'Chat text',
+          desc: 'Size of the text in conversations and the message box.',
+          keywords: 'font size reading answers messages bigger smaller compact large',
+          control: (
+            <Seg
+              value={settings.chat_text}
+              onChange={(chat_text) => void change({ chat_text })}
+              options={[
+                { value: 'compact', label: 'Compact', tip: '14px' },
+                { value: 'default', label: 'Default', tip: '15px' },
+                { value: 'large', label: 'Large', tip: '16px' },
+              ]}
+            />
+          ),
         },
         {
           id: 'reasoning',

@@ -1,11 +1,13 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from '../../lib/api';
 import { applyUpdate, useUi } from '../../lib/store';
-import type { AgentDto, BayDto, ItemDto, MemoryDto, ToolDto } from '../../lib/types';
+import type { AgentDto, BayDto, ItemDto, MemoryDto, PermissionDto, ToolDto } from '../../lib/types';
 import { findHits, matcher, rangesIn } from './find';
+import { PromptDock } from './Prompts';
 import { Transcript, group, quotable } from './Transcript';
+import { MenuHost, closeMenu } from '../ui';
 
 vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), act: vi.fn() }));
 
@@ -165,31 +167,39 @@ describe('rewinding', () => {
     { type: 'assistant', text: 'two', done: true },
   ];
   const tips = (tip: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-tip="${tip}"]`));
+  /** Open the ⋯ menu of your `n`th message (from 0). */
+  const more = (n: number) => fireEvent.click(screen.getAllByRole('button', { name: 'More' })[n]);
+  const menuItem = (name: string) => screen.queryByRole('menuitem', { name });
 
   beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.mocked(act).mockReset().mockResolvedValue(null);
     useUi.setState({ drafts: {}, focusTick: {} });
+    render(createElement(MenuHost));
   });
   afterEach(() => {
+    closeMenu();
     cleanup();
     vi.unstubAllGlobals();
   });
 
   it('offers to undo any message and retry the last once the agent has settled', () => {
     render(createElement(Transcript, { bay: settled(true), items, visible: true }));
-    expect(tips('Undo from here')).toHaveLength(2);
     expect(tips('Retry')).toHaveLength(1);
     fireEvent.click(tips('Retry')[0]);
     expect(act).toHaveBeenCalledWith({ type: 'rewindStart', bay: 1, index: 2, then: 'retry' });
     fireEvent.click(tips('Edit and send again')[0]);
     expect(act).toHaveBeenCalledWith({ type: 'rewindStart', bay: 1, index: 0, then: 'edit' });
+    more(1);
+    fireEvent.click(menuItem('Undo from here')!);
+    expect(act).toHaveBeenCalledWith({ type: 'rewindStart', bay: 1, index: 2, then: 'undo' });
   });
 
   it('only copies a message to the message box when the conversation can’t be rewound', () => {
     render(createElement(Transcript, { bay: settled(false), items, visible: true }));
-    expect(tips('Undo from here')).toHaveLength(0);
     expect(tips('Retry')).toHaveLength(0);
+    more(0);
+    expect(menuItem('Undo from here')).toBeNull();
     fireEvent.click(tips('Copy to the message box')[1]);
     expect(act).not.toHaveBeenCalled();
     expect(useUi.getState().drafts[1]).toBe('second');
@@ -197,8 +207,10 @@ describe('rewinding', () => {
 
   it('forks from any message the runtime has, even while the agent works', () => {
     render(createElement(Transcript, { bay: settled(false), items: [...items, { type: 'user', text: 'third', files: [] }], visible: true }));
-    expect(tips('Fork a new session from here')).toHaveLength(2);
-    fireEvent.click(tips('Fork a new session from here')[1]);
+    more(2);
+    expect(menuItem('Fork into a new session')).toBeNull();
+    more(1);
+    fireEvent.click(menuItem('Fork into a new session')!);
     expect(act).toHaveBeenCalledWith({ type: 'fork', bay: 1, index: 2 });
   });
 
@@ -497,6 +509,51 @@ describe('a message waiting for the agent', () => {
       { type: 'queueEdit', bay: 1, key: 7 },
       { type: 'queueRemove', bay: 1, key: 7 },
     ]);
+  });
+});
+
+describe('a prompt waiting for you', () => {
+  const permission: PermissionDto = {
+    type: 'permission', kind: 'commands', what: 'Run a command', summary: 'npm run deploy', headline: null, intention: null, command: 'npm run deploy', warning: null, fileName: null,
+    diff: null, diffTruncated: false, paths: [], url: null, server: null, tool: null, toolDescription: null, args: null, canSession: true, pending: true, outcome: null,
+  };
+  const bay: BayDto = {
+    id: 1, kind: 'agent', title: 'Deploy', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    agent: {
+      sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
+      status: { kind: 'waiting', label: 'Needs you', detail: null, busy: true, attention: true },
+      intent: null, name: null, deferred: false, incognito: false, tokensIn: 0, tokensOut: 0,
+      context: null, toolCount: 1, turns: 1, changedFiles: [], busySince: Date.now(), mission: null,
+      canvases: [], apps: [], attachments: [], autoApprove: false, pending: 0, memoryUsed: 0,
+      subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], queued: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
+    },
+  };
+  /** The conversation and the prompts above its message box, as a session shows them. */
+  const session = (items: ItemDto[]) => createElement('div', { className: 'chat' }, createElement(Transcript, { bay, items, visible: true }), createElement(PromptDock, { bay: 1, items, cwd: 'C:\\repo' }));
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    useUi.setState({ promptTick: null, overlay: null, app: null });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('sits above the message box, out of the conversation, and the work log marks where it came', async () => {
+    const items: ItemDto[] = [{ type: 'user', text: 'deploy', files: [] }, tool('Run the build'), permission];
+    const { rerender } = render(session(items));
+    const allow = within(screen.getByRole('region', { name: 'Waiting for you' })).getByRole('button', { name: 'Allow' });
+    expect(document.querySelector('.chat-scroll')!.contains(allow)).toBe(false);
+    // Its row on the timeline goes to it.
+    fireEvent.click(screen.getByText('Waiting for your approval'));
+    expect(useUi.getState().promptTick).toMatchObject({ bay: 1, index: 2 });
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(document.activeElement).toBe(allow);
+    // Answered, it's gone from both.
+    rerender(session([...items.slice(0, 2), { ...permission, pending: false, outcome: 'denied' }]));
+    expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
+    expect(screen.queryByText('Waiting for your approval')).toBeNull();
   });
 });
 

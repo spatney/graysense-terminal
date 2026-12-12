@@ -28,8 +28,10 @@ back; **Settings > Agents** shows the account Copilot works as.
   task lists). While the agent works, a live **work log** shows every step — commands with their
   output, edits as diffs, reads, searches, web fetches, subagents — and folds into
   "Worked for 2m · 14 steps" when the turn is done.
-- Inline cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
-  exact command, diff, path or URL), **questions**, **forms** and **plan reviews**.
+- Cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
+  exact command, diff, path or URL), **questions**, **forms** and **plan reviews** wait above the
+  message box, so they stay in sight while you scroll back through what led to them. The work log
+  marks where each came ("Run a command · Waiting for your approval"); click it to go to the card.
 - **Answer from the keyboard**: **Ctrl+Shift+A** goes to the next approval or question waiting
   for you, in any tab (so does clicking "needs you" in the status bar). There, Y allows, A allows
   for the session, N denies (type why, then Enter), 1–9 pick an answer, Enter takes the plan's
@@ -41,27 +43,30 @@ back; **Settings > Agents** shows the account Copilot works as.
   or go to one.
 - **Settings > Agents > Approve all tool calls by default** lets new sessions run tools without
   asking, including commands and file changes. Off by default; existing and resumed sessions
-  are unchanged. Each session still has its own approval toggle.
-- **Ask / Plan / Autopilot** modes (Shift+Tab), a context meter, Esc to stop, ↑ for earlier
+  are unchanged. Each session still has its own switch, in its mode menu.
+- **One mode chip** in the message box: **Ask**, **Plan** or **Autopilot** (Shift+Tab cycles them),
+  **Approve all tool calls** for the session, and the custom agent to work as. Beside the model, a
+  **usage meter** shows how full the context window is; click it for the session's tokens and
+  premium requests, and how many premium requests you have left. Esc to stop, ↑ for earlier
   messages, and slash commands (`/model`, `/effort`, `/context`, `/mode`, `/attach`, `/cd`,
   `/rename`, `/learn`, `/clear`, `/stop`, `/terminal`, `/new`, `/agent`).
-- **Custom agents, skills and saved prompts**: when Copilot has custom agents, the chip beside the
-  mode switches between them (or `/agent <name>`). Type `/` for Graysense's commands, your skills
-  (they ask Copilot to use one) and your saved prompts. Save any message as a prompt (hover it, or the
+- **Custom agents, skills and saved prompts**: when Copilot has custom agents, **Work as** in the
+  mode menu switches between them (or `/agent <name>`). Type `/` for Graysense's commands, your skills
+  (they ask Copilot to use one) and your saved prompts. Save any message as a prompt (its ⋯ menu, or the
   + menu in the message box), with parts written `{{like this}}` to fill in each time: Tab goes from one to
   the next. **Settings > Prompts** lists them (kept on this PC).
 - **Steer the agent while it works**: Enter sends a message that Copilot reads at its next step,
   without waiting for the turn to finish. Ctrl+Enter queues it for after the turn instead. Until
   Copilot reads it, hover a waiting message to **edit** it (it goes back to the message box),
   **send it now** (at the next step) or **remove** it.
-- **Undo, edit and retry**: hover one of your messages to **edit and send it again** or **undo from
-  here** (the conversation goes back to just before it, and the message returns to the message
-  box), or **retry** the last answer, on the same model or another. A dialog lists what goes and
-  the files the agent changed since, and puts those files back as they were (files you changed by
-  hand since are left alone). Graysense records the files agents change for this
-  (**Settings > Agents > Track file changes for undo**, on by default).
-- **Fork a conversation** into a new session: all of it from the session's ⋯ menu, or from any of your
-  messages (the copy stops just before it and puts it in the message box). The fork keeps the
+- **Undo, edit and retry**: hover one of your messages to **edit and send it again**, or open its ⋯
+  menu to **undo from here** (the conversation goes back to just before it, and the message returns
+  to the message box). The last answer keeps **retry** in sight, on the same model or another. A
+  dialog lists what goes and the files the agent changed since, and puts those files back as they
+  were (files you changed by hand since are left alone). Graysense records the files agents change
+  for this (**Settings > Agents > Track file changes for undo**, on by default).
+- **Fork a conversation** into a new session: all of it from the session's ⋯ menu, or from the ⋯ menu
+  of any of your messages (the copy stops just before it and puts it in the message box). The fork keeps the
   model, thinking level, context window and approval choice.
 - **Compare models**: right-click Send (or use the + menu or the command bar) and choose **Send to
   several models…**. Pick two to four, each showing its premium-request multiplier: each gets a
@@ -237,8 +242,9 @@ back; **Settings > Agents** shows the account Copilot works as.
 
 **Look and feel**
 - Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
-  match, interface zoom (Ctrl+= / Ctrl+-), commands from the keyboard (Ctrl+Shift+P) and every shortcut on
-  one sheet (Ctrl+/).
+  match, interface zoom (Ctrl+= / Ctrl+-), the size of the text in conversations (**Settings >
+  Appearance > Chat text**: Compact, Default or Large), commands from the keyboard (Ctrl+Shift+P) and
+  every shortcut on one sheet (Ctrl+/).
 - **Summon Graysense from any app** with a key of your choosing (**Settings > Advanced > Summon
   Graysense**, off at first; Ctrl+Alt+Space is suggested). It comes to the front with the keyboard in
   the message box; press it again to send it back.

@@ -96,8 +96,11 @@ export function useJumpTarget(bay: BayId, index: number, card: React.RefObject<H
     // After its bay is shown and the conversation has put its scroll back.
     const f = requestAnimationFrame(() => {
       const el = card.current;
+      const to = target.current ?? el?.querySelector<HTMLElement>('input, select, textarea, button');
       el?.scrollIntoView?.({ block: 'nearest' });
-      (target.current ?? el?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus({ preventScroll: true });
+      // With several prompts waiting, the one you go to may be partly out of sight: its main control comes into it.
+      to?.scrollIntoView?.({ block: 'nearest' });
+      to?.focus({ preventScroll: true });
       useUi.setState((s) => (s.promptTick?.n === jump ? { promptTick: null } : {}));
     });
     return () => cancelAnimationFrame(f);

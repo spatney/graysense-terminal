@@ -1,15 +1,23 @@
 import { human } from './format';
 import type { ModelDto, ModelUsage, QuotaDto } from './types';
 
-/** Premium requests can be fractional (models cost 0.33×, 1×, 10×…). */
-function count(n: number): string {
-  return String(+n.toFixed(2));
+/** Premium requests can be fractional (models cost 0.33×, 1×, 10×…), and allowances large (813,000). */
+export function requestCount(n: number): string {
+  return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+const count = requestCount;
+
+/** When the allowance starts again ("Resets Jan 1"), or '' when the runtime doesn't say. */
+export function resetLabel(date: string | null): string {
+  if (!date) return '';
+  const d = new Date(date);
+  return Number.isNaN(d.getTime()) ? '' : `Resets ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
 
 function resets(date: string | null): string {
-  if (!date) return '';
-  const d = new Date(date);
-  return Number.isNaN(d.getTime()) ? '' : ` Resets ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.`;
+  const r = resetLabel(date);
+  return r ? ` ${r}.` : '';
 }
 
 /** The status bar's view of the premium allowance, plus what the focused session has used. */

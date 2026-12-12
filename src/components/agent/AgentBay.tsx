@@ -9,6 +9,7 @@ import { InBay } from './bay';
 import { Composer } from './Composer';
 import { Dock } from '../lazy';
 import { Hero } from './Hero';
+import { PromptDock } from './Prompts';
 import { RewindDialog } from './RewindDialog';
 import { Transcript } from './Transcript';
 
@@ -181,6 +182,7 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
         ) : (
           <div className="chat">
             <Transcript bay={bay} items={items} visible={visible} />
+            <PromptDock bay={bay.id} items={items} cwd={bay.cwd || null} />
             <Composer bay={bay} />
           </div>
         )}

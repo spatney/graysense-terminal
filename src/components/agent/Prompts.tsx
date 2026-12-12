@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
 import { act, openLink } from '../../lib/api';
 import { isEditable, useArmed, useJumpTarget, usePromptFocus } from '../../lib/focus';
 import { focusComposer } from '../../lib/store';
@@ -433,7 +433,7 @@ function Switch({ bay, index, s }: { bay: number; index: number; s: SwitchItem }
   );
 }
 
-/** A prompt waiting for you, inline in the transcript. `cwd` is the session's folder, which a proposed change's paths show relative to. */
+/** A prompt waiting for you. `cwd` is the session's folder, which a proposed change's paths show relative to. */
 export function PromptCard({ bay, index, item, cwd = null }: { bay: number; index: number; item: ItemDto; cwd?: string | null }) {
   switch (item.type) {
     case 'permission':
@@ -449,4 +449,31 @@ export function PromptCard({ bay, index, item, cwd = null }: { bay: number; inde
     default:
       return null;
   }
+}
+
+/** The prompts waiting for you in a session, oldest first. */
+export function pendingPrompts(items: (ItemDto | undefined)[]): { i: number; item: ItemDto }[] {
+  const out: { i: number; item: ItemDto }[] = [];
+  items.forEach((it, i) => {
+    if (it && isPrompt(it) && (it as { pending?: boolean }).pending) out.push({ i, item: it });
+  });
+  return out;
+}
+
+/**
+ * Prompts waiting for you, above the message box: in sight however far up the conversation you've
+ * scrolled. The work log marks where each came (see `WaitingStep`).
+ */
+export function PromptDock({ bay, items, cwd }: { bay: number; items: (ItemDto | undefined)[]; cwd: string | null }) {
+  const waiting = useMemo(() => pendingPrompts(items), [items]);
+  if (!waiting.length) return null;
+  return (
+    <div className={`prompt-dock${waiting.length > 1 ? ' many' : ''}`} role="region" aria-label="Waiting for you">
+      {waiting.map(({ i, item }) => (
+        <div key={i} className="find-wrap" data-find={i}>
+          <PromptCard bay={bay} index={i} item={item} cwd={cwd} />
+        </div>
+      ))}
+    </div>
+  );
 }

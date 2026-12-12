@@ -418,6 +418,67 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
   );
 }
 
+/**
+ * A small panel anchored to a button: above it when there's room (by the message box, menus open
+ * upward), lined up with its left or right edge. It takes the keyboard (`data-autofocus` inside, or
+ * itself); Esc, a click elsewhere or the window losing focus closes it. `onClose` must keep its
+ * identity across renders (`useCallback`).
+ */
+export function Popover({ anchor, onClose, align = 'left', label, className = '', onKeyDown, children }: { anchor: HTMLElement; onClose: () => void; align?: 'left' | 'right'; label: string; className?: string; onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Placed again whenever it renders: what it shows can change its size.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = anchor.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = Math.round(Math.min(Math.max(6, align === 'right' ? r.right - w : r.left), window.innerWidth - w - 6));
+    const above = r.top - h - 6 >= 6 || r.top > window.innerHeight - r.bottom;
+    const top = Math.round(above ? Math.max(6, r.top - h - 6) : Math.min(r.bottom + 6, window.innerHeight - h - 6));
+    setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+  });
+  useEffect(() => {
+    (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current)?.focus({ preventScroll: true });
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !anchor.contains(t)) onClose();
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('blur', onClose);
+    window.addEventListener('resize', onClose);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('blur', onClose);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [anchor, onClose]);
+  return createPortal(
+    <div
+      ref={ref}
+      className={`menu ${className}`}
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      style={pos ?? { left: -9999, top: -9999 }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+          anchor.focus({ preventScroll: true });
+          return;
+        }
+        onKeyDown?.(e);
+      }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 /** Grow a textarea with its content, up to `max` pixels (re-measured when its width changes). */
 export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string, max = 320) {
   const fit = () => {

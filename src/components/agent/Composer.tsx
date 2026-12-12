@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setAutoApprove, setMode } from '../../lib/api';
+import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setMode } from '../../lib/api';
 import { contextLabel, effortLabel, human } from '../../lib/format';
 import { chipName, splitLines } from '../../lib/lines';
 import { isImagePath } from '../../lib/images';
@@ -9,18 +9,13 @@ import { findAgent, nextPlaceholder, type SlashItem, slashItems } from '../../li
 import { TipLine } from './TipLine';
 import { fileIcon } from '../../lib/notes';
 import { openOverlay, setDraft, toast, useUi } from '../../lib/store';
-import type { BayDto, BayId, ContextSize, DirEntry, ModeId, ModelDto } from '../../lib/types';
+import type { BayDto, BayId, ContextSize, DirEntry, ModelDto } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
-import { Icon, Seg, showMenu, useAutosize } from '../ui';
+import { Icon, showMenu, useAutosize } from '../ui';
+import { MODES, ModeChip, UsageButton } from './ComposerChips';
 import { ModelPicker, useModelChoice } from './ModelPicker';
 
 const NO_MODELS: ModelDto[] = [];
-
-const MODES: { value: ModeId; label: string; tip: string; icon: string }[] = [
-  { value: 'interactive', label: 'Ask', tip: 'Ask before acting (Shift+Tab to switch)', icon: 'comment' },
-  { value: 'plan', label: 'Plan', tip: 'Plan first, then build when you approve', icon: 'checklist' },
-  { value: 'autopilot', label: 'Autopilot', tip: 'Work through the task on its own', icon: 'rocket' },
-];
 
 const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
@@ -36,17 +31,6 @@ const SLASH: SlashItem[] = [
   { name: 'terminal', args: '', desc: 'Open a terminal in this folder' },
   { name: 'new', args: '', desc: 'Start a new session' },
 ];
-
-/** How full the context window is, as a slim meter (a ring reads like a spinner at this size). */
-function Ring({ used, limit }: { used: number; limit: number }) {
-  const pct = Math.min(1, used / limit);
-  const level = pct > 0.9 ? 'danger' : pct > 0.75 ? 'warn' : '';
-  return (
-    <span className={`ctx-meter ${level}`} data-tip={`Context ${Math.round(pct * 100)}% full · ${human(used)} of ${human(limit)} tokens`}>
-      <i style={{ width: `${Math.max(4, pct * 100)}%` }} />
-    </span>
-  );
-}
 
 /**
  * Images on the clipboard: a screenshot, or a copied picture or image file. A copy that carries
@@ -590,49 +574,11 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
         />
         <div className="composer-bar">
           {bay && (
-            <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" onClick={(e) => attachMenu(e.currentTarget)}>
+            <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
               <Icon name="add" />
             </button>
           )}
-          {agent && (agent.agents?.length ?? 0) > 0 && (
-            <button
-              type="button"
-              className={`agent-chip${agent.agent ? ' on' : ''}`}
-              data-tip="Work as one of your custom agents"
-              onClick={(e) =>
-                showMenu(
-                  e.currentTarget,
-                  [
-                    { label: 'Copilot', detail: 'No custom agent', checked: !agent.agent, onSelect: () => void act({ type: 'selectAgent', bay: bay!.id, agent: null }) },
-                    { sep: true },
-                    ...(agent.agents ?? []).map((a) => ({ label: a.name, detail: a.description, checked: agent.agent === a.id, onSelect: () => void act({ type: 'selectAgent', bay: bay!.id, agent: a.id }) })),
-                  ],
-                  { above: true },
-                )
-              }
-            >
-              <Icon name="person" />
-              <span className="ellipsis">{agent.agents?.find((a) => a.id === agent.agent)?.name ?? 'Copilot'}</span>
-            </button>
-          )}
-          {agent && (
-            <Seg
-              value={agent.mode}
-              onChange={(m) => void setMode(bay!.id, m)}
-              options={MODES.map((m) => ({ value: m.value, label: m.label, tip: m.tip }))}
-            />
-          )}
-          {agent && (
-            <button
-              type="button"
-              className={`auto-chip ${agent.autoApprove ? 'on' : ''}`}
-              data-tip={agent.autoApprove ? 'Approving every tool call in this session. Click to ask again.' : 'Approve every tool call in this session without asking'}
-              onClick={() => void setAutoApprove(bay!.id, !agent.autoApprove)}
-            >
-              <Icon name={agent.autoApprove ? 'shield' : 'workspace-trusted'} />
-              {agent.autoApprove && <span className="auto-chip-label">Approving all</span>}
-            </button>
-          )}
+          {bay && agent && <ModeChip bay={bay} agent={agent} />}
           <span className="grow" />
           <button
             type="button"
@@ -648,7 +594,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
             <Icon name="chevron-down" />
           </button>
           {picker && <ModelPicker anchor={picker} bay={bay} onClose={closePicker} />}
-          {agent?.context && agent.context[1] > 0 && <Ring used={agent.context[0]} limit={agent.context[1]} />}
+          {bay && agent && <UsageButton bay={bay} agent={agent} />}
           {busy && !canSend ? (
             <button type="button" className="send-btn stop" data-tip="Stop" data-keys="Esc" onClick={() => void act({ type: 'abort', bay: bay!.id })}>
               <Icon name="debug-stop" />

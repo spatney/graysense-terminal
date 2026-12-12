@@ -3,6 +3,53 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.6.0 — 2026-12-11
+
+The first part of a calmer Graysense, after Claude and ChatGPT: the conversation, the message box
+and the home screen.
+
+### Easier to read
+
+- **Bigger, calmer text**: answers and your messages are 15px, with more room between lines and
+  turns. **Settings › Appearance › Chat text** makes them Compact (14px) or Large (16px).
+- **Your messages are plain bubbles**, without the tint and border. Tables read as rows, code
+  blocks are rounder and quieter, notices like "Compacted the conversation" are dividers, and
+  "Used 2 memories" is a quiet line instead of a colored pill. The accent color is kept for what
+  you can act on.
+
+### Approvals where you look
+
+- **Approvals, questions, forms and plan reviews wait above the message box**, so they stay in
+  sight while you scroll back to read what led to them. The work log marks where each came
+  ("Run a command · Waiting for your approval"); click it to go to the card. The keys work as
+  before (Y, A, N, 1–9, Esc and Ctrl+Shift+A), and Find in conversation still finds what a card
+  shows.
+
+### A simpler message box
+
+- **One mode chip** in place of Ask / Plan / Autopilot, the shield and the custom agent chip. Its
+  menu says what each mode does, and holds **Approve all tool calls** and **Work as** (your custom
+  agents). Shift+Tab still switches modes, and the chip says "Approving all" in amber while that's
+  on.
+- **Usage at a glance**: the context meter shows its percentage. Click it for the context window,
+  the session's tokens and premium requests, how many premium requests you have left and when
+  they reset, and **Usage by model**.
+- **Jump to latest** sits just above the message box, however tall the box or a waiting card is.
+
+### Fewer buttons on messages
+
+- **Your messages**: Copy, Edit, and ⋯ for Undo from here, Fork into a new session, Fork into a
+  worktree, Save as a prompt and Save to notes.
+- **The latest answer keeps its actions in sight**: Copy, Save to notes and Retry (on the same
+  model or another). Older answers show theirs when you point at them.
+
+### A quieter start
+
+- **Home and new sessions**: a smaller mark and the greeting above the message box, and where the
+  session will work just under it (click it to change). Four suggestions, and recent sessions lined
+  up with the box. A new session in a folder where another agent is changing files says so under
+  the box, with **Start in a worktree instead**.
+
 ## 0.5.0 — 2026-12-11
 
 ### Faster

@@ -733,6 +733,7 @@ export interface ToastDto {
 export type ThemeId = 'graphite' | 'carbon' | 'slate' | 'paper';
 export type PanelId = 'missions' | 'sessions' | 'memory' | 'mcp' | 'plugins' | 'settings';
 export type LayoutId = 'grid' | 'focus' | 'columns' | 'rows';
+export type ChatText = 'compact' | 'default' | 'large';
 
 /** Settings, under the keys `setSettings` takes (the same keys agents use in `graysense_settings`). */
 export interface Settings {
@@ -743,6 +744,8 @@ export interface Settings {
   side_panel_width: number;
   show_reasoning: boolean;
   smooth_streaming: boolean;
+  /** Size of the text in conversations. */
+  chat_text: ChatText;
   show_tips: boolean;
   cursor_blink: boolean;
   shell_integration: boolean;

@@ -13,7 +13,6 @@ const SUGGESTIONS: { icon: string; label: string; prompt: string }[] = [
   { icon: 'bug', label: 'Find and fix a bug', prompt: 'Help me find and fix a bug: ' },
   { icon: 'beaker', label: 'Write tests', prompt: 'Add focused tests for the most important behavior that is not covered yet.' },
   { icon: 'checklist', label: 'Plan a feature', prompt: 'Plan this feature with me before writing code: ' },
-  { icon: 'rocket', label: 'Prototype an app', prompt: 'Build a small, polished prototype of ' },
 ];
 
 function greeting(): string {
@@ -55,44 +54,49 @@ export function Hero({ bay }: { bay: BayDto | null }) {
         <h1>
           {greeting()}. <span className="hero-ask">What shall we build?</span>
         </h1>
-        <p>{agent?.incognito ? 'Incognito: this session won’t use or add to memory.' : 'Copilot can plan, write and run code, and remember what you teach it.'}</p>
-        {where && (
-          <button
-            type="button"
-            className="bay-crumb hero-folder"
-            data-tip={
-              pendingWorktree
-                ? `When you send the first message, the session gets a worktree of ${where.path} on a branch of its own, so it doesn't change files other sessions are working on. Click for other choices.`
-                : bay?.agent
-                  ? where.path
-                  : `${where.path} · Change in Settings`
-            }
-            onClick={(e) => (bay?.agent ? showMenu(e.currentTarget, agentFolderItems(bay)) : void setSide('settings'))}
-          >
-            <Icon name={pendingWorktree ? 'git-branch' : 'folder'} />
-            <span className="ellipsis">
-              {where.lead} {shortPath(where.path, home)}
-            </span>
-          </button>
-        )}
-        {agent?.overlap && (
-          <div className="hero-overlap" role="status">
-            <Icon name="warning" />
-            <span className="grow">{agent.overlap.text}</span>
-            {agent.overlap.worktree && (
-              <button
-                type="button"
-                className="btn sm"
-                data-tip="Close this session and open one that gets a worktree of the repository on a branch of its own when you send the first message, so the agents don't change each other's files"
-                onClick={() => void startInWorktree(id)}
-              >
-                <Icon name="git-branch" /> Start in a worktree instead
-              </button>
-            )}
-          </div>
-        )}
+        {agent?.incognito && <p>Incognito: this session won’t use or add to memory.</p>}
       </div>
-      <Composer bay={bay} autoFocus />
+      <Composer bay={bay} autoFocus placeholder={bay ? 'What should we work on?' : undefined} />
+      {(where || agent?.overlap) && (
+        <div className="hero-where">
+          {where && (
+            <button
+              type="button"
+              className="bay-crumb"
+              data-tip={
+                pendingWorktree
+                  ? `When you send the first message, the session gets a worktree of ${where.path} on a branch of its own, so it doesn't change files other sessions are working on. Click for other choices.`
+                  : bay?.agent
+                    ? `${where.path} · click for other choices`
+                    : `${where.path} · Change in Settings`
+              }
+              onClick={(e) => (bay?.agent ? showMenu(e.currentTarget, agentFolderItems(bay)) : void setSide('settings'))}
+            >
+              <Icon name={pendingWorktree ? 'git-branch' : 'folder'} />
+              <span className="ellipsis">
+                {where.lead} {shortPath(where.path, home)}
+              </span>
+              <Icon name="chevron-down" />
+            </button>
+          )}
+          {agent?.overlap && (
+            <div className="hero-overlap" role="status">
+              <Icon name="warning" />
+              <span className="grow">{agent.overlap.text}</span>
+              {agent.overlap.worktree && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  data-tip="Close this session and open one that gets a worktree of the repository on a branch of its own when you send the first message, so the agents don't change each other's files"
+                  onClick={() => void startInWorktree(id)}
+                >
+                  <Icon name="git-branch" /> Start in a worktree instead
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {setup ? (
         // Until Copilot can be used, what to do about it, in place of what to ask it.
         <SetupCard setup={setup} />

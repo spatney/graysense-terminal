@@ -24,9 +24,6 @@
   --warn: #f5c451;
   --danger: #ff6b63;
 
-  --user-bubble: color-mix(in srgb, var(--accent) 13%, var(--elev));
-  --user-bubble-border: color-mix(in srgb, var(--accent) 24%, transparent);
-
   --code-bg: #0b0c10;
   --code-surface: #111318;
   --code-text: #cdd3df;
@@ -115,8 +112,6 @@
   --ok: #148a57;
   --warn: #a8740a;
   --danger: #d33a30;
-  --user-bubble: color-mix(in srgb, var(--accent) 9%, #ffffff);
-  --user-bubble-border: color-mix(in srgb, var(--accent) 22%, transparent);
   --code-bg: #f6f7f9;
   --code-surface: #f6f7f9;
   --code-text: #1f2328;
@@ -139,6 +134,8 @@
 
 :root {
   --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  /* Your messages: a neutral step up from the canvas, in every theme. */
+  --user-bubble: color-mix(in srgb, var(--text) 7%, var(--bg));
   /* Keyboard focus: a crisp neutral outline, so it never reads as a glow or as the accent's "selected". */
   --focus-ring: color-mix(in srgb, var(--text) 60%, transparent);
   --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
@@ -164,8 +161,18 @@
   --rail-w: 48px;
   --tabs-h: 38px;
   --status-h: 24px;
-  --chat-measure: 780px;
+  --chat-measure: 768px;
+  /* Reading text in conversations (Settings › Appearance › Chat text). */
+  --chat-text: 15px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-chat-text='compact'] {
+  --chat-text: 14px;
+}
+
+[data-chat-text='large'] {
+  --chat-text: 16px;
 }
