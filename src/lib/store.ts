@@ -31,7 +31,7 @@ export type Overlay =
   | { kind: 'savePrompt'; id?: number; name?: string; text: string }
   /** What a session's model calls used, by model. */
   | { kind: 'usage'; bay: BayId }
-  /** Saved workspaces (`save`: to save the open tabs as one). */
+  /** Saved workspaces (`save`: to save what's open as one). */
   | { kind: 'workspaces'; save?: boolean }
   /** Send a message to several models at once, from a session. */
   | { kind: 'compare'; bay: BayId; text: string }
@@ -87,14 +87,31 @@ interface UiState {
   captureTick: number;
   /** Focus a bay's composer (bumped to re-trigger). */
   focusTick: Record<BayId, number>;
-  /** A waiting prompt to scroll to and give the keyboard (Ctrl+Shift+A, the status bar). */
+  /** A waiting prompt to scroll to and give the keyboard (Ctrl+Shift+A, the sidebar). */
   promptTick: { bay: BayId; index: number; n: number } | null;
+  /** Each session's terminal drawer (Ctrl+J): shown or not. */
+  drawer: Record<BayId, boolean>;
+  /** How tall the terminal drawers are (px). */
+  drawerHeight: number;
+  /** A terminal to give the keyboard once it's on screen (bumped to re-trigger). */
+  termFocus: { bay: BayId; n: number } | null;
+  /** A narrow window's sidebar, opened over the sessions for a moment. */
+  sidebarPeek: boolean;
 }
 
 const empty = {
   sessions: { loaded: false, items: [] } as SessionsDto,
   memory: { memories: [], lastRun: null, learning: 0, tidying: false, lastTidy: null } as MemoryStateDto,
 };
+
+/** The drawers' height can't go below this (px). */
+export const DRAWER_MIN = 120;
+
+/** The drawers' height as the user left it. */
+function savedDrawerHeight(): number {
+  const h = Number(typeof localStorage === 'undefined' ? NaN : localStorage.getItem('gs-drawer-h'));
+  return Number.isFinite(h) && h >= DRAWER_MIN ? h : 260;
+}
 
 export const useUi = create<UiState>(() => ({
   ready: false,
@@ -123,6 +140,10 @@ export const useUi = create<UiState>(() => ({
   captureTick: 0,
   focusTick: {},
   promptTick: null,
+  drawer: {},
+  drawerHeight: savedDrawerHeight(),
+  termFocus: null,
+  sidebarPeek: false,
 }));
 
 /** App fields shown ahead of the core (the latest change asked for), and the core's own latest app. */
@@ -270,6 +291,16 @@ export function dockOf(bay: BayId): DockState {
 
 export function setDock(bay: BayId, patch: Partial<DockState>) {
   useUi.setState((s) => ({ dock: { ...s.dock, [bay]: { ...(s.dock[bay] ?? { open: false, tab: 'files', width: 420 }), ...patch } } }));
+}
+
+/** Show or hide session `bay`'s terminal drawer. */
+export function setDrawer(bay: BayId, open: boolean) {
+  useUi.setState((s) => ({ drawer: { ...s.drawer, [bay]: open } }));
+}
+
+/** Give terminal `bay` the keyboard (once it's on screen). */
+export function focusTerminal(bay: BayId) {
+  useUi.setState((s) => ({ termFocus: { bay, n: (s.termFocus?.n ?? 0) + 1 } }));
 }
 
 export const bayById = (id: BayId | null | undefined) => useUi.getState().bays.find((b) => b.id === id) ?? null;

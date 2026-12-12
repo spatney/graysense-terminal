@@ -912,6 +912,8 @@ pub struct BayDto {
     pub agent: Option<AgentDto>,
     /// Terminal bays: the shell they run (an id from `terminal_shells`, or the default).
     pub shell: Option<String>,
+    /// A session's own terminal (shown in its drawer): the session.
+    pub owner: Option<BayId>,
 }
 
 /// What the UI has of the bays: their order, and a signature of each.
@@ -1469,6 +1471,8 @@ pub struct AppDto {
     pub runtime_model: Option<String>,
     pub focused: Option<BayId>,
     pub maximized: bool,
+    /// The sessions shown side by side, in order (empty: one at a time).
+    pub split: Vec<BayId>,
     pub version: String,
     pub sessions_root: String,
     pub default_dir: String,
@@ -1635,7 +1639,7 @@ mod tests {
 
     #[test]
     fn only_the_bays_that_changed_go_out_until_bays_come_go_or_move() {
-        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None };
+        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None, owner: None };
         let mut sent = SentBays::default();
         let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two")], false);
         assert_eq!((all.map(|b| b.len()), changed.len()), (Some(2), 0));

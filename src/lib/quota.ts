@@ -20,7 +20,7 @@ function resets(date: string | null): string {
   return r ? ` ${r}.` : '';
 }
 
-/** The status bar's view of the premium allowance, plus what the focused session has used. */
+/** The premium allowance in a few words (and a tooltip's worth), plus what the focused session has used. */
 export function quotaStatus(q: QuotaDto, sessionCost?: number | null): { text: string; tip: string; low: boolean } {
   const session = sessionCost ? ` This session used ${count(sessionCost)}.` : '';
   if (q.unlimited) {

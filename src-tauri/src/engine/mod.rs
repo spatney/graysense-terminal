@@ -7,6 +7,7 @@ pub mod dto;
 mod fork;
 mod learn;
 mod overlap;
+mod panes;
 pub mod perf;
 mod rewind;
 mod syncer;
@@ -54,6 +55,8 @@ pub struct ShellBay {
     pub title: Option<String>,
     /// A command to run when its shell first starts (taken when it does).
     pub command: Option<String>,
+    /// The session it belongs to: it shows under that session and closes with it. None: a terminal of its own.
+    pub owner: Option<BayId>,
 }
 
 pub struct Bay {
@@ -99,6 +102,9 @@ struct Workspace {
     focused: usize,
     /// The model the runtime starts sessions with when none is chosen (learned from one that did).
     runtime_model: Option<String>,
+    /// The sessions shown side by side, as positions in `bays`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    split: Vec<usize>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -129,6 +135,9 @@ enum SavedBay {
         cwd: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shell: Option<String>,
+        /// The session it belongs to, as its position among the saved bays.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<usize>,
     },
 }
 
@@ -281,6 +290,8 @@ pub struct Core {
     bays: Vec<Bay>,
     focused: Option<BayId>,
     maximized: bool,
+    /// The sessions shown side by side (none, or two or more; see [`panes`]).
+    split: Vec<BayId>,
     next_bay: BayId,
     missions: MissionBoard,
     /// The last mission deleted, and where it was (for Undo).
@@ -375,7 +386,9 @@ const STATS_EVERY: Duration = Duration::from_secs(2);
 
 impl Core {
     pub fn new(rt: Arc<tokio::runtime::Runtime>, startup: Startup, terminals: Terminals, courier: Courier) -> (Self, Receiver<Evt>) {
-        let settings = Settings::load();
+        let mut settings = Settings::load();
+        // A page (settings, memory…) isn't reopened: the window opens on the sessions.
+        settings.side_panel = None;
         crate::memory::set_no_learn(&settings.memory.no_learn);
         let (tx, rx) = channel();
         let backend = Backend::spawn(&rt, UiTx::new(tx));
@@ -389,6 +402,7 @@ impl Core {
             bays: Vec::new(),
             focused: None,
             maximized: false,
+            split: Vec::new(),
             next_bay: 1,
             missions: MissionBoard::load(),
             removed_mission: None,
@@ -462,7 +476,7 @@ impl Core {
         let cwd = startup.cwd.clone();
         if startup.shell {
             let dir = cwd.clone().unwrap_or_else(|| self.settings.default_dir());
-            self.new_shell(dir, None, None);
+            self.new_shell(dir, None, None, None);
         }
         match startup.agent {
             Some(prompt) => match cwd {
@@ -488,21 +502,28 @@ impl Core {
 
     fn restore_workspace(&mut self) {
         let Some(ws) = settings::read_json::<Workspace>(&Self::workspace_path()) else { return };
-        self.open_saved_bays(ws.bays, true);
-        self.focused = self.bays.get(ws.focused.min(self.bays.len().saturating_sub(1))).map(|b| b.id);
+        let opened = self.open_saved_bays(ws.bays, true);
+        self.split = panes::reopened(&ws.split, &opened);
+        self.focused = opened.get(ws.focused).copied().flatten().or_else(|| self.bays.get(ws.focused.min(self.bays.len().saturating_sub(1))).map(|b| b.id));
+        // A session's own terminal isn't what's in front: its session is.
+        if let Some(owner) = self.focused.and_then(|id| self.shell_owner(id)) {
+            self.focused = Some(owner);
+        }
     }
 
     /// Open saved sessions and terminals (those whose folders are still there). With `carry_on`,
-    /// sessions that were working when Graysense closed pick up where they left off. Returns the
-    /// bays opened, in order.
-    fn open_saved_bays(&mut self, bays: Vec<SavedBay>, carry_on: bool) -> Vec<BayId> {
+    /// sessions that were working when Graysense closed pick up where they left off. Returns what
+    /// each saved bay opened as, in order (None for one that didn't open).
+    fn open_saved_bays(&mut self, bays: Vec<SavedBay>, carry_on: bool) -> Vec<Option<BayId>> {
         let mut opened = Vec::new();
+        // Terminals that belong to a session, and where in `bays` that session is.
+        let mut owned = Vec::new();
         for b in bays {
             match b {
                 SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working, unread, worktree_from } => {
                     // A session open already isn't opened twice.
                     if let Some(open) = session_id.as_deref().and_then(|id| self.bay_with_session(id)) {
-                        opened.push(open);
+                        opened.push(Some(open));
                         continue;
                     }
                     let cwd = PathBuf::from(cwd);
@@ -515,9 +536,10 @@ impl Core {
                     } else if cwd.is_dir() {
                         self.open_agent(cwd, None, session_id, None, incognito, |_| {})
                     } else {
+                        opened.push(None);
                         continue;
                     };
-                    opened.push(bay);
+                    opened.push(Some(bay));
                     if let Some(v) = self.agent_mut(bay) {
                         if let Some(on) = auto_approve {
                             v.auto_approve.store(on, Ordering::Relaxed);
@@ -531,13 +553,24 @@ impl Core {
                         self.offer_handoff(bay, 12 * 3600);
                     }
                 }
-                SavedBay::Shell { cwd, shell } => {
+                SavedBay::Shell { cwd, shell, owner } => {
                     let cwd = PathBuf::from(cwd);
                     if cwd.is_dir() {
-                        opened.push(self.new_shell(cwd, shell, None));
+                        let bay = self.new_shell(cwd, shell, None, None);
+                        if let Some(at) = owner {
+                            owned.push((bay, at));
+                        }
+                        opened.push(Some(bay));
+                    } else {
+                        opened.push(None);
                     }
                 }
             }
+        }
+        // A session's own terminal goes back under it (or stands alone when the session didn't open).
+        for (shell, at) in owned {
+            let owner = opened.get(at).copied().flatten().filter(|&id| self.agent(id).is_some());
+            self.set_shell_owner(shell, owner);
         }
         opened
     }
@@ -548,6 +581,7 @@ impl Core {
     }
 
     fn workspace(&self) -> Workspace {
+        let order: Vec<BayId> = self.bays.iter().map(|b| b.id).collect();
         let bays = self
             .bays
             .iter()
@@ -567,10 +601,10 @@ impl Core {
                         worktree_from: v.worktree_from.as_ref().filter(|_| v.deferred).map(|d| d.display().to_string()),
                     }
                 }
-                BayKind::Shell(s) => SavedBay::Shell { cwd: s.cwd.display().to_string(), shell: s.shell.clone() },
+                BayKind::Shell(s) => SavedBay::Shell { cwd: s.cwd.display().to_string(), shell: s.shell.clone(), owner: s.owner.and_then(|o| order.iter().position(|&id| id == o)) },
             })
             .collect();
-        Workspace { bays, focused: self.focused_index().unwrap_or(0), runtime_model: self.runtime_model.clone() }
+        Workspace { bays, focused: self.focused_index().unwrap_or(0), runtime_model: self.runtime_model.clone(), split: panes::indexes(&order, &self.split) }
     }
 
     /// Persist the open bays whenever they change, so a crash never loses the layout.
@@ -616,9 +650,15 @@ impl Core {
         })
     }
 
+    /// Bring bay `id` to the front. A session's own terminal is part of its session: the session
+    /// comes to the front. Maximized is one pane of the side-by-side view, so going anywhere else ends it.
     pub fn focus(&mut self, id: BayId) {
+        let id = self.shell_owner(id).unwrap_or(id);
         if self.bay_index(id).is_some() {
             self.focused = Some(id);
+            if !self.split.contains(&id) {
+                self.maximized = false;
+            }
         }
     }
 
@@ -638,10 +678,12 @@ impl Core {
         })
     }
 
+    /// A new bay, in front (a new one is never in the side-by-side view, so a maximized pane isn't anymore).
     fn push_bay(&mut self, bay: Bay) {
         let id = bay.id;
         self.bays.push(bay);
         self.focused = Some(id);
+        self.maximized = false;
         self.dirty.sessions = true;
     }
 
@@ -924,13 +966,46 @@ impl Core {
         }
     }
 
-    /// A new terminal in `cwd`, running `command` once its shell is ready.
-    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>, command: Option<String>) -> BayId {
+    /// A new terminal in `cwd`, running `command` once its shell is ready. With `owner`, it's that
+    /// session's own terminal (one each: the one it has already is returned), and the session stays in front.
+    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>, command: Option<String>, owner: Option<BayId>) -> BayId {
+        let owner = owner.filter(|&o| self.agent(o).is_some());
+        if let Some(have) = owner.and_then(|o| self.owned_shell(o)) {
+            return have;
+        }
         let id = self.alloc_bay();
         self.remember_dir(&cwd);
         let command = command.filter(|c| !c.trim().is_empty());
-        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None, command }) });
+        let (front, zoomed) = (self.focused, self.maximized);
+        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None, command, owner }) });
+        if owner.is_some() {
+            self.focused = front;
+            self.maximized = zoomed;
+        }
         id
+    }
+
+    /// The terminal session `owner` has of its own, if any.
+    fn owned_shell(&self, owner: BayId) -> Option<BayId> {
+        self.bays.iter().find(|b| matches!(&b.kind, BayKind::Shell(s) if s.owner == Some(owner))).map(|b| b.id)
+    }
+
+    /// The session terminal `id` belongs to, if it's one's own.
+    fn shell_owner(&self, id: BayId) -> Option<BayId> {
+        self.bays.iter().find(|b| b.id == id).and_then(|b| match &b.kind {
+            BayKind::Shell(s) => s.owner,
+            BayKind::Agent(_) => None,
+        })
+    }
+
+    /// Make terminal `shell` session `owner`'s own (unless it has one), or (None) a terminal of its own.
+    fn set_shell_owner(&mut self, shell: BayId, owner: Option<BayId>) {
+        if owner.is_some_and(|o| self.owned_shell(o).is_some_and(|have| have != shell)) {
+            return;
+        }
+        if let Some(BayKind::Shell(s)) = self.bays.iter_mut().find(|b| b.id == shell).map(|b| &mut b.kind) {
+            s.owner = owner;
+        }
     }
 
     pub fn close_bay(&mut self, id: BayId) {
@@ -948,10 +1023,23 @@ impl Core {
             BayKind::Shell(_) => self.terminals.kill(&terminal_id(bay.id)),
         }
         self.sent.items.remove(&bay.id);
+        let was_pane = self.split.contains(&bay.id);
+        let panes = self.split.clone();
+        panes::close_pane(&mut self.split, bay.id);
         if self.focused == Some(bay.id) {
-            self.focused = self.bays.get(index.min(self.bays.len().saturating_sub(1))).map(|b| b.id);
+            // Another pane it was beside, or the bay after it (or before), never a session's own terminal.
+            let near = |at: usize| self.bays.get(at).filter(|b| !matches!(&b.kind, BayKind::Shell(s) if s.owner.is_some())).map(|b| b.id);
+            let start = index.min(self.bays.len().saturating_sub(1));
+            let beside = panes.iter().copied().find(|&b| was_pane && b != bay.id && self.bay_index(b).is_some());
+            self.focused = beside.or_else(|| (start..self.bays.len()).find_map(near)).or_else(|| (0..start).rev().find_map(near));
+            // The pane that was maximized is gone: the others show side by side again.
+            self.maximized = false;
         }
-        if self.bays.len() <= 1 {
+        // A session's own terminal closes with it.
+        if let Some(shell) = self.owned_shell(bay.id) {
+            self.close_bay(shell);
+        }
+        if self.bays.len() <= 1 || self.split.is_empty() {
             self.maximized = false;
         }
         self.dirty.sessions = true;
@@ -1842,6 +1930,7 @@ impl Core {
             runtime_model: self.runtime_model.clone(),
             focused: self.focused,
             maximized: self.maximized,
+            split: self.split.clone(),
             version: self.updater.version.clone(),
             sessions_root: self.settings.sessions_root().display().to_string(),
             default_dir: self.settings.default_dir().display().to_string(),
@@ -1879,6 +1968,10 @@ impl Core {
                 },
                 shell: match &b.kind {
                     BayKind::Shell(s) => s.shell.clone(),
+                    BayKind::Agent(_) => None,
+                },
+                owner: match &b.kind {
+                    BayKind::Shell(s) => s.owner,
                     BayKind::Agent(_) => None,
                 },
             })
@@ -2279,5 +2372,11 @@ mod tests {
         let ws: Workspace = serde_json::from_str(r#"{ "bays": [{ "kind": "Agent", "cwd": "C:\\code", "session_id": "s1" }], "focused": 0 }"#).unwrap();
         let Some(SavedBay::Agent { session_id, auto_approve, working, unread, .. }) = ws.bays.first() else { panic!("expected an agent") };
         assert_eq!((session_id.as_deref(), *auto_approve, *working, unread.len()), (Some("s1"), None, false, 0));
+        // Before split view and sessions' own terminals: nothing side by side, every terminal its own.
+        let ws: Workspace = serde_json::from_str(r#"{ "bays": [{ "kind": "Shell", "cwd": "C:\\code" }], "focused": 0 }"#).unwrap();
+        assert!(ws.split.is_empty());
+        assert!(matches!(ws.bays.first(), Some(SavedBay::Shell { owner: None, .. })));
+        // And a file without them is what this version writes when there are none.
+        assert!(!serde_json::to_string(&ws).unwrap().contains("split") && !serde_json::to_string(&ws).unwrap().contains("owner"));
     }
 }

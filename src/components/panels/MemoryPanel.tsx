@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { act, learnsIn, pickFiles, pickSave, setProjectLearning, tryAct } from '../../lib/api';
+import { act, learnsIn, openSession, pickFiles, pickSave, setProjectLearning, tryAct } from '../../lib/api';
 import { ago, agoLong, baseName, modelLabel, plural } from '../../lib/format';
 import { openOverlay, toast, useUi } from '../../lib/store';
 import type { MemoryDto, MemoryKind, MemoryStateDto, ModelDto, Settings } from '../../lib/types';
@@ -1438,7 +1438,7 @@ function SourceRow({ s, now }: { s: Source; now: number }) {
     <div className="mem-src">
       <div className="mem-src-head">
         {session ? (
-          <button type="button" className="mem-src-title mem-link" data-tip="Open this conversation" onClick={() => void act({ type: 'resumeSession', id: session })}>
+          <button type="button" className="mem-src-title mem-link" data-tip="Open this conversation" onClick={() => void openSession(session)}>
             <Icon name="comment-discussion" />
             <span className="ellipsis">{title}</span>
           </button>

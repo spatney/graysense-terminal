@@ -1,9 +1,10 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { act, captureNote, closeBay, learnsIn, maximizeBay, setAutoApprove, setProjectLearning, setSide } from '../../lib/api';
+import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, setAutoApprove, setProjectLearning, setSide, toggleDrawer } from '../../lib/api';
+import { statusClass } from '../../lib/bays';
 import { openOverlay, setDock, useUi } from '../../lib/store';
 import type { BayDto, ItemDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
-import { statusClass } from '../Strip';
+import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, showMenu } from '../ui';
 import { InBay } from './bay';
 import { Composer } from './Composer';
@@ -15,11 +16,14 @@ import { Transcript } from './Transcript';
 
 const EMPTY: ItemDto[] = [];
 
-function BayHead({ bay }: { bay: BayDto }) {
+/** The session's header: its name (a menu), where it works, and its tools. */
+function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
   const agent = bay.agent!;
   const [renaming, setRenaming] = useState<string | null>(null);
   const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
   const hasItems = useUi((s) => (s.transcripts[bay.id]?.length ?? 0) > 0);
+  const drawerOpen = useUi((s) => !!s.drawer[bay.id] && s.bays.some((b) => b.owner === bay.id));
+  const pinned = useUi((s) => (agent.sessionId ? (s.sessions.items.find((x) => x.id === agent.sessionId)?.pinned ?? false) : false));
   const missions = useUi((s) => s.missions);
   const notLearning = useUi((s) => !agent.incognito && (s.settings?.['memory.enabled'] ?? true) && !learnsIn(s.settings, agent.projectKey));
   const mission = agent.mission != null ? missions.find((m) => m.id === agent.mission) : null;
@@ -41,9 +45,13 @@ function BayHead({ bay }: { bay: BayDto }) {
 
   const folderMenu = (anchor: Element) => showMenu(anchor, agentFolderItems(bay));
 
-  const moreMenu = (anchor: Element) => {
+  const menu = (anchor: Element, alignRight: boolean) => {
+    const sid = agent.sessionId;
     const items: MenuItem[] = [
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(bay.title) },
+      ...(sid && !agent.deferred ? [{ label: pinned ? 'Unpin' : 'Pin', icon: pinned ? 'pinned' : 'pin', onSelect: () => void act({ type: 'pinSession', id: sid, pinned: !pinned }) }] : []),
+      ...besideItem(bay),
+      { sep: true },
       { label: 'Save a note about this session', icon: 'bookmark', hint: 'Ctrl+Shift+S', onSelect: () => captureNote({ session: agent.sessionId, title: bay.title }) },
       { label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', disabled: agent.incognito || notLearning, onSelect: () => void act({ type: 'learnNow', bay: bay.id }) },
       { label: 'Fork into a new session', icon: 'repo-forked', disabled: cantFork, onSelect: () => void act({ type: 'fork', bay: bay.id }) },
@@ -53,20 +61,21 @@ function BayHead({ bay }: { bay: BayDto }) {
       { label: 'Usage…', icon: 'graph', disabled: !agent.usage?.length, onSelect: () => openOverlay({ kind: 'usage', bay: bay.id }) },
       { label: 'Clear transcript', icon: 'clear-all', onSelect: () => void act({ type: 'clearTranscript', bay: bay.id }) },
       { sep: true },
-      { label: 'Maximize', icon: 'screen-full', hint: 'Ctrl+Shift+Enter', onSelect: () => void maximizeBay(bay.id) },
+      ...paneItems(bay, pane),
       { label: 'Close', icon: 'close', hint: 'Ctrl+Shift+W', onSelect: () => void closeBay(bay.id) },
     ];
-    showMenu(anchor, items, { alignRight: true });
+    showMenu(anchor, items, { alignRight });
   };
 
+  const status = agent.status.detail ? `${agent.status.label}: ${agent.status.detail}` : agent.status.label;
   return (
-    <div className="bay-head">
-      <span className={`dot ${statusClass(bay)}`} data-tip={agent.status.detail ? `${agent.status.label}: ${agent.status.detail}` : agent.status.label} />
+    <header className="sess-head">
       {renaming != null ? (
         <input
-          className="input bay-title-input"
+          className="input sess-title-input"
           autoFocus
           value={renaming}
+          aria-label="Session name"
           onChange={(e) => setRenaming(e.target.value)}
           onBlur={save}
           onKeyDown={(e) => {
@@ -75,9 +84,11 @@ function BayHead({ bay }: { bay: BayDto }) {
           }}
         />
       ) : (
-        <span className="bay-title" data-tip="Double-click to rename" onDoubleClick={() => setRenaming(bay.title)}>
-          {bay.title}
-        </span>
+        <button type="button" className="sess-title" data-tip={status} aria-label={`${bay.title}: session menu`} aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, false)}>
+          <span className={`dot ${statusClass(bay)}`} />
+          <span className="ellipsis">{bay.title}</span>
+          <Icon name="chevron-down" />
+        </button>
       )}
       {agent.incognito && (
         <span className="badge" data-tip="Doesn't use or add to memory">
@@ -114,21 +125,34 @@ function BayHead({ bay }: { bay: BayDto }) {
           <Icon name="rocket" /> <span className="ellipsis">{mission.title}</span>
         </button>
       )}
-      <div className="bay-head-actions">
+      <div className="sess-actions">
         {hasItems && (
           <button type="button" className="icon-btn sm" data-tip="Find in conversation" data-keys="Ctrl+F" aria-label="Find in conversation" onClick={() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: bay.id }))}>
             <Icon name="search" />
           </button>
         )}
-        <button type="button" className={`icon-btn sm ${dockOpen ? 'active' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} onClick={() => setDock(bay.id, { open: !dockOpen })}>
-          <Icon name="layout-sidebar-right" />
-          {extras > 0 && !dockOpen && <span className="count" style={{ position: 'absolute', transform: 'translate(9px, -8px)', minWidth: 14, height: 14, fontSize: 9 }}>{extras}</span>}
+        <button type="button" className={`icon-btn sm${drawerOpen ? ' on' : ''}`} data-tip={drawerOpen ? 'Hide the terminal' : 'Terminal in this folder'} data-keys="Ctrl+J" aria-label="Terminal" aria-pressed={drawerOpen} onClick={() => void toggleDrawer(bay.id)}>
+          <Icon name="terminal" />
         </button>
-        <button type="button" className="icon-btn sm" data-tip="More" onClick={(e) => moreMenu(e.currentTarget)}>
+        <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide files and changes' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
+          <Icon name="layout-sidebar-right" />
+          {extras > 0 && !dockOpen && <span className="count sess-count">{extras}</span>}
+        </button>
+        <button type="button" className="icon-btn sm" data-tip="More" aria-label="More" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, true)}>
           <Icon name="ellipsis" />
         </button>
+        {pane === 'split' && (
+          <button type="button" className="icon-btn sm" data-tip="Close this pane (the session stays open)" aria-label="Close this pane" onClick={() => void closePane(bay.id)}>
+            <Icon name="close" />
+          </button>
+        )}
+        {pane === 'zoomed' && (
+          <button type="button" className="icon-btn sm" data-tip="Show side by side" data-keys="Ctrl+Shift+Enter" aria-label="Show side by side" onClick={() => void maximizeBay(bay.id)}>
+            <Icon name="screen-normal" />
+          </button>
+        )}
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -155,7 +179,7 @@ function CompareBar({ bay }: { bay: BayDto }) {
   );
 }
 
-export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
+export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visible: boolean; pane?: PaneMode }) {
   const items = useUi((s) => s.transcripts[bay.id]) ?? EMPTY;
   const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
   const agent = bay.agent!;
@@ -174,7 +198,7 @@ export function AgentBay({ bay, visible }: { bay: BayDto; visible: boolean }) {
   const empty = items.length === 0 && !agent.status.busy;
   return (
     <InBay.Provider value={bay.id}>
-      <BayHead bay={bay} />
+      <SessionHead bay={bay} pane={pane} />
       {agent.compare != null && <CompareBar bay={bay} />}
       <div className="agent">
         {empty ? (

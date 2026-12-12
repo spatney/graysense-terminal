@@ -15,7 +15,7 @@ const agent = (patch: Partial<AgentDto>): AgentDto => ({
   subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], queued: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
   ...patch,
 });
-const bayOf = (a: AgentDto): BayDto => ({ id: 3, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, agent: a });
+const bayOf = (a: AgentDto): BayDto => ({ id: 3, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null, agent: a });
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);

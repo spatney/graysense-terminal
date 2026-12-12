@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/app.css';
+import './styles/sidebar.css';
 import './styles/chat.css';
 // The panels load on their own after the window is up, but not their styles: parts of the window
 // outside them use some (saving a note uses the notes' styles), and styles are cheap.
@@ -11,7 +12,6 @@ import './styles/panels/memory.css';
 import './styles/panels/missions.css';
 import './styles/panels/notes.css';
 import './styles/panels/plugins.css';
-import './styles/panels/sessions.css';
 import './styles/panels/settings.css';
 import './styles/panels/sync.css';
 import { App } from './App';

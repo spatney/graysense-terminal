@@ -33,7 +33,7 @@ pub fn default_sessions_root() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Graysense").join("Sessions")
 }
 
-/// Left rail destinations.
+/// Pages that show in the main area in place of the sessions (Sessions: the sidebar's list).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SidePanel {
     Missions,
@@ -58,8 +58,11 @@ pub enum LayoutMode {
 pub struct Settings {
     pub theme: ThemeId,
     pub term_font_size: f32,
+    /// The page open in the main area (settings, memory…), if any.
     pub side_panel: Option<SidePanel>,
-    pub side_width: f32,
+    /// The sidebar shows as a narrow rail of icons.
+    pub sidebar_collapsed: bool,
+    pub sidebar_width: f32,
     pub layout: LayoutMode,
     pub recent_dirs: Vec<String>,
     pub default_model: Option<String>,
@@ -84,7 +87,7 @@ pub struct Settings {
     pub cursor_blink: bool,
     /// PowerShell and Command Prompt say their folder and mark each command (and its exit code).
     pub shell_integration: bool,
-    /// CPU and memory use in the status bar.
+    /// CPU and memory use at the foot of the sidebar.
     pub perf_hud: bool,
     /// Windows notifications when an agent finishes or needs the user while Graysense is in the background.
     pub desktop_notifications: bool,
@@ -149,8 +152,9 @@ impl Default for Settings {
         Self {
             theme: ThemeId::Graphite,
             term_font_size: 13.5,
-            side_panel: Some(SidePanel::Missions),
-            side_width: 320.0,
+            side_panel: None,
+            sidebar_collapsed: false,
+            sidebar_width: 264.0,
             layout: LayoutMode::Auto,
             recent_dirs: Vec::new(),
             default_model: None,
@@ -229,16 +233,17 @@ impl Settings {
         let model_choice = json!({ "one_of": models, "or": "null for the default" });
         add("theme", json!(theme_key(self.theme)), json!(["graphite", "carbon", "slate", "paper"]), "Color theme. Paper is light; the others are dark.");
         add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminals, in points.");
-        add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How tabs are tiled.");
-        add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which side panel is open.");
-        add("side_panel_width", json!(self.side_width), json!("number from 260 to 620"), "Side panel width, in points.");
+        add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How sessions shown side by side are arranged.");
+        add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which page shows in the main area in place of the sessions (hidden: none). sessions shows the sessions list in the sidebar.");
+        add("sidebar_collapsed", json!(self.sidebar_collapsed), json!("boolean"), "Shrink the sidebar (the sessions list) to a narrow rail of icons.");
+        add("sidebar_width", json!(self.sidebar_width), json!("number from 200 to 420"), "Sidebar width, in points.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
         add("smooth_streaming", json!(self.smooth_streaming), json!("boolean"), "Reveal agents' answers smoothly as they stream in, instead of a chunk at a time.");
         add("chat_text", json!(self.chat_text), json!(CHAT_TEXT), "Size of the text in conversations (answers, the user's messages and the message box): compact is 14px, default 15px, large 16px.");
         add("show_tips", json!(self.show_tips), json!("boolean"), "Now and then, show a tip under the message box about a feature the user hasn't used yet.");
         add("cursor_blink", json!(self.cursor_blink), json!("boolean"), "Blink the terminal cursor.");
         add("shell_integration", json!(self.shell_integration), json!("boolean"), "New terminals running PowerShell or Command Prompt tell Graysense their folder and mark each command with its exit code (for jumping between commands, sending output to agents and fixing failures).");
-        add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, in the status bar.");
+        add("performance_hud", json!(self.perf_hud), json!("boolean"), "Show CPU and memory use, and how quickly Graysense keeps up with its agents, at the foot of the sidebar.");
         add("desktop_notifications", json!(self.desktop_notifications), json!("boolean"), "Show a Windows notification when an agent finishes or needs the user while Graysense is in the background.");
         add("zoom", json!(self.zoom), json!("number from 0.7 to 1.6"), "Interface zoom (1 = 100%).");
         add("summon_key", json!(self.summon_key), json!("a key with a modifier, like Ctrl+Alt+Space, or null for none"), "A key that brings Graysense to the front from any app (and sends it back when pressed again).");
@@ -321,8 +326,16 @@ impl Settings {
                 "theme" => next.theme = v.as_str().and_then(parse_theme).ok_or_else(bad)?,
                 "terminal_font_size" => next.term_font_size = number(9.0, 28.0)?,
                 "layout" => next.layout = v.as_str().and_then(parse_layout).ok_or_else(bad)?,
-                "side_panel" => next.side_panel = if v.is_null() { None } else { parse_panel(&text()?).ok_or_else(bad)? },
-                "side_panel_width" => next.side_width = number(260.0, 620.0)?,
+                "side_panel" => match if v.is_null() { None } else { parse_panel(&text()?).ok_or_else(bad)? } {
+                    // The sessions are the sidebar's list: showing them shows it.
+                    Some(SidePanel::Sessions) => {
+                        next.side_panel = None;
+                        next.sidebar_collapsed = false;
+                    }
+                    page => next.side_panel = page,
+                },
+                "sidebar_collapsed" => next.sidebar_collapsed = flag()?,
+                "sidebar_width" => next.sidebar_width = number(200.0, 420.0)?,
                 "show_reasoning" => next.show_reasoning = flag()?,
                 "smooth_streaming" => next.smooth_streaming = flag()?,
                 "chat_text" => next.chat_text = Some(text()?.to_ascii_lowercase()).filter(|t| CHAT_TEXT.contains(&t.as_str())).ok_or_else(bad)?,
@@ -403,7 +416,7 @@ pub const CONTEXT_TIERS: [&str; 2] = ["default", "long_context"];
 pub const CHAT_TEXT: [&str; 3] = ["compact", "default", "large"];
 
 /// Settings an agent may change without asking: appearance and layout only.
-pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "side_panel_width", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
+pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "sidebar_collapsed", "sidebar_width", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
 
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
@@ -740,6 +753,18 @@ mod tests {
         assert_eq!(settings.describe(&[])["chat_text"]["asks_user"], false);
         // Like zoom, it suits one PC's screen.
         assert!(!settings.synced_values().contains_key("chat_text"));
+    }
+
+    #[test]
+    fn showing_the_sessions_page_shows_the_sidebar() {
+        let mut settings = Settings { sidebar_collapsed: true, side_panel: Some(SidePanel::Memory), ..Settings::default() };
+        settings.apply_patch(json!({ "side_panel": "sessions" }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!((settings.side_panel, settings.sidebar_collapsed), (None, false));
+        assert_eq!(settings.values()["side_panel"], "hidden");
+        settings.apply_patch(json!({ "side_panel": "settings", "sidebar_width": 300 }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!((settings.side_panel, settings.sidebar_width), (Some(SidePanel::Settings), 300.0));
+        assert!(settings.apply_patch(json!({ "sidebar_width": 900 }).as_object().unwrap(), &[]).is_err());
+        assert!(!settings.synced_values().contains_key("sidebar_collapsed"));
     }
 
     #[test]

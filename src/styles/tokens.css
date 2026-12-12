@@ -158,9 +158,7 @@
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
-  --rail-w: 48px;
   --tabs-h: 38px;
-  --status-h: 24px;
   --chat-measure: 768px;
   /* Reading text in conversations (Settings › Appearance › Chat text). */
   --chat-text: 15px;

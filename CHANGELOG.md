@@ -3,6 +3,53 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.7.0 — 2026-12-11
+
+The second part of a calmer Graysense, after Claude and the Codex and Claude Code apps: one
+sidebar, one session at a time, and side by side when you want it.
+
+### One sidebar
+
+- **Everything in one place on the left**: New session (its ⌄ has the other ways to start),
+  Search, the Missions, Memory, MCP servers and Plugins pages, a line when something needs you,
+  and your sessions: the ones open (sessions and terminals, with what each is doing), pinned
+  ones, then Today, Yesterday and earlier. Rename (F2), pin, reveal and delete from a row's menu;
+  drag open ones to reorder them.
+- **No tab strip, rail or status bar.** What the status bar said moved where you'd look for it:
+  your account at the foot of the sidebar, with premium requests left, and a menu with **Restart
+  to update**, GitHub sync, memory, settings, shortcuts, what's new and the version. A dot on
+  your avatar says when something there wants a look. System stats, when on, sit just above it.
+- **Ctrl+Shift+B** shrinks the sidebar to a rail of icons, with the open sessions as initials and
+  their status. In a narrow window it does so by itself, and opens over the sessions when you
+  need it. Drag its edge to make it wider or narrower.
+- **Pages, not panels**: Missions, Memory, MCP servers, Plugins and Settings open in the main
+  area, at a readable width. Esc, or the session in the sidebar, takes you back.
+
+### One session at a time, side by side when you want
+
+- **The session you pick fills the window**, like a conversation in a chat app. Its header has its
+  name (click it for its menu), where it works, and its tools.
+- **Side by side on demand**: Ctrl+click a session in the sidebar, choose **Open to the side**, or
+  drag it onto the session you're in. Up to four show at once, arranged automatically, in columns
+  or in rows (Ctrl+Shift+L). Ctrl+Shift+Enter maximizes one for a while, and a pane's × takes it
+  out of the view (it stays open). Graysense reopens them side by side next time.
+
+### A terminal for each session
+
+- **Ctrl+J** opens a terminal in the session's folder, under the conversation, and hides it again;
+  it keeps running meanwhile, and closes with its session. Drag its edge to resize it. A command
+  that fails there offers **Fix with Copilot**, which goes straight to that session. Pop it out to
+  make it a terminal of its own, without restarting it.
+- Terminals of their own (Ctrl+Shift+T) are listed with the open sessions.
+
+### Also
+
+- **Ctrl+Shift+H** finds a session by name. **Ctrl+Tab** and **Ctrl+Alt+1–9** go through the open
+  sessions; a session's own terminal isn't one of them.
+- Drag a mission onto a session in the sidebar to delegate it, or files onto one to attach them.
+- The agents overview (Ctrl+Shift+O) has the activity feed that was under the sessions list.
+- Notifications slide in at the top right, clear of the message box.
+
 ## 0.6.0 — 2026-12-11
 
 The first part of a calmer Graysense, after Claude and ChatGPT: the conversation, the message box

@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, focusBay, pickFolder } from '../../lib/api';
+import { act, goTo, openSession, pickFolder } from '../../lib/api';
 import { startMissionDrag, useDrag } from '../../lib/drag';
 import { ago, baseName } from '../../lib/format';
-import { focusComposer, useUi } from '../../lib/store';
+import { useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
 
@@ -110,13 +110,7 @@ function useMenuOwner<T>(): [T | null, (owner: T) => void] {
 }
 
 function goToBay(bay: BayId) {
-  void focusBay(bay);
-  focusComposer(bay);
-}
-
-async function openSession(id: string) {
-  const bay = await act<BayId>({ type: 'resumeSession', id });
-  if (typeof bay === 'number') focusComposer(bay);
+  goTo(bay);
 }
 
 async function chooseFolder(m: MissionDto) {

@@ -1,0 +1,64 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { closeBay, goTo, openBeside } from '../lib/api';
+import { topBays } from '../lib/bays';
+import { useUi } from '../lib/store';
+import type { AppDto, BayDto, PastSessionDto } from '../lib/types';
+import { buildEntries, SessionList } from './SessionList';
+
+vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), closePage: vi.fn(), closePane: vi.fn(), focusBay: vi.fn(), goTo: vi.fn(), newShell: vi.fn(), openBeside: vi.fn() }));
+
+const idle = { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false };
+const agent = (id: number, title: string, sessionId: string | null = null) =>
+  ({ id, kind: 'agent', title, cwd: `C:\\${title}`, folder: title, shell: null, owner: null, agent: { sessionId, status: idle, deferred: false, incognito: false, pending: 0, compare: null, worktree: null } }) as unknown as BayDto;
+const terminal = (id: number, owner: number | null = null) => ({ id, kind: 'shell', title: 'pwsh', cwd: 'C:\\code\\tidy', folder: 'tidy', shell: null, owner, agent: null }) as BayDto;
+const now = new Date(2026, 11, 11, 15);
+const past = (id: string, title: string, daysAgo: number, pinned = false) => ({ id, title, modified: '', modifiedTs: now.getTime() / 1000 - daysAgo * 86400, pinned, external: false, folder: null, openBay: null }) as PastSessionDto;
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('the sidebar’s sessions', () => {
+  it('lists what’s open (sessions and terminals of their own), then pinned ones, then the rest by date, each once', () => {
+    const bays = [agent(1, 'Fix login', 's1'), terminal(2), terminal(3, 1)];
+    const items = [past('s1', 'Fix login', 0), past('s2', 'Release checklist', 3, true), past('s3', 'Sync is slow', 0), past('s4', 'Docs dark mode', 1), past('s5', 'Installer', 4)];
+    expect(buildEntries(items, topBays(bays), now).map((e) => e.key)).toEqual(['h:open', 'b:1', 'b:2', 'h:pinned', 's:s2', 'h:Today', 's:s3', 'h:Yesterday', 's:s4', 'h:Previous 7 days', 's:s5']);
+  });
+
+  it('goes to a row on click, opens it to the side on Ctrl+click and closes it on a middle click', () => {
+    useUi.setState({
+      bays: [agent(1, 'Fix login'), terminal(2), terminal(3, 1)],
+      app: { focused: 1, split: [], maximized: false, home: null } as unknown as AppDto,
+      settings: null,
+      sessions: { loaded: true, items: [] },
+    });
+    render(<SessionList />);
+    const rows = screen.getAllByRole('button').filter((r) => r.hasAttribute('data-ses-row'));
+    // A session's own terminal is in its drawer, not the list.
+    expect(rows.map((r) => r.querySelector('.sb-title')?.textContent)).toEqual(['Fix login', 'pwsh']);
+    expect(rows[0].classList.contains('on')).toBe(true);
+    fireEvent.click(rows[1]);
+    expect(goTo).toHaveBeenCalledWith(2);
+    fireEvent.click(rows[1], { ctrlKey: true });
+    expect(openBeside).toHaveBeenCalledWith(2);
+    // The one in front can't open beside itself.
+    fireEvent.click(rows[0], { ctrlKey: true });
+    expect(openBeside).toHaveBeenCalledTimes(1);
+    fireEvent(rows[1], new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(closeBay).toHaveBeenCalledWith(2);
+  });
+
+  it('marks the sessions on screen side by side', () => {
+    useUi.setState({
+      bays: [agent(1, 'Fix login'), agent(2, 'Release notes'), agent(3, 'Docs')],
+      app: { focused: 2, split: [1, 2], maximized: false, home: null } as unknown as AppDto,
+      settings: null,
+      sessions: { loaded: true, items: [] },
+    });
+    render(<SessionList />);
+    const rows = screen.getAllByRole('button').filter((r) => r.hasAttribute('data-ses-row'));
+    expect(rows.map((r) => ['on', 'shown'].filter((c) => r.classList.contains(c)).join(' '))).toEqual(['shown', 'on shown', '']);
+  });
+});

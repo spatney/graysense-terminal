@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeSettings, focusBay, learnsIn, openWorkspace, setMode, setProjectLearning, startInWorktree } from './api';
+import { changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -115,5 +115,90 @@ describe('switching to a saved workspace', () => {
     await openWorkspace('Web');
     expect(sent()).toEqual([{ type: 'workspaceOpen', name: 'Web', replace: false }]);
     expect(useUi.getState().overlay).toBeNull();
+  });
+});
+
+describe('a session’s terminal (Ctrl+J)', () => {
+  const session = { id: 1, kind: 'agent', owner: null, agent: {} } as BayDto;
+  const terminal = { id: 9, kind: 'shell', owner: 1, agent: null } as BayDto;
+  afterEach(() => useUi.setState({ bays: [], drawer: {}, termFocus: null, focusTick: {} }));
+
+  it('starts one in the session’s folder the first time, then hides and shows it without starting another', async () => {
+    useUi.setState({ bays: [session], drawer: {}, termFocus: null, focusTick: {} });
+    vi.mocked(invoke).mockResolvedValueOnce(9);
+    await toggleDrawer(1);
+    expect(sent()).toEqual([{ type: 'newShell', owner: 1 }]);
+    expect(useUi.getState().drawer[1]).toBe(true);
+    expect(useUi.getState().termFocus?.bay).toBe(9);
+    useUi.setState({ bays: [session, terminal] });
+    await toggleDrawer(1);
+    expect(useUi.getState().drawer[1]).toBe(false);
+    // The keyboard goes back to the message box.
+    expect(useUi.getState().focusTick[1]).toBe(1);
+    await toggleDrawer(1);
+    expect(useUi.getState().drawer[1]).toBe(true);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('stays shut when the terminal can’t start', async () => {
+    useUi.setState({ bays: [session], drawer: {} });
+    vi.mocked(invoke).mockRejectedValueOnce('No shell.');
+    await toggleDrawer(1);
+    expect(useUi.getState().drawer[1]).toBe(false);
+  });
+
+  it('is never what’s in front: going to it brings its session, with the terminal open and the keyboard in it', async () => {
+    useUi.setState({ bays: [session, terminal], drawer: {}, termFocus: null, app: { focused: 5, split: [], maximized: false } as unknown as AppDto, settings: null });
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await focusBay(9);
+    expect(sent()).toEqual([{ type: 'focusBay', bay: 1 }]);
+    expect(useUi.getState().app?.focused).toBe(1);
+    expect(useUi.getState().drawer[1]).toBe(true);
+    expect(useUi.getState().termFocus?.bay).toBe(9);
+    useUi.setState({ app: null });
+  });
+
+  it('pops out as a terminal of its own at once, and goes back in the drawer if the core can’t', async () => {
+    useUi.setState({ bays: [session, terminal], drawer: { 1: true }, app: { focused: 1, split: [], maximized: false } as unknown as AppDto });
+    vi.mocked(invoke).mockRejectedValueOnce('That terminal is closed.');
+    const popping = detachShell(9);
+    expect(useUi.getState().bays[1].owner).toBeNull();
+    expect(useUi.getState().app?.focused).toBe(9);
+    await popping;
+    expect(useUi.getState().bays[1].owner).toBe(1);
+    expect(useUi.getState().drawer[1]).toBe(true);
+    expect(useUi.getState().app?.focused).toBe(1);
+    useUi.setState({ app: null });
+  });
+});
+
+describe('opening a past session', () => {
+  afterEach(() => useUi.setState({ app: null, settings: null, bays: [], focusTick: {} }));
+
+  it('goes to it from a page, which closes', async () => {
+    useUi.setState({ settings: { side_panel: 'memory' } as Settings, app: { focused: null, split: [], maximized: false } as unknown as AppDto, bays: [], focusTick: {} });
+    vi.mocked(invoke).mockResolvedValueOnce(6);
+    await openSession('s1');
+    expect(sent()).toEqual([{ type: 'resumeSession', id: 's1' }, { type: 'setSide', panel: 'hidden' }, { type: 'focusBay', bay: 6 }]);
+    expect(useUi.getState().settings?.side_panel).toBe('hidden');
+    expect(useUi.getState().focusTick[6]).toBe(1);
+  });
+});
+
+describe('sessions side by side', () => {
+  afterEach(() => useUi.setState({ app: null }));
+
+  it('shows one beside the session in front at once, and a closed pane gives the front to another', async () => {
+    useUi.setState({ app: { focused: 1, split: [], maximized: false } as unknown as AppDto, settings: null });
+    vi.mocked(invoke).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    const opening = openBeside(2);
+    expect(useUi.getState().app).toMatchObject({ split: [1, 2], focused: 2 });
+    await opening;
+    await closePane(2);
+    expect(useUi.getState().app).toMatchObject({ split: [], focused: 1 });
+    expect(sent()).toEqual([
+      { type: 'splitOpen', bay: 2 },
+      { type: 'splitClose', bay: 2 },
+    ]);
   });
 });

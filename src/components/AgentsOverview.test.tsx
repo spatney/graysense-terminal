@@ -9,7 +9,7 @@ vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), focusBay: vi.fn(
 
 const agent = (id: number, title: string, status: Partial<AgentDto['status']>, more: Partial<AgentDto> = {}) =>
   ({
-    id, kind: 'agent', title, cwd: `C:\\${title}`, folder: title, shell: null,
+    id, kind: 'agent', title, cwd: `C:\\${title}`, folder: title, shell: null, owner: null,
     agent: { status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false, ...status }, intent: null, busySince: null, tokensIn: 0, tokensOut: 0, premiumCost: null, queued: [], changedFiles: [], autoApprove: false, worktree: null, ...more },
   }) as unknown as BayDto;
 
@@ -27,7 +27,7 @@ describe('the agents overview', () => {
         agent(1, 'api', { kind: 'waiting', label: 'Needs approval', busy: true, attention: true }),
         agent(2, 'web', { kind: 'tool', label: 'Running', busy: true }, { intent: 'Running the tests', busySince: Date.now() - 65_000, tokensIn: 1200, tokensOut: 300, changedFiles: ['a.ts', 'b.ts'] }),
         agent(3, 'docs', {}),
-        { id: 4, kind: 'shell', title: 'pwsh', cwd: 'C:\\', folder: 'C:\\', agent: null, shell: null } as BayDto,
+        { id: 4, kind: 'shell', title: 'pwsh', cwd: 'C:\\', folder: 'C:\\', agent: null, shell: null, owner: null } as BayDto,
       ],
     });
     render(<AgentsOverview onClose={() => {}} />);

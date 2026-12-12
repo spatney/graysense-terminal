@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { act, closeBay, focusBay, setAutoApprove } from '../lib/api';
-import { duration, human, plural } from '../lib/format';
+import { statusClass } from '../lib/bays';
+import { ago, duration, human, plural } from '../lib/format';
 import { focusComposer, useUi } from '../lib/store';
 import { used } from '../lib/tips';
-import type { BayDto } from '../lib/types';
-import { statusClass } from './Strip';
+import type { BayDto, Level } from '../lib/types';
 import { Icon, Modal, Seg } from './ui';
 
 type Filter = 'all' | 'needs' | 'working' | 'idle';
@@ -12,6 +12,71 @@ type Filter = 'all' | 'needs' | 'working' | 'idle';
 const needs = (b: BayDto) => !!b.agent?.status.attention;
 const working = (b: BayDto) => !!b.agent?.status.busy && !needs(b);
 const SHOWS: Record<Filter, (b: BayDto) => boolean> = { all: () => true, needs, working, idle: (b) => !needs(b) && !working(b) };
+
+const LEVEL_ICON: Record<Level, string> = { info: 'circle-small-filled', ok: 'pass', warn: 'warning', error: 'error' };
+const MAX_ACTIVITY = 100;
+
+/** What the agents did lately, newest first: one line each, going to its agent while it's open. */
+function Activity({ onGo }: { onGo: () => void }) {
+  const activity = useUi((s) => s.activity);
+  const bays = useUi((s) => s.bays);
+  const [open, setOpen] = useState(false);
+  const titles = useMemo(() => new Map(bays.map((b) => [b.id, b.title])), [bays]);
+  const latest = activity[0];
+  const lines: ReactNode[] = [];
+  if (open) {
+    const seen = new Map<string, number>();
+    for (const l of activity.slice(0, MAX_ACTIVITY)) {
+      const base = `${l.at}:${l.bay}:${l.text}`;
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      const title = titles.get(l.bay);
+      lines.push(
+        <button
+          key={n ? `${base}#${n}` : base}
+          type="button"
+          className={`act-line${title == null ? ' closed' : ''}`}
+          aria-disabled={title == null}
+          data-tip={title != null ? `${l.text} · ${title}` : l.text}
+          onClick={() => {
+            if (title == null) return;
+            onGo();
+            void focusBay(l.bay);
+          }}
+        >
+          <Icon name={LEVEL_ICON[l.level] ?? 'circle-small-filled'} className={`act-lvl ${l.level}`} />
+          <span className="act-text">{l.text}</span>
+          {title != null && <span className="act-bay">{title}</span>}
+          <span className="act-time">{ago(l.at / 1000)}</span>
+        </button>,
+      );
+    }
+  }
+  return (
+    <div className={`activity${open ? ' open' : ''}`}>
+      <button type="button" className="activity-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="chevron-right" className="activity-chev" />
+        <span className="section-label">Activity</span>
+        {!open && latest ? (
+          <>
+            <span className="activity-peek">
+              <Icon name={LEVEL_ICON[latest.level] ?? 'circle-small-filled'} className={`act-lvl ${latest.level}`} />
+              <span className="ellipsis">{latest.text}</span>
+            </span>
+            <span className="act-time">{ago(latest.at / 1000)}</span>
+          </>
+        ) : (
+          <span className="grow" />
+        )}
+      </button>
+      {open && (
+        <div className="activity-list" role="log" aria-label="Agent activity">
+          {lines.length ? lines : <div className="activity-empty">What your agents do shows up here.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Re-render every second while `on`. */
 function useSecond(on: boolean): number {
@@ -116,6 +181,7 @@ export function AgentsOverview({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
+      <Activity onGo={onClose} />
     </Modal>
   );
 }

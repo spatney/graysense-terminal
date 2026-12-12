@@ -9,7 +9,7 @@ import { WorktreeDialog } from './WorktreeDialog';
 vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), act: vi.fn(), worktreeReview: vi.fn() }));
 
 const bay: BayDto = {
-  id: 7, kind: 'agent', title: 'Device-code login', cwd: 'C:\\repo.worktrees\\login', folder: 'login', shell: null,
+  id: 7, kind: 'agent', title: 'Device-code login', cwd: 'C:\\repo.worktrees\\login', folder: 'login', shell: null, owner: null,
   agent: {
     sessionId: 's', model: null, effort: null, contextTier: null, mode: 'interactive',
     status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },

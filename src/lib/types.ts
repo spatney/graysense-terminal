@@ -215,6 +215,8 @@ export interface BayDto {
   folder: string;
   agent: AgentDto | null;
   shell: string | null;
+  /** A session's own terminal (shown in its drawer): the session. */
+  owner: BayId | null;
 }
 
 export interface FormChoice {
@@ -668,6 +670,8 @@ export interface AppDto {
   models: ModelDto[];
   focused: BayId | null;
   maximized: boolean;
+  /** The sessions shown side by side, in order (empty: one at a time). */
+  split: BayId[];
   version: string;
   sessionsRoot: string;
   defaultDir: string;
@@ -740,8 +744,11 @@ export interface Settings {
   theme: ThemeId;
   terminal_font_size: number;
   layout: LayoutId;
+  /** The page open in the main area in place of the sessions. */
   side_panel: PanelId | 'hidden';
-  side_panel_width: number;
+  /** The sidebar shows as a narrow rail of icons. */
+  sidebar_collapsed: boolean;
+  sidebar_width: number;
   show_reasoning: boolean;
   smooth_streaming: boolean;
   /** Size of the text in conversations. */
@@ -849,9 +856,15 @@ export type Action =
   | { type: 'newSession'; prompt?: string | null; incognito?: boolean }
   /** `worktree`: the session gets a worktree of its own, made from `dir`'s repository. */
   | { type: 'newAgent'; dir: string; prompt?: string | null; worktree?: boolean }
-  /** `command`: run it once the shell is ready, as if typed. */
-  | { type: 'newShell'; dir?: string | null; shell?: string | null; command?: string }
+  /** `command`: run it once the shell is ready, as if typed. `owner`: the session it's the terminal of (in its drawer). */
+  | { type: 'newShell'; dir?: string | null; shell?: string | null; command?: string; owner?: BayId | null }
+  /** A session's own terminal becomes a terminal of its own, in front. */
+  | { type: 'shellDetach'; bay: BayId }
   | { type: 'focusBay'; bay: BayId }
+  /** Show `bay` beside the session in front (it's then in front). */
+  | { type: 'splitOpen'; bay: BayId }
+  /** Take `bay` out of the side-by-side view (it stays open). */
+  | { type: 'splitClose'; bay: BayId }
   /** Try Copilot again (the setup card). */
   | { type: 'clientRetry' }
   /** `worktree`: keep the session's worktree, discard it (and its branch), or (left out) remove it only if nothing was done in it. */

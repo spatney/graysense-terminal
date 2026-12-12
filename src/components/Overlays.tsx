@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, focusBay, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleSide } from '../lib/api';
+import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, toggleDrawer } from '../lib/api';
+import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
@@ -14,7 +15,6 @@ import { used } from '../lib/tips';
 import { Markdown } from './Markdown';
 import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
-import { statusClass } from './Strip';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { WorktreeDialog } from './lazy';
 
@@ -195,10 +195,10 @@ function Compare({ o, onClose }: { o: Extract<Overlay, { kind: 'compare' }>; onC
   );
 }
 
-/** Saved workspaces: keep the open tabs as one, and open, rename or delete them. */
+/** Saved workspaces: keep what's open as one, and open, rename or delete them. */
 function Workspaces({ save, onClose }: { save?: boolean; onClose: () => void }) {
   const list = useUi((s) => s.app?.workspaces ?? NONE);
-  const open = useUi((s) => s.bays.length);
+  const open = useUi((s) => s.bays.filter((b) => b.owner == null).length);
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -239,7 +239,7 @@ function Workspaces({ save, onClose }: { save?: boolean; onClose: () => void }) 
             ref={field}
             className="input grow"
             aria-label="Workspace name"
-            placeholder={open ? `Name for the ${plural(open, 'open tab')}` : 'Open some tabs to save them as a workspace'}
+            placeholder={open ? `Name for the ${open === 1 ? 'open session' : `${open} open sessions and terminals`}` : 'Open some sessions to save them as a workspace'}
             value={name}
             disabled={!open}
             onChange={(e) => setName(e.target.value)}
@@ -273,13 +273,13 @@ function Workspaces({ save, onClose }: { save?: boolean; onClose: () => void }) 
                 ) : (
                   <span className="grow ws-name">
                     {w.name}
-                    <span className="faint"> · {plural(w.bays, 'tab')}</span>
+                    <span className="faint"> · {plural(w.bays, 'session')}</span>
                   </span>
                 )}
-                <button type="button" className="btn sm" data-tip="Open beside the open tabs" onClick={() => go(w.name, false)}>
+                <button type="button" className="btn sm" data-tip="Open beside what’s open" onClick={() => go(w.name, false)}>
                   Open
                 </button>
-                <button type="button" className="btn sm ghost" data-tip="Close the open tabs and open this instead" onClick={() => go(w.name, true)}>
+                <button type="button" className="btn sm ghost" data-tip="Close what’s open and open this instead" onClick={() => go(w.name, true)}>
                   Switch to
                 </button>
                 <button type="button" className="icon-btn sm" aria-label={`Rename ${w.name}`} data-tip="Rename" onClick={() => setRenaming({ from: w.name, to: w.name })}>
@@ -370,7 +370,7 @@ function WhatsNew({ version, onClose }: { version?: string; onClose: () => void 
   );
 }
 
-/** The setup card over the window (from the status bar), until Copilot can be used. */
+/** The setup card over the window (from the account menu), until Copilot can be used. */
 function SetupOverlay({ onClose }: { onClose: () => void }) {
   const setup = useUi((s) => s.app?.setup ?? null);
   useEffect(() => {
@@ -482,7 +482,7 @@ function scrollHot(list: HTMLElement | null) {
 
 // ------------------------------------------------------------------ command bar
 
-/** What a query asks for: `>` commands, `@` open tabs and sessions, `#` files; anything else, all of it. */
+/** What a query asks for: `>` commands, `@` open and past sessions, `#` files; anything else, all of it. */
 export function parseQuery(raw: string): { mode: 'all' | 'commands' | 'sessions' | 'files'; q: string } {
   const m = /^\s*([>@#])\s*/.exec(raw);
   if (!m) return { mode: 'all', q: raw.trim() };
@@ -524,13 +524,13 @@ type Entry = { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto }
 const PLACEHOLDER = {
   all: 'Search, or type > for commands, @ for sessions, # for files',
   commands: 'Type a command',
-  sessions: 'Go to a tab or a session',
+  sessions: 'Go to a session',
   files: 'Find a file from your sessions',
 };
 
 /**
- * One bar for everything (Ctrl+K): open tabs, notes, sessions, files and commands. `>` narrows it
- * to commands (Ctrl+Shift+P opens it so), `@` to tabs and sessions, `#` to files. Commands run
+ * One bar for everything (Ctrl+K): open sessions, notes, past sessions, files and commands. `>`
+ * narrows it to commands (Ctrl+Shift+P opens it so), `@` to sessions, `#` to files. Commands run
  * lately come first.
  */
 function CommandBar({ initial, onClose }: { initial: string; onClose: () => void }) {
@@ -599,8 +599,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
 
   const open = async (h: SearchHit, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {
     if (h.kind === 'session' && h.sessionId) {
-      const bay = await act<number>({ type: 'resumeSession', id: h.sessionId });
-      if (bay != null) focusComposer(bay);
+      await openSession(h.sessionId);
     } else if (h.path) {
       if (e?.shiftKey && focusedAgent != null) {
         await act({ type: 'attach', bay: focusedAgent, paths: [h.path] });
@@ -618,7 +617,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
       if (en.c.group !== 'Tabs') ranCommand(en.c.id);
       en.c.run();
     } else if (en.kind === 'note') {
-      if (e?.ctrlKey) void act<number>({ type: 'noteAsk', question: q, ids: [en.note.id] }).then((b) => b != null && focusComposer(b));
+      if (e?.ctrlKey) void act<number>({ type: 'noteAsk', question: q, ids: [en.note.id] }).then((b) => b != null && goTo(b));
       else revealMemory(en.note.id);
     } else void open(en.h, e);
   };
@@ -767,7 +766,10 @@ function lastAnswer(items: (ItemDto | undefined)[] | undefined): string | null {
 
 function useCommands(): Command[] {
   const s = useUi.getState();
-  const focused = s.bays.find((b) => b.id === s.app?.focused) ?? null;
+  const top = topBays(s.bays);
+  const focused = top.find((b) => b.id === s.app?.focused) ?? null;
+  const split = s.app?.split ?? [];
+  const paned = !!focused && split.length > 1 && split.includes(focused.id);
   const cmds: Command[] = [
     { id: 'new', label: 'New session', icon: 'comment-discussion', group: 'Start', keys: ['Ctrl', 'Shift', 'N'], run: () => void newSession() },
     { id: 'new-incognito', label: 'New incognito session (no memory)', icon: 'eye-closed', group: 'Start', run: () => void newSession(undefined, true) },
@@ -781,15 +783,15 @@ function useCommands(): Command[] {
     { id: 'search', label: 'Search sessions and files', icon: 'search', group: 'Go', keys: ['Ctrl', 'K'], run: () => setTimeout(() => openOverlay({ kind: 'search' })) },
     ...(waitingPrompts(s.bays, s.transcripts).length ? [{ id: 'waiting', label: 'Go to what needs you', icon: 'bell-dot', group: 'Go', keys: ['Ctrl', 'Shift', 'A'], run: () => setTimeout(() => nextWaiting()) }] : []),
     { id: 'agents', label: 'Show all agents', icon: 'organization', group: 'Go', keys: ['Ctrl', 'Shift', 'O'], run: () => setTimeout(() => openOverlay({ kind: 'agents' })) },
-    { id: 'p-sessions', label: 'Show sessions', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => void setSide('sessions') },
+    { id: 'p-sessions', label: 'Find a session', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => setTimeout(() => openOverlay({ kind: 'palette', mode: 'tabs' })) },
     { id: 'p-missions', label: 'Show missions', icon: 'rocket', group: 'Go', run: () => void setSide('missions') },
     { id: 'p-memory', label: 'Show memory', icon: 'lightbulb-sparkle', group: 'Go', keys: ['Ctrl', 'Shift', 'M'], run: () => void setSide('memory') },
     { id: 'p-mcp', label: 'Show MCP servers', icon: 'server-process', group: 'Go', run: () => void setSide('mcp') },
     { id: 'p-plugins', label: 'Show plugins', icon: 'extensions', group: 'Go', run: () => void setSide('plugins') },
     { id: 'p-settings', label: 'Open settings', icon: 'settings-gear', group: 'Go', keys: ['Ctrl', ','], run: () => void setSide('settings') },
-    { id: 'p-toggle', label: 'Toggle side panel', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidePanel() },
+    { id: 'p-toggle', label: 'Show or hide the sidebar', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidebar() },
     ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),
-    ...(['grid', 'focus', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Layout: ${{ grid: 'Grid', focus: 'One at a time', columns: 'Columns', rows: 'Rows' }[l]}`, icon: 'layout', group: 'View', run: () => void setLayout(l) })),
+    ...(['grid', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Side by side: ${{ grid: 'Arrange automatically', columns: 'Columns', rows: 'Rows' }[l]}`, icon: { grid: 'layout', columns: 'split-horizontal', rows: 'split-vertical' }[l], group: 'View', run: () => void setLayout(l) })),
     { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', group: 'View', keys: ['Ctrl', '='], run: () => zoomBy(0.1) },
     { id: 'zoom-out', label: 'Zoom out', icon: 'zoom-out', group: 'View', keys: ['Ctrl', '-'], run: () => zoomBy(-0.1) },
     { id: 'zoom-reset', label: 'Reset zoom', icon: 'screen-normal', group: 'View', keys: ['Ctrl', '0'], run: () => void changeSettings({ zoom: 1 }) },
@@ -805,24 +807,31 @@ function useCommands(): Command[] {
     ...(s.update?.phase === 'ready' ? [{ id: 'restart', label: `Restart to update to ${s.update.nextVersion ?? 'the new version'}`, icon: 'debug-restart', group: 'Graysense', run: () => void restartToUpdate() }] : []),
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', group: 'Graysense', keys: ['Ctrl', '/'], run: () => setTimeout(() => openOverlay({ kind: 'shortcuts' })) },
     { id: 'config', label: 'Reveal Graysense data folder', icon: 'folder-library', group: 'Graysense', run: () => s.app && void act({ type: 'revealPath', path: s.app.configDir }) },
-    ...(s.bays.length ? [{ id: 'ws-save', label: 'Save the open tabs as a workspace…', icon: 'save', group: 'Workspaces', run: () => setTimeout(() => openOverlay({ kind: 'workspaces', save: true })) }] : []),
+    ...(top.length ? [{ id: 'ws-save', label: 'Save the open sessions as a workspace…', icon: 'save', group: 'Workspaces', run: () => setTimeout(() => openOverlay({ kind: 'workspaces', save: true })) }] : []),
     { id: 'ws-manage', label: 'Manage workspaces…', icon: 'multiple-windows', group: 'Workspaces', run: () => setTimeout(() => openOverlay({ kind: 'workspaces' })) },
     ...(s.app?.workspaces ?? []).flatMap((w) => [
-      { id: `ws-open-${w.name}`, label: `Open workspace: ${w.name}`, icon: 'multiple-windows', detail: plural(w.bays, 'tab'), group: 'Workspaces', run: () => void openWorkspace(w.name) },
-      ...(s.bays.length ? [{ id: `ws-switch-${w.name}`, label: `Switch to workspace: ${w.name}`, icon: 'multiple-windows', detail: 'Closes the open tabs', group: 'Workspaces', run: () => void openWorkspace(w.name, true) }] : []),
+      { id: `ws-open-${w.name}`, label: `Open workspace: ${w.name}`, icon: 'multiple-windows', detail: plural(w.bays, 'session'), group: 'Workspaces', run: () => void openWorkspace(w.name) },
+      ...(top.length ? [{ id: `ws-switch-${w.name}`, label: `Switch to workspace: ${w.name}`, icon: 'multiple-windows', detail: 'Closes what’s open', group: 'Workspaces', run: () => void openWorkspace(w.name, true) }] : []),
     ]),
   ];
   if (focused) {
     const here = focused.kind === 'agent' ? 'This session' : 'This terminal';
     cmds.push(
       { id: 'close', label: `Close “${focused.title}”`, icon: 'close', group: here, keys: ['Ctrl', 'Shift', 'W'], run: () => void closeBay(focused.id) },
-      { id: 'max', label: 'Maximize', icon: 'screen-full', group: here, keys: ['Ctrl', 'Shift', '↵'], run: () => void maximizeBay(focused.id) },
+      ...(paned
+        ? [
+            { id: 'max', label: s.app?.maximized ? 'Show side by side' : 'Maximize this pane', icon: s.app?.maximized ? 'screen-normal' : 'screen-full', group: here, keys: ['Ctrl', 'Shift', '↵'], run: () => void maximizeBay(focused.id) },
+            { id: 'pane-close', label: 'Close this pane (it stays open)', icon: 'close', group: here, run: () => void closePane(focused.id) },
+          ]
+        : []),
       { id: 'reveal', label: 'Reveal folder in File Explorer', icon: 'folder-opened', group: here, run: () => void act({ type: 'revealPath', path: focused.cwd }) },
       { id: 'vscode', label: 'Open folder in VS Code', icon: 'vscode', group: here, run: () => void act({ type: 'openInVsCode', path: focused.cwd }) },
     );
     if (focused.agent) {
       const agent = focused.agent;
+      const drawer = !!s.drawer[focused.id] && s.bays.some((b) => b.owner === focused.id);
       cmds.push(
+        { id: 'drawer', label: drawer ? 'Hide the terminal' : 'Show a terminal in this folder', icon: 'terminal', group: here, keys: ['Ctrl', 'J'], run: () => setTimeout(() => void toggleDrawer(focused.id)) },
         { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: here, run: () => void changeFolder(focused.id) },
         ...(agent.status.busy ? [{ id: 'stop', label: 'Stop the agent', icon: 'debug-stop', group: here, keys: ['Esc'], run: () => void act({ type: 'abort', bay: focused.id }) }] : []),
         { id: 'approve-all', label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', group: here, run: () => void setAutoApprove(focused.id, !agent.autoApprove) },
@@ -863,18 +872,14 @@ function useCommands(): Command[] {
       }
     }
   }
-  for (const b of s.bays) {
-    const go = () => {
-      void focusBay(b.id);
-      if (b.kind === 'agent') focusComposer(b.id);
-    };
-    cmds.push({ id: `tab-${b.id}`, label: b.title, icon: b.kind === 'shell' ? 'terminal' : 'comment-discussion', dot: b.kind === 'agent' ? statusClass(b) : undefined, detail: b.folder, group: 'Tabs', run: go });
+  for (const b of top) {
+    cmds.push({ id: `tab-${b.id}`, label: b.title, icon: b.kind === 'shell' ? 'terminal' : 'comment-discussion', dot: b.kind === 'agent' ? statusClass(b) : undefined, detail: b.folder, group: 'Tabs', run: () => goTo(b.id) });
   }
   for (const dir of (s.settings?.recent_dirs ?? []).slice(0, 8)) {
-    cmds.push({ id: `dir-${dir}`, label: `Open agent in ${shortPath(dir, s.app?.home)}`, icon: 'folder', group: 'Recent folders', run: () => void act({ type: 'newAgent', dir }).then((b) => typeof b === 'number' && focusComposer(b)) });
+    cmds.push({ id: `dir-${dir}`, label: `Open agent in ${shortPath(dir, s.app?.home)}`, icon: 'folder', group: 'Recent folders', run: () => void act<number>({ type: 'newAgent', dir }).then((b) => typeof b === 'number' && goTo(b)) });
   }
   for (const ses of s.sessions.items.slice(0, 60)) {
-    cmds.push({ id: `ses-${ses.id}`, label: `Resume: ${ses.title}`, icon: 'history', group: 'Sessions', run: () => void act<number>({ type: 'resumeSession', id: ses.id }).then((b) => b != null && focusComposer(b)) });
+    cmds.push({ id: `ses-${ses.id}`, label: `Resume: ${ses.title}`, icon: 'history', group: 'Sessions', run: () => void openSession(ses.id) });
   }
   return cmds;
 }
@@ -884,10 +889,11 @@ export function captureIdea() {
   useUi.setState((s) => ({ captureTick: s.captureTick + 1 }));
 }
 
-export function toggleSidePanel() {
-  const open = useUi.getState().settings?.side_panel;
-  if (open && open !== 'hidden') void setSide('hidden');
-  else void toggleSide((localStorage.getItem('gs-last-panel') as any) || 'sessions');
+/** Ctrl+Shift+B: the sidebar's list, or a rail of icons. In a narrow window, open it over the sessions. */
+export function toggleSidebar() {
+  const s = useUi.getState();
+  if (window.matchMedia?.(NARROW_WINDOW).matches) useUi.setState({ sidebarPeek: !s.sidebarPeek });
+  else void changeSettings({ sidebar_collapsed: !s.settings?.sidebar_collapsed });
 }
 
 export function zoomBy(delta: number) {
@@ -905,26 +911,29 @@ const SHEET: [string, [string[], string][]][] = [
       [['Ctrl', 'K'], 'Search everything: > commands, @ sessions, # files'],
       [['Ctrl', 'Shift', 'P'], 'Commands'],
       [['Ctrl', '/'], 'Keyboard shortcuts'],
-      [['Ctrl', 'Shift', 'B'], 'Toggle the side panel'],
+      [['Ctrl', 'Shift', 'B'], 'Show or hide the sidebar'],
       [['Ctrl', 'Shift', 'O'], 'All agents'],
-      [['Ctrl', 'Shift', 'H'], 'Sessions'],
+      [['Ctrl', 'Shift', 'H'], 'Find a session'],
       [['Ctrl', 'Shift', 'M'], 'Memory'],
       [['Ctrl', 'Shift', 'I'], 'Capture an idea'],
       [['Ctrl', 'Shift', 'S'], 'Save a note'],
       [['Ctrl', ','], 'Settings'],
+      [['Esc'], 'Back from a page to the session'],
       [['Ctrl', '=', '/', '-'], 'Zoom in / out'],
     ],
   ],
   [
-    'Sessions and tabs',
+    'Sessions',
     [
       [['Ctrl', 'Shift', 'N'], 'New session'],
       [['Ctrl', 'Shift', 'T'], 'New terminal in this folder'],
-      [['Ctrl', 'Shift', 'W'], 'Close tab'],
-      [['Ctrl', 'Tab'], 'Next tab'],
-      [['Ctrl', 'Alt', '1–9'], 'Go to tab'],
-      [['Ctrl', 'Shift', '↵'], 'Maximize'],
-      [['Ctrl', 'Shift', 'L'], 'Cycle layout'],
+      [['Ctrl', 'J'], 'This session’s terminal'],
+      [['Ctrl', 'Shift', 'W'], 'Close the session'],
+      [['Ctrl', 'Tab'], 'Next session'],
+      [['Ctrl', 'Alt', '1–9'], 'Go to a session'],
+      [['Ctrl', 'Click'], 'Open to the side (in the sidebar)'],
+      [['Ctrl', 'Shift', '↵'], 'Maximize a pane side by side'],
+      [['Ctrl', 'Shift', 'L'], 'Arrange side by side'],
     ],
   ],
   [

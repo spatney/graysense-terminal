@@ -55,7 +55,7 @@ function useShells(custom: string | null): TerminalShell[] | null {
 }
 
 const countActive = (list: MemoryDto[]) => list.reduce((n, m) => n + (m.state === 'active' ? 1 : 0), 0);
-/** What the Memory panel asks the user to look at (counted as the rail counts it). */
+/** What the Memory page asks the user to look at (counted as the sidebar counts it). */
 const countToReview = (list: MemoryDto[]) => list.reduce((n, m) => n + (m.kind !== 'note' && (m.state === 'pending' || m.proposal != null) ? 1 : 0), 0);
 
 /** The home folder as "~", only at a folder boundary ("C:\Users\Meg" isn't inside "C:\Users\Me"). */
@@ -961,8 +961,8 @@ function buildSections({ settings, app, update, shells, memories, toReview }: Ct
         },
         {
           id: 'stats',
-          label: 'System stats in status bar',
-          desc: 'Show CPU and memory use, and how quickly Graysense keeps up with its agents (hover it for the details).',
+          label: 'System stats in the sidebar',
+          desc: 'Show CPU and memory use at the foot of the sidebar, and how quickly Graysense keeps up with its agents (hover it for the details).',
           keywords: 'performance hud ram usage speed slow lag',
           toggle: { on: settings.performance_hud, onChange: (on) => void change({ performance_hud: on }) },
         },

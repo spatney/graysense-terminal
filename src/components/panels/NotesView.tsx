@@ -1,6 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { act, focusBay, pickFiles } from '../../lib/api';
+import { act, focusBay, goTo, openSession, pickFiles } from '../../lib/api';
 import { agoLong, ago, bytes, plural } from '../../lib/format';
 import { fileIcon, looksLikeQuestion, matchRanges, rankNotes, relevanceLevel } from '../../lib/notes';
 import { focusComposer, openOverlay, toast, useUi } from '../../lib/store';
@@ -203,7 +203,7 @@ function NoteCard({ note, query, flash, ask }: { note: MemoryDto; query: string;
               type="button"
               className="nts-source"
               data-tip="Open the session it came from"
-              onClick={() => source.session && void act<number>({ type: 'resumeSession', id: source.session }).then((b) => b != null && focusComposer(b))}
+              onClick={() => source.session && void openSession(source.session)}
               disabled={!source.session}
             >
               <Icon name="comment-discussion" />
@@ -279,7 +279,7 @@ export function NotesView() {
 
   const ask = (question: string, ids: number[]) =>
     act<number>({ type: 'noteAsk', question, ids }).then((bay) => {
-      if (bay != null) focusComposer(bay);
+      if (bay != null) goTo(bay);
       return bay;
     });
   const top = hits?.slice(0, 6) ?? [];

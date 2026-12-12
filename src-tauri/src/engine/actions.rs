@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{BayKind, Core};
+use super::{BayKind, Core, panes};
 use crate::agent::backend::{AppCmd, Change, Cmd, McpCmd, PluginCmd};
 use crate::agent::{BayId, Item, Level, Mode, PermDecision};
 use crate::memory::{Origin, Scope, State as MemoryState};
@@ -22,9 +22,16 @@ pub enum Action {
     NewSession { prompt: Option<String>, #[serde(default)] incognito: bool },
     /// `worktree`: the session gets a worktree of its own, made from `dir`'s repository.
     NewAgent { dir: String, prompt: Option<String>, #[serde(default)] worktree: bool },
-    /// `command`: run it once the shell is ready, as if typed.
-    NewShell { dir: Option<String>, shell: Option<String>, #[serde(default)] command: Option<String> },
+    /// `command`: run it once the shell is ready, as if typed. `owner`: the session it's the
+    /// terminal of (shown in that session's drawer; it opens in the session's folder).
+    NewShell { dir: Option<String>, shell: Option<String>, #[serde(default)] command: Option<String>, #[serde(default)] owner: Option<BayId> },
+    /// A session's own terminal becomes a terminal of its own, in front.
+    ShellDetach { bay: BayId },
     FocusBay { bay: BayId },
+    /// Show `bay` beside the session in front (it's then in front).
+    SplitOpen { bay: BayId },
+    /// Take `bay` out of the side-by-side view (it stays open).
+    SplitClose { bay: BayId },
     /// Try Copilot again (the setup card's Retry).
     ClientRetry,
     /// `worktree`: what to do with the session's worktree: "keep" it, "discard" it (and its
@@ -265,12 +272,44 @@ impl Core {
                 }
                 Ok(json!(self.new_agent(dir, prompt, None, None, false)))
             }
-            Action::NewShell { dir, shell, command } => {
+            Action::NewShell { dir, shell, command, owner } => {
                 if let Some(gone) = dir.as_deref().map(PathBuf::from).filter(|d| !d.is_dir()) {
                     self.forget_dir(&gone);
                 }
-                let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
-                Ok(json!(self.new_shell(dir, shell, command)))
+                let owner = owner.filter(|&o| self.agent(o).is_some());
+                let owner_dir = owner.and_then(|o| self.agent(o)).map(|v| v.cwd.clone()).filter(|d| d.is_dir());
+                let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or(owner_dir).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
+                Ok(json!(self.new_shell(dir, shell, command, owner)))
+            }
+            Action::ShellDetach { bay } => {
+                if self.shell_owner(bay).is_some() {
+                    self.set_shell_owner(bay, None);
+                    self.focus(bay);
+                    self.maximized = false;
+                }
+                ok
+            }
+            Action::SplitOpen { bay } => {
+                // A session's own terminal shows in its drawer, not beside it.
+                if self.bay_index(bay).is_some() && self.shell_owner(bay).is_none() {
+                    let front = self.focused.map(|f| self.shell_owner(f).unwrap_or(f));
+                    panes::open_beside(&mut self.split, front, bay);
+                    self.focus(bay);
+                    self.maximized = false;
+                }
+                ok
+            }
+            Action::SplitClose { bay } => {
+                let was = self.split.clone();
+                panes::close_pane(&mut self.split, bay);
+                // The others show side by side again; if the pane closed was in front, one of them takes its place.
+                self.maximized = false;
+                if self.focused == Some(bay)
+                    && let Some(&next) = was.iter().find(|&&b| b != bay)
+                {
+                    self.focus(next);
+                }
+                ok
             }
             Action::ClientRetry => {
                 self.retry_setup();
@@ -304,8 +343,11 @@ impl Core {
                 ok
             }
             Action::MaximizeBay { bay } => {
+                // Only a pane of the side-by-side view can be shown alone for a while.
+                let bay = self.shell_owner(bay).unwrap_or(bay);
+                let zoom = !self.maximized && self.split.contains(&bay);
                 self.focus(bay);
-                self.maximized = !self.maximized && self.bays.len() > 1;
+                self.maximized = zoom;
                 self.sent.app = 0;
                 ok
             }

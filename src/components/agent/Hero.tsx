@@ -1,6 +1,5 @@
-import { useMemo } from 'react';
-import { act, setSide, startInWorktree } from '../../lib/api';
-import { ago, shortPath } from '../../lib/format';
+import { setSide, startInWorktree } from '../../lib/api';
+import { shortPath } from '../../lib/format';
 import { focusComposer, setDraft, useUi } from '../../lib/store';
 import type { BayDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
@@ -28,9 +27,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
   const root = useUi((s) => s.app?.sessionsRoot);
   const home = useUi((s) => s.app?.home);
   const folders = useUi((s) => s.settings?.session_folders ?? true);
-  const sessions = useUi((s) => s.sessions.items);
   const setup = useUi((s) => s.app?.setup ?? null);
-  const recent = useMemo(() => sessions.slice(0, 4), [sessions]);
   const agent = bay?.agent ?? null;
   const id = bay?.id ?? 0;
   const pick = (prompt: string) => {
@@ -105,32 +102,6 @@ export function Hero({ bay }: { bay: BayDto | null }) {
           {SUGGESTIONS.map((s) => (
             <button key={s.label} type="button" className="suggestion" onClick={() => pick(s.prompt)}>
               <Icon name={s.icon} /> {s.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {!bay && recent.length > 0 && (
-        <div className="welcome-recent" style={{ alignSelf: 'center' }}>
-          <div className="panel-section">
-            <span className="section-label">Recent sessions</span>
-            <button type="button" className="link-btn" style={{ fontSize: 12 }} onClick={() => void setSide('sessions')}>
-              Show all
-            </button>
-          </div>
-          {recent.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="list-row"
-              onClick={() =>
-                void act<number>({ type: 'resumeSession', id: s.id }).then((b) => {
-                  if (b != null) focusComposer(b);
-                })
-              }
-            >
-              <Icon name="history" className="faint" />
-              <span className="ellipsis grow">{s.title}</span>
-              <span className="row-meta">{ago(s.modifiedTs)}</span>
             </button>
           ))}
         </div>

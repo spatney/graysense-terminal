@@ -133,7 +133,7 @@ describe('a live turn', () => {
   it('says what the agent is doing once while it has no steps yet', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     const bay: BayDto = {
-      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
       agent: {
         sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
         status: { kind: 'thinking', label: 'Thinking', detail: null, busy: true, attention: false },
@@ -150,7 +150,7 @@ describe('a live turn', () => {
 
 describe('rewinding', () => {
   const settled = (canRewind: boolean): BayDto => ({
-    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
@@ -231,7 +231,7 @@ describe('what an agent was given from memory', () => {
     votes: 0, opens: 0, lastOpened: null, relevance: 0, ...patch,
   });
   const bay: BayDto = {
-    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
@@ -285,7 +285,7 @@ describe('what an agent was given from memory', () => {
 
 describe('where a resumed session left off', () => {
   const resumed = (handoff: AgentDto['handoff'], busy = false): BayDto => ({
-    id: 4, kind: 'agent', title: 'Login', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 4, kind: 'agent', title: 'Login', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'abc', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: busy ? 'thinking' : 'idle', label: busy ? 'Thinking' : 'Ready', detail: null, busy, attention: false },
@@ -341,7 +341,7 @@ describe('finding in a conversation', () => {
     { type: 'assistant', text: 'The [build](https://example.com/build) failed on an import.', done: true },
   ];
   const bay: BayDto = {
-    id: 5, kind: 'agent', title: 'Build', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 5, kind: 'agent', title: 'Build', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'find', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
@@ -440,7 +440,7 @@ describe('finding in a conversation', () => {
 
 describe('turns that fade in', () => {
   const bay: BayDto = {
-    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
@@ -484,7 +484,7 @@ describe('a message waiting for the agent', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.mocked(act).mockReset();
     const bay: BayDto = {
-      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
       agent: {
         sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
         status: { kind: 'thinking', label: 'Thinking', detail: null, busy: true, attention: false },
@@ -518,7 +518,7 @@ describe('a prompt waiting for you', () => {
     diff: null, diffTruncated: false, paths: [], url: null, server: null, tool: null, toolDescription: null, args: null, canSession: true, pending: true, outcome: null,
   };
   const bay: BayDto = {
-    id: 1, kind: 'agent', title: 'Deploy', cwd: 'C:\\repo', folder: 'repo', shell: null,
+    id: 1, kind: 'agent', title: 'Deploy', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
     agent: {
       sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
       status: { kind: 'waiting', label: 'Needs you', detail: null, busy: true, attention: true },

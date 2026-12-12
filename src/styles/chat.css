@@ -2725,17 +2725,6 @@ button.file-chip:hover {
   }
 }
 
-.welcome-recent {
-  width: 100%;
-  max-width: calc(var(--chat-measure) + 48px);
-  margin-top: 40px;
-  padding: 0 24px;
-}
-
-.welcome-recent .list-row {
-  font-size: 13px;
-}
-
 /* ------------------------------------------------------------------ markdown */
 
 .md {

@@ -1,0 +1,243 @@
+import { useRef } from 'react';
+import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, toggleSide } from '../lib/api';
+import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
+import { plural } from '../lib/format';
+import { openOverlay, useUi } from '../lib/store';
+import { nextWaiting } from '../lib/waiting';
+import { AccountButton, PerfLine } from './AccountMenu';
+import { folderSubmenu } from './folders';
+import { SessionList } from './SessionList';
+import { Icon, Kbd, type MenuItem, showMenu } from './ui';
+
+export const SIDEBAR_MIN = 200;
+export const SIDEBAR_MAX = 420;
+export const SIDEBAR_WIDTH = 264;
+
+/** The other ways to start: incognito, in a folder or a worktree, a terminal, a saved workspace. */
+export function newMenu(anchor: Element) {
+  const items: MenuItem[] = [
+    { label: 'New session', icon: 'comment-discussion', hint: 'Ctrl+Shift+N', onSelect: () => void newSession() },
+    { label: 'New incognito session', icon: 'eye-closed', onSelect: () => void newSession(undefined, true) },
+    folderSubmenu('New agent in folder', 'folder-opened', (dir) => void newAgent(dir), () => void newAgentIn()),
+    folderSubmenu('New agent in a worktree', 'git-branch', (dir) => void newAgent(dir, true), () => void newAgentInWorktreeOf()),
+    { sep: true },
+    { label: 'New terminal', icon: 'terminal', hint: 'Ctrl+Shift+T', onSelect: () => void newShell() },
+    folderSubmenu('New terminal in folder', 'folder', (dir) => void newShell(dir), () => void newShellIn()),
+    { sep: true },
+    workspacesSubmenu(),
+  ];
+  showMenu(anchor, items);
+}
+
+/** Workspaces ›: save what's open as one, open one beside it, or manage them. */
+function workspacesSubmenu(): MenuItem {
+  const s = useUi.getState();
+  const list = s.app?.workspaces ?? [];
+  return {
+    label: 'Workspaces',
+    icon: 'multiple-windows',
+    submenu: [
+      { label: 'Save the open sessions as a workspace…', icon: 'save', disabled: !s.bays.length, onSelect: () => openOverlay({ kind: 'workspaces', save: true }) },
+      ...(list.length ? [{ section: 'Open beside these' } as const] : []),
+      ...list.map((w): MenuItem => ({ label: w.name, icon: 'multiple-windows', detail: plural(w.bays, 'session'), onSelect: () => void openWorkspace(w.name) })),
+      { sep: true },
+      { label: 'Manage workspaces…', icon: 'settings', onSelect: () => openOverlay({ kind: 'workspaces' }) },
+    ],
+  };
+}
+
+const PAGES: { id: PageId; icon: string; label: string; keys?: string }[] = [
+  { id: 'missions', icon: 'rocket', label: 'Missions' },
+  { id: 'memory', icon: 'lightbulb-sparkle', label: 'Memory', keys: 'Ctrl+Shift+M' },
+  { id: 'mcp', icon: 'server-process', label: 'MCP servers' },
+  { id: 'plugins', icon: 'extensions', label: 'Plugins' },
+];
+
+/** What a page's item says at its end: missions to review, memories to look at, learning. */
+function usePageBadges() {
+  const missions = useUi((s) => s.missions.filter((m) => m.status === 'review').length);
+  const review = useUi((s) => s.memory.memories.filter((m) => m.kind !== 'note' && (m.state === 'pending' || m.proposal != null)).length);
+  const learning = useUi((s) => s.memory.learning > 0);
+  return { missions, review, learning };
+}
+
+/** Sessions that need you (an approval, an answer). */
+function useWaiting(): number {
+  return useUi((s) => s.bays.filter((b) => b.agent?.status.attention).length);
+}
+
+function goToWaiting() {
+  if (nextWaiting()) return;
+  const b = useUi.getState().bays.find((x) => x.agent?.status.attention);
+  if (b) goTo(b.id);
+}
+
+export function Sidebar({ rail, onExpand }: { rail: boolean; onExpand?: () => void }) {
+  return rail ? <SidebarRail onExpand={onExpand} /> : <SidebarFull />;
+}
+
+function SidebarFull() {
+  const page = useUi((s) => pageOf(s.settings?.side_panel));
+  const badges = usePageBadges();
+  const waiting = useWaiting();
+  const end = (id: PageId) => {
+    if (id === 'missions' && badges.missions > 0) return <span className="count">{badges.missions}</span>;
+    if (id === 'memory' && badges.learning) return <span className="shimmer">Learning…</span>;
+    if (id === 'memory' && badges.review > 0) return <span className="count">{badges.review}</span>;
+    return null;
+  };
+  return (
+    <aside className="sidebar" aria-label="Sidebar">
+      <div className="sb-top">
+        <button type="button" className="sb-brand" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
+          <img src="/logo-64.png" alt="" draggable={false} />
+          <span>Graysense</span>
+        </button>
+        <button type="button" className="icon-btn sm" aria-label="Hide the sidebar" data-tip="Hide the sidebar" data-keys="Ctrl+Shift+B" onClick={() => void changeSettings({ sidebar_collapsed: true })}>
+          <Icon name="layout-sidebar-left" />
+        </button>
+      </div>
+      <nav className="sb-nav" aria-label="Go to">
+        <div className="sb-new">
+          <button type="button" className="sb-new-main" onClick={() => void newSession()}>
+            <Icon name="edit" />
+            <span>New session</span>
+            <Kbd keys={['Ctrl', 'Shift', 'N']} />
+          </button>
+          <button type="button" className="sb-new-more" aria-label="More ways to start" data-tip="More ways to start" onClick={(e) => newMenu(e.currentTarget)}>
+            <Icon name="chevron-down" />
+          </button>
+        </div>
+        <button type="button" className="sb-item" onClick={() => openOverlay({ kind: 'search' })}>
+          <Icon name="search" />
+          <span>Search</span>
+          <span className="sb-end">
+            <Kbd keys={['Ctrl', 'K']} />
+          </span>
+        </button>
+        {PAGES.map((p) => (
+          <button key={p.id} type="button" className={`sb-item${page === p.id ? ' on' : ''}`} aria-current={page === p.id ? 'page' : undefined} data-tip={p.keys ? p.label : undefined} data-keys={p.keys} onClick={() => void toggleSide(p.id)}>
+            <Icon name={p.icon} />
+            <span>{p.label}</span>
+            <span className="sb-end">{end(p.id)}</span>
+          </button>
+        ))}
+      </nav>
+      {waiting > 0 && (
+        <button type="button" className="sb-alert" data-tip="Go to what needs you" data-keys="Ctrl+Shift+A" onClick={goToWaiting}>
+          <span className="dot attention" />
+          <span className="ellipsis">{waiting === 1 ? '1 session needs you' : `${waiting} sessions need you`}</span>
+        </button>
+      )}
+      <SessionList />
+      <div className="sb-foot">
+        <PerfLine />
+        <AccountButton />
+      </div>
+      <ResizeHandle />
+    </aside>
+  );
+}
+
+/** The sidebar's right edge: drag to resize, double-click for the usual width. */
+function ResizeHandle() {
+  const start = useRef<{ x: number; w: number } | null>(null);
+  const width = useRef(0);
+  const app = () => document.querySelector<HTMLElement>('.app');
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.classList.add('dragging');
+    const w = useUi.getState().settings?.sidebar_width ?? SIDEBAR_WIDTH;
+    start.current = { x: e.clientX, w };
+    width.current = w;
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!start.current) return;
+    width.current = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, start.current.w + e.clientX - start.current.x)));
+    // Straight on the page while dragging; saved when it ends.
+    app()?.style.setProperty('--sb-w', `${width.current}px`);
+  };
+  const up = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!start.current) return;
+    e.currentTarget.classList.remove('dragging');
+    const moved = width.current !== start.current.w;
+    start.current = null;
+    if (moved) void changeSettings({ sidebar_width: width.current });
+  };
+  return (
+    <div
+      className="sb-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the sidebar"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onDoubleClick={() => {
+        app()?.style.setProperty('--sb-w', `${SIDEBAR_WIDTH}px`);
+        void changeSettings({ sidebar_width: SIDEBAR_WIDTH });
+      }}
+    />
+  );
+}
+
+/** Collapsed: icons, and the open sessions as initials with their status. */
+function SidebarRail({ onExpand }: { onExpand?: () => void }) {
+  const page = useUi((s) => pageOf(s.settings?.side_panel));
+  const bays = useUi((s) => s.bays);
+  const focused = useUi((s) => s.app?.focused ?? null);
+  const badges = usePageBadges();
+  const waiting = useWaiting();
+  const open = topBays(bays);
+  return (
+    <aside className="sidebar rail" aria-label="Sidebar">
+      <button type="button" className="sb-icon sb-logo" aria-label="New session" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
+        <img src="/logo-64.png" alt="" draggable={false} />
+      </button>
+      <button type="button" className="sb-icon" aria-label="Show the sidebar" data-tip="Show the sidebar" data-keys="Ctrl+Shift+B" onClick={() => (onExpand ? onExpand() : void changeSettings({ sidebar_collapsed: false }))}>
+        <Icon name="layout-sidebar-left" />
+      </button>
+      <hr />
+      <button type="button" className="sb-icon" aria-label="More ways to start" data-tip="Start something" onClick={(e) => newMenu(e.currentTarget)}>
+        <Icon name="edit" />
+      </button>
+      <button type="button" className="sb-icon" aria-label="Search" data-tip="Search" data-keys="Ctrl+K" onClick={() => openOverlay({ kind: 'search' })}>
+        <Icon name="search" />
+      </button>
+      {PAGES.map((p) => {
+        const count = p.id === 'missions' ? badges.missions : p.id === 'memory' ? badges.review : 0;
+        return (
+          <button key={p.id} type="button" className={`sb-icon${page === p.id ? ' on' : ''}`} aria-label={p.label} aria-current={page === p.id ? 'page' : undefined} data-tip={p.label} data-keys={p.keys} onClick={() => void toggleSide(p.id)}>
+            <Icon name={p.icon} />
+            {count > 0 && <span className="count">{count}</span>}
+          </button>
+        );
+      })}
+      {waiting > 0 && (
+        <button type="button" className="sb-icon" aria-label="Go to what needs you" data-tip={waiting === 1 ? '1 session needs you' : `${waiting} sessions need you`} data-keys="Ctrl+Shift+A" onClick={goToWaiting}>
+          <Icon name="bell-dot" className="warn" />
+        </button>
+      )}
+      <hr />
+      <div className="sb-initials">
+        {open.map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            className={`sb-initial${b.id === focused && !page ? ' on' : ''}`}
+            aria-label={b.title}
+            data-tip={b.agent ? `${b.title} · ${b.agent.status.label}` : `${b.title} · ${b.folder}`}
+            onClick={() => goTo(b.id)}
+          >
+            {b.kind === 'shell' ? <Icon name="terminal" /> : (b.title.trim()[0] ?? '?').toUpperCase()}
+            {b.kind === 'agent' && <span className={`dot ${statusClass(b)}`} />}
+          </button>
+        ))}
+      </div>
+      <span className="sb-spacer" />
+      <AccountButton compact />
+    </aside>
+  );
+}

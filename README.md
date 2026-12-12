@@ -33,14 +33,14 @@ back; **Settings > Agents** shows the account Copilot works as.
   message box, so they stay in sight while you scroll back through what led to them. The work log
   marks where each came ("Run a command · Waiting for your approval"); click it to go to the card.
 - **Answer from the keyboard**: **Ctrl+Shift+A** goes to the next approval or question waiting
-  for you, in any tab (so does clicking "needs you" in the status bar). There, Y allows, A allows
+  for you, in any session (so does clicking "needs you" in the sidebar). There, Y allows, A allows
   for the session, N denies (type why, then Enter), 1–9 pick an answer, Enter takes the plan's
   recommended step and Esc goes back to your message. A card never takes the keyboard while
   you're typing elsewhere, and ignores keys for a moment after it appears.
-- **Every agent at a glance** (Ctrl+Shift+O, or *agents working* in the status bar): what each is
+- **Every agent at a glance** (Ctrl+Shift+O, or the button beside *Open* in the sidebar): what each is
   doing and for how long, its tokens and premium requests, messages waiting to send and files
   changed. Show the ones that need you or are working, stop one or all of them, switch Approve all,
-  or go to one.
+  or go to one. Underneath, the **activity** of every agent, newest first.
 - **Settings > Agents > Approve all tool calls by default** lets new sessions run tools without
   asking, including commands and file changes. Off by default; existing and resumed sessions
   are unchanged. Each session still has its own switch, in its mode menu.
@@ -80,10 +80,10 @@ back; **Settings > Agents** shows the account Copilot works as.
 - **Notifications**: while Graysense is in the background, Windows tells you when an agent
   finishes, asks a question or needs approval; click the notification to go to that agent
   (**Settings > Appearance > Desktop notifications**). Incognito sessions only say what happened.
-- **Premium requests left** show in the status bar (it warns under 10%), with the reset date and
-  what the focused session has used in its tooltip, tokens by model too. Each turn's work log says
-  the tokens it used, and **Usage…** in a session's ⋯ menu breaks them down by model (calls, in,
-  out, cached).
+- **Premium requests left** show under your name at the foot of the sidebar (it warns under 10%);
+  click it for the allowance and its reset date. The usage meter in the message box has what the
+  session has used, tokens by model too. Each turn's work log says the tokens it used, and
+  **Usage…** in a session's ⋯ menu breaks them down by model (calls, in, out, cached).
 - **A model picker with thinking levels and context windows**: models grouped into Powerful,
   Versatile and Fast, with Auto at the top; how hard the model thinks (Auto, Low, Medium, High,
   Extra high, Max, as each model offers them); and, for models that have a long window, how much
@@ -168,29 +168,37 @@ back; **Settings > Agents** shows the account Copilot works as.
   short list above are never trusted.
 
 **Sessions**
+- **One sidebar** for everything: **New session** (its ⌄ has the other ways to start), **Search**
+  (Ctrl+K), the Missions, Memory, MCP servers and Plugins pages, what needs you, and your sessions:
+  the ones open (sessions and terminals, with what each is doing), pinned ones, then Today /
+  Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. Sessions started in the
+  Copilot CLI are listed too. Drag open ones to reorder them. At its foot, your account: premium
+  requests left, and a menu with updates, GitHub sync, memory, settings, shortcuts and what's new.
+  Ctrl+Shift+B shrinks it to a rail of icons (it does so by itself in a narrow window, and opens
+  over the sessions when you need it); drag its edge to resize it.
 - Every new session gets its own folder, named after your first message, in a sessions folder you
-  choose (`~\Graysense\Sessions` by default). A history sidebar (Ctrl+Shift+H): open sessions,
-  pinned, then Today / Yesterday / Previous 7 days…, with rename, pin, reveal and delete, plus an
-  activity feed. Sessions started in the Copilot CLI are listed too.
+  choose (`~\Graysense\Sessions` by default).
 - **Move a session to another folder** at any time: click the folder beside its title (or on its
   home screen) and choose **Change folder**, type `/cd <folder>` (`/cd` alone picks one), or use
   the command bar. The agent's commands, file lookups, permissions, project instructions and
   memory follow it there. A new session that hasn't started yet starts in the folder you choose
   instead of getting its own.
-- **Pick up where you left off**: Graysense reopens the sessions and terminals you had open, with
-  each session's name and approval choice. An agent that was working when Graysense closed (or
-  restarted to update) carries on with its task, and messages it hadn't read yet are sent again.
-- **One command bar** (Ctrl+K): open tabs, notes, session names and conversations, the contents of
-  every file in your sessions folder (with highlighted snippets and line numbers) and commands.
+- **Pick up where you left off**: Graysense reopens the sessions and terminals you had open, side
+  by side if they were, with each session's name, terminal and approval choice. An agent that was
+  working when Graysense closed (or restarted to update) carries on with its task, and messages it
+  hadn't read yet are sent again.
+- **One command bar** (Ctrl+K): open sessions, notes, session names and conversations, the contents
+  of every file in your sessions folder (with highlighted snippets and line numbers) and commands.
   Type `>` for commands only (Ctrl+Shift+P opens it so, with the ones you ran lately first), `@`
-  for tabs and sessions, or `#` for files. Commands cover the session you're in too: stop it,
-  switch its mode, approve all, rename, fork, attach files, copy the last answer or show its files
-  and changes.
-- Each agent has a side panel with its **files** (open the folder in VS Code from there), the
-  **changes** it made, and any canvases or apps.
+  for sessions (Ctrl+Shift+H opens it so), or `#` for files. Commands cover the session you're in
+  too: stop it, switch its mode, approve all, rename, fork, attach files, copy the last answer or
+  show its files and changes.
+- Each session's header has its name (click it for the session's menu), where it works, and its
+  tools: find, its terminal, and a panel with its **files** (open the folder in VS Code from there),
+  the **changes** it made, and any canvases or apps.
 
 **Worktrees: agents that don't change each other's files**
-- **New agent in a worktree** (the ⌄ menu beside +, the command bar, or a mission's launch
+- **New agent in a worktree** (the ⌄ beside New session, the command bar, or a mission's launch
   options): the session gets a branch (`graysense/<slug>`) and a folder of its own beside the
   repository (`<repo>.worktrees\<slug>`), made with its first message and named after it.
   **Fork into a worktree** takes the uncommitted changes along.
@@ -201,17 +209,25 @@ back; **Settings > Agents** shows the account Copilot works as.
   (the same repository, or the same folder outside one) says who, and its home screen offers
   **Start in a worktree instead**.
 
-**Tabs and terminals**
-- Tile agents and terminals in a grid, columns, rows or one at a time; drag tabs to reorder;
-  maximize with Ctrl+Shift+Enter. With more tabs than fit, the mouse wheel scrolls them and
-  **All tabs** lists every one, with its status and folder, to type a few letters and go.
-- **Recent folders** are a hover away: in the ⌄ menu beside +, **New agent in folder ›** and
+**Side by side, and terminals**
+- One session at a time, the way a chat app shows one conversation. To see more, **Ctrl+click**
+  one in the sidebar (or choose **Open to the side**, or drag it onto the session you're in): up to
+  four show side by side, arranged automatically, in columns or in rows (Ctrl+Shift+L).
+  Ctrl+Shift+Enter maximizes one for a while; a pane's × takes it out (it stays open). Ctrl+Tab
+  and Ctrl+Alt+1–9 go through the open sessions.
+- **Each session has a terminal of its own**: Ctrl+J opens one in its folder, under the
+  conversation (drag its edge to make it taller), and hides it again; it keeps running meanwhile,
+  and closes with its session. A command that fails there offers **Fix with Copilot**, which goes
+  straight to that session. Pop it out to make it a terminal of its own.
+- Terminals of their own (Ctrl+Shift+T, or **New terminal** in the ⌄ beside New session) are listed
+  with the open sessions.
+- **Recent folders** are a hover away: in the ⌄ beside New session, **New agent in folder ›** and
   **New terminal in folder ›** list the folders you've worked in lately, with **Choose a folder…**
   for any other.
 - **Saved workspaces**: keep the open sessions and terminals as a named workspace (**Workspaces ›**
-  in the ⌄ menu beside +, the command bar, or the button atop Sessions) and open them all again
-  later, with the layout you had: beside the open tabs, or **Switch to** it instead (it asks first
-  if agents are working there; their sessions and worktrees are kept). Workspaces are kept on this PC.
+  in the ⌄ beside New session, or the command bar) and open them all again later, side by side as
+  you had them: beside what's open, or **Switch to** it instead (it asks first if agents are
+  working there; their sessions and worktrees are kept). Workspaces are kept on this PC.
 - Real terminals (PowerShell, Command Prompt, Git Bash or WSL) through ConPTY with xterm.js and
   WebGL: find, copy and paste, clickable links, and flow control so floods of output never freeze
   the app. Drop files on a terminal to type their paths.
@@ -224,9 +240,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   that line.
 
 **Mission board**
-- Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto an agent to
-  delegate it. Missions follow their agent: in progress → ready for review → done. Agents can add
-  missions too.
+- Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto a session in
+  the sidebar to delegate it. Missions follow their agent: in progress → ready for review → done.
+  Agents can add missions too.
 
 **Canvases, MCP Apps, MCP servers and plugins**
 - Agents open native **canvases** next to the conversation: checklists you can tick, sortable
@@ -251,9 +267,9 @@ back; **Settings > Agents** shows the account Copilot works as.
 - **What's new** after an update opens that version's notes right in Graysense (also from the
   command bar), and now and then a **tip** under the message box points out something you haven't
   used yet, at most one new tip a day (**Settings > Appearance > Tips**).
-- Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes and
-  the side panel glide into place when the layout changes, and new turns and tabs ease in. With
-  Windows set to show fewer animations, everything appears in place.
+- Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes
+  glide into place when sessions open side by side, and new turns ease in. With Windows set to
+  show fewer animations, everything appears in place.
 
 ## How it's built
 

@@ -40,7 +40,7 @@ describe('transcript updates', () => {
 });
 
 describe('bay updates', () => {
-  const bay = (id: number, title: string) => ({ id, kind: 'shell', title, cwd: 'C:\\app', folder: 'app', agent: null, shell: null }) as BayDto;
+  const bay = (id: number, title: string) => ({ id, kind: 'shell', title, cwd: 'C:\\app', folder: 'app', agent: null, shell: null, owner: null }) as BayDto;
 
   it('change only the bays that changed, in place', () => {
     applyUpdate({ seq: 1, full: true, bays: [bay(1, 'one'), bay(2, 'two')] } as UiUpdate);

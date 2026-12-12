@@ -7,11 +7,13 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type IDecoration, type IMarker, Terminal } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
-import { act, focusBay, newShell, openLink } from '../../lib/api';
-import { fillDraft, useUi } from '../../lib/store';
+import { act, closeBay, closePane, detachShell, focusBay, maximizeBay, newShell, openLink } from '../../lib/api';
+import { topBays } from '../../lib/bays';
+import { fillDraft, focusComposer, setDrawer, useUi } from '../../lib/store';
 import { terminalTheme } from '../../lib/theme';
 import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
 import type { BayDto, TerminalEvent, TerminalInfo, TerminalShell } from '../../lib/types';
+import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 
 const HIGH_WATER = 256 * 1024;
@@ -64,6 +66,8 @@ class Session {
   private generation = 0;
   private hidden = false;
   disposed = false;
+  /** In a session's drawer: Ctrl+J (show or hide it) goes to the app. */
+  drawer = false;
   onExit: (code: number | null) => void = () => {};
   onTitle: (title: string) => void = () => {};
   /** The shell moved to another folder (shell integration). */
@@ -336,6 +340,7 @@ class Session {
       if (!e.altKey && e.shiftKey && /^[a-z]$/.test(k)) return false;
       if (!e.altKey && ['tab', '=', '+', '-', '0', ',', '/'].includes(k)) return false;
       if (e.altKey && /^[1-9]$/.test(e.key)) return false;
+      if (this.drawer && !e.altKey && !e.shiftKey && k === 'j') return false;
       // Between commands, when the shell marks them.
       if (!e.altKey && !e.shiftKey && (k === 'arrowup' || k === 'arrowdown') && this.marks.length) {
         e.preventDefault();
@@ -391,7 +396,7 @@ class Session {
   }
 }
 
-export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: boolean; focused: boolean }) {
+export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: BayDto; visible: boolean; focused: boolean; pane?: PaneMode }) {
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
   const [exit, setExit] = useState<{ code: number | null } | null>(null);
@@ -399,14 +404,17 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
   const fontSize = useUi((s) => s.settings?.terminal_font_size ?? 13.5);
   const blink = useUi((s) => s.settings?.cursor_blink ?? true);
   const theme = useUi((s) => s.settings?.theme);
+  const focusAsk = useUi((s) => (s.termFocus?.bay === bay.id ? s.termFocus.n : 0));
   const [shellName, setShellName] = useState<string | null>(null);
   // The last command failed: offer to fix it.
   const [failed, setFailed] = useState<Finished | null>(null);
+  const owner = bay.owner;
 
   useEffect(() => {
     if (!host.current) return;
     const st = useUi.getState().settings;
     const s = new Session(bay.id, host.current, st?.terminal_font_size ?? 13.5, st?.cursor_blink ?? true, bay.cwd);
+    s.drawer = useUi.getState().bays.find((b) => b.id === bay.id)?.owner != null;
     session.current = s;
     let titleTimer = 0;
     let cwdTimer = 0;
@@ -464,6 +472,21 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
   }, [visible, focused]);
 
   useEffect(() => {
+    if (session.current) session.current.drawer = owner != null;
+  }, [owner]);
+
+  // Asked to take the keyboard (Ctrl+J, a terminal opened or popped out): once it's on screen.
+  useEffect(() => {
+    if (!focusAsk || !visible) return;
+    const f = requestAnimationFrame(() => {
+      session.current?.fitNow();
+      session.current?.term.focus();
+      useUi.setState((s) => (s.termFocus?.n === focusAsk ? { termFocus: null } : {}));
+    });
+    return () => cancelAnimationFrame(f);
+  }, [focusAsk, visible]);
+
+  useEffect(() => {
     const onFind = (e: Event) => {
       if ((e as CustomEvent).detail === bay.id) setFind('');
     };
@@ -484,22 +507,29 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
     if (agent != null) void focusBay(agent);
     fillDraft(target, text);
   };
-  /** A submenu of the agents to send `text()` to, and a new one here. */
-  const sendTo = (label: string, text: () => string): MenuItem => ({
-    label,
-    icon: 'comment-discussion',
-    submenu: [
-      ...useUi
-        .getState()
-        .bays.filter((b) => b.kind === 'agent')
-        .map((b): MenuItem => ({ label: b.title, icon: 'comment-discussion', onSelect: () => void giveTo(b.id, text()) })),
-      { sep: true },
-      { label: 'New agent here', icon: 'add', onSelect: () => void giveTo(null, text()) },
-    ],
-  });
+  /**
+   * Send `text()` to an agent: in a session's drawer, to that session; otherwise a submenu of the
+   * agents, and a new one here.
+   */
+  const sendTo = (label: string, text: () => string): MenuItem =>
+    owner != null
+      ? { label: `${label} this session`, icon: 'comment-discussion', onSelect: () => void giveTo(owner, text()) }
+      : {
+          label: `${label}…`,
+          icon: 'comment-discussion',
+          submenu: [
+            ...topBays(useUi.getState().bays)
+              .filter((b) => b.kind === 'agent')
+              .map((b): MenuItem => ({ label: b.title, icon: 'comment-discussion', onSelect: () => void giveTo(b.id, text()) })),
+            { sep: true },
+            { label: 'New agent here', icon: 'add', onSelect: () => void giveTo(null, text()) },
+          ],
+        };
   const fix = (anchor: Element, done: Finished) => {
     const cwd = session.current?.cwd ?? bay.cwd;
-    const item = sendTo('Fix with Copilot', () => fixMessage(done.text, done.output, done.exit ?? 1, cwd));
+    const message = () => fixMessage(done.text, done.output, done.exit ?? 1, cwd);
+    if (owner != null) return void giveTo(owner, message());
+    const item = sendTo('Fix with', message);
     if ('submenu' in item) showMenu(anchor, item.submenu, { above: true, alignRight: true });
   };
 
@@ -524,10 +554,26 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
       { label: 'Clear', icon: 'clear-all', onSelect: () => s.term.clear() },
       { sep: true },
       { label: 'Restart shell', icon: 'debug-restart', onSelect: restart },
-      { label: 'Ask an agent here', icon: 'copilot', onSelect: () => void act({ type: 'newAgent', dir: s.cwd }) },
+      ...(owner == null ? [{ label: 'Ask an agent here', icon: 'copilot', onSelect: () => void act({ type: 'newAgent', dir: s.cwd }) }] : []),
     ];
     showMenu(e, items);
   };
+
+  /** A terminal of its own: its name opens what you can do with it. */
+  const titleMenu = (anchor: Element, alignRight: boolean) =>
+    showMenu(
+      anchor,
+      [
+        { label: 'New terminal here', icon: 'add', onSelect: () => void newShell(session.current?.cwd ?? bay.cwd) },
+        { label: 'Restart shell', icon: 'debug-restart', onSelect: restart },
+        { label: 'Reveal folder', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path: bay.cwd }) },
+        ...besideItem(bay),
+        { sep: true },
+        ...paneItems(bay, pane),
+        { label: 'Close', icon: 'close', hint: 'Ctrl+Shift+W', onSelect: () => void closeBay(bay.id) },
+      ],
+      { alignRight },
+    );
 
   const runFind = (text: string, back = false) => {
     const s = session.current;
@@ -543,28 +589,72 @@ export function TerminalBay({ bay, visible, focused }: { bay: BayDto; visible: b
 
   return (
     <>
-      <div className="bay-head">
-        <Icon name="terminal" className="faint" />
-        <span className="bay-title">{bay.title}</span>
-        <button type="button" className="bay-crumb" data-tip={`${bay.cwd} · reveal`} onClick={() => void act({ type: 'revealPath', path: bay.cwd })}>
-          <Icon name="folder" /> <span className="ellipsis">{bay.folder}</span>
-        </button>
-        {shellName && shellName.toLowerCase() !== bay.title.toLowerCase() && <span className="badge">{shellName}</span>}
-        <div className="bay-head-actions">
-          <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" onClick={() => setFind('')}>
+      {owner != null ? (
+        <div className="drawer-head">
+          <span className="drawer-tab">
+            <Icon name="terminal" /> Terminal{shellName ? ` · ${shellName}` : ''}
+          </span>
+          <button type="button" className="bay-crumb" data-tip={`${bay.cwd} · reveal`} onClick={() => void act({ type: 'revealPath', path: bay.cwd })}>
+            <span className="ellipsis">{bay.folder}</span>
+          </button>
+          <span className="grow" />
+          <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" aria-label="Find" onClick={() => setFind('')}>
             <Icon name="search" />
           </button>
-          <button type="button" className="icon-btn sm" data-tip="New terminal here" onClick={() => void newShell(bay.cwd)}>
-            <Icon name="split-horizontal" />
+          <button type="button" className="icon-btn sm" data-tip="Open as a terminal of its own" aria-label="Open as a terminal of its own" onClick={() => void detachShell(bay.id)}>
+            <Icon name="link-external" />
           </button>
-          <button type="button" className="icon-btn sm" data-tip="Restart shell" onClick={restart}>
-            <Icon name="debug-restart" />
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-tip="Hide"
+            data-keys="Ctrl+J"
+            aria-label="Hide the terminal"
+            onClick={() => {
+              setDrawer(owner, false);
+              focusComposer(owner);
+            }}
+          >
+            <Icon name="chevron-down" />
           </button>
-          <button type="button" className="icon-btn sm" data-tip="Close" data-keys="Ctrl+Shift+W" onClick={() => void act({ type: 'closeBay', bay: bay.id })}>
+          <button type="button" className="icon-btn sm" data-tip="Close the terminal" aria-label="Close the terminal" onClick={() => void act({ type: 'closeBay', bay: bay.id })}>
             <Icon name="close" />
           </button>
         </div>
-      </div>
+      ) : (
+        <header className="sess-head">
+          <button type="button" className="sess-title" aria-label={`${bay.title}: terminal menu`} aria-haspopup="menu" onClick={(e) => titleMenu(e.currentTarget, false)}>
+            <Icon name="terminal" className="sess-kind" />
+            <span className="ellipsis">{bay.title}</span>
+            <Icon name="chevron-down" />
+          </button>
+          <button type="button" className="bay-crumb" data-tip={`${bay.cwd} · reveal`} onClick={() => void act({ type: 'revealPath', path: bay.cwd })}>
+            <Icon name="folder" /> <span className="ellipsis">{bay.folder}</span>
+          </button>
+          {shellName && shellName.toLowerCase() !== bay.title.toLowerCase() && <span className="badge">{shellName}</span>}
+          <div className="sess-actions">
+            <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" aria-label="Find" onClick={() => setFind('')}>
+              <Icon name="search" />
+            </button>
+            <button type="button" className="icon-btn sm" data-tip="Restart shell" aria-label="Restart shell" onClick={restart}>
+              <Icon name="debug-restart" />
+            </button>
+            <button type="button" className="icon-btn sm" data-tip="More" aria-label="More" aria-haspopup="menu" onClick={(e) => titleMenu(e.currentTarget, true)}>
+              <Icon name="ellipsis" />
+            </button>
+            {pane === 'split' && (
+              <button type="button" className="icon-btn sm" data-tip="Close this pane (the terminal stays open)" aria-label="Close this pane" onClick={() => void closePane(bay.id)}>
+                <Icon name="close" />
+              </button>
+            )}
+            {pane === 'zoomed' && (
+              <button type="button" className="icon-btn sm" data-tip="Show side by side" data-keys="Ctrl+Shift+Enter" aria-label="Show side by side" onClick={() => void maximizeBay(bay.id)}>
+                <Icon name="screen-normal" />
+              </button>
+            )}
+          </div>
+        </header>
+      )}
       <div className="term" onContextMenu={menu} onMouseDown={() => session.current?.term.focus()}>
         <div className="term-host" ref={host} />
         {find != null && (

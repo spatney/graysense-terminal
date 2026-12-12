@@ -20,7 +20,7 @@ export interface Tip {
 
 export const TIPS: Tip[] = [
   { id: 'mention', text: 'Type @ in the message box to attach a file by its name.', due: (u) => (u.sent ?? 0) >= 5 && !u.mention },
-  { id: 'jump', keys: ['Ctrl', 'Shift', 'A'], text: 'goes to the next approval or question waiting for you, in any tab.', due: (u) => (u.answered ?? 0) >= 3 && !u.jump },
+  { id: 'jump', keys: ['Ctrl', 'Shift', 'A'], text: 'goes to the next approval or question waiting for you, in any session.', due: (u) => (u.answered ?? 0) >= 3 && !u.jump },
   { id: 'bar', keys: ['Ctrl', 'K'], text: 'finds sessions, files and notes; type > for commands.', due: (u) => (u.sent ?? 0) >= 8 && !u.bar },
   { id: 'overview', keys: ['Ctrl', 'Shift', 'O'], text: 'shows every agent at a glance.', due: (u, agents) => agents >= 3 && !u.overview },
 ];

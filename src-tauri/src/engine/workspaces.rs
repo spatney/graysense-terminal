@@ -16,6 +16,9 @@ pub(super) struct Named {
     pub bays: Vec<SavedBay>,
     pub focused: usize,
     pub layout: Option<String>,
+    /// The sessions shown side by side, as positions in `bays`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub split: Vec<usize>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -49,7 +52,7 @@ impl Workspaces {
     }
 
     fn save(&self) -> Result<(), String> {
-        let stored = Stored { workspaces: self.list.iter().map(|n| Named { name: n.name.clone(), bays: n.bays.clone(), focused: n.focused, layout: n.layout.clone() }).collect() };
+        let stored = Stored { workspaces: self.list.iter().map(|n| Named { name: n.name.clone(), bays: n.bays.clone(), focused: n.focused, layout: n.layout.clone(), split: n.split.clone() }).collect() };
         write_json_backed(&self.path, &stored).map_err(|e| format!("Couldn't save workspaces: {e}"))
     }
 
@@ -110,7 +113,7 @@ impl Core {
             return Err("Open some sessions or terminals first.".into());
         }
         let layout = settings::layout_key(self.settings.layout).to_owned();
-        self.workspaces.put(Named { name: name.to_owned(), bays, focused: ws.focused, layout: Some(layout) })?;
+        self.workspaces.put(Named { name: name.to_owned(), bays, focused: ws.focused, layout: Some(layout), split: ws.split })?;
         self.toast(crate::agent::Level::Ok, format!("Saved the workspace {}.", name.trim()));
         Ok(Value::Null)
     }
@@ -119,7 +122,7 @@ impl Core {
     /// (answering `{ "working": n }`) while agents are working, unless `confirmed`; worktrees are kept.
     pub(super) fn workspace_open(&mut self, name: &str, replace: bool, confirmed: bool) -> Result<Value, String> {
         let ws = self.workspaces.find(name).ok_or("That workspace is gone.")?;
-        let (bays, focused, layout) = (ws.bays.clone(), ws.focused, ws.layout.clone());
+        let (bays, focused, layout, split) = (ws.bays.clone(), ws.focused, ws.layout.clone(), ws.split.clone());
         if replace {
             // Sessions in the workspace stay open rather than closing and resuming again.
             let kept = |b: &super::Bay| matches!(&b.kind, BayKind::Agent(v) if v.session_id.as_deref().is_some_and(|id| bays.iter().any(|s| matches!(s, SavedBay::Agent { session_id: Some(k), .. } if k == id))));
@@ -134,14 +137,20 @@ impl Core {
         }
         let opened = self.open_saved_bays(bays, false);
         if replace {
-            self.bays.sort_by_key(|b| opened.iter().position(|&id| id == b.id).unwrap_or(usize::MAX));
+            self.bays.sort_by_key(|b| opened.iter().position(|&id| id == Some(b.id)).unwrap_or(usize::MAX));
         }
         if let Some(layout) = layout.as_deref().and_then(settings::parse_layout) {
             let before = self.settings.clone();
             self.settings.layout = layout;
             self.settings_changed(&before);
         }
-        if let Some(&bay) = opened.get(focused.min(opened.len().saturating_sub(1))) {
+        let split = super::panes::reopened(&split, &opened);
+        if !split.is_empty() || replace {
+            self.split = split;
+        }
+        // The one that was in front, or (it didn't open) the last that did.
+        let front = opened.get(focused).copied().flatten().or_else(|| opened.iter().rev().find_map(|&b| b));
+        if let Some(bay) = front.map(|b| self.shell_owner(b).unwrap_or(b)) {
             self.focus(bay);
         }
         Ok(Value::Null)
@@ -153,7 +162,7 @@ mod tests {
     use super::*;
 
     fn named(name: &str) -> Named {
-        Named { name: name.into(), bays: vec![SavedBay::Shell { cwd: r"C:\code".into(), shell: None }], focused: 0, layout: Some("columns".into()) }
+        Named { name: name.into(), bays: vec![SavedBay::Shell { cwd: r"C:\code".into(), shell: None, owner: None }], focused: 0, layout: Some("columns".into()), split: Vec::new() }
     }
 
     #[test]

@@ -28,7 +28,7 @@ vi.mock('../ui', () => ({
 }));
 
 const bay: BayDto = {
-  id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null,
+  id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
   agent: {
     sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
     status: { kind: 'thinking', label: 'Thinking', detail: null, busy: true, attention: false },

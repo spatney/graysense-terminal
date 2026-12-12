@@ -7,8 +7,8 @@ export function reducedMotion(): boolean {
 }
 
 /**
- * Make a change that moves things around (layout, maximize, the side panel) as one smooth
- * transition: tabs and the side panel glide from where they were to where they go. Instant
+ * Make a change that moves things around (sessions side by side, maximizing a pane, opening a
+ * page) as one smooth transition: panes glide from where they were to where they go. Instant
  * under reduced motion, or where the browser can't.
  */
 export function moving(change: () => void) {

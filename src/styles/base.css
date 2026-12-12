@@ -634,8 +634,8 @@ button.badge:hover {
   }
 }
 
-/* Layout, maximize, one-at-a-time and the side panel change as one transition (see `moving`):
-   the window switches at once while the bays and the panel glide from where they were. */
+/* Opening sessions side by side, closing a pane, maximizing one and arranging them change as one
+   transition (see `moving`): the window switches at once while the panes glide from where they were. */
 ::view-transition-group(*) {
   animation-duration: 0.18s;
   animation-timing-function: var(--ease-out);
@@ -656,28 +656,6 @@ button.badge:hover {
 
 ::view-transition-new(root) {
   animation: none;
-}
-
-::view-transition-new(side):only-child {
-  animation: sideIn 0.16s var(--ease-out) both;
-}
-
-::view-transition-old(side):only-child {
-  animation: sideOut 0.12s ease-in both;
-}
-
-@keyframes sideIn {
-  from {
-    opacity: 0;
-    transform: translateX(-12px);
-  }
-}
-
-@keyframes sideOut {
-  to {
-    opacity: 0;
-    transform: translateX(-12px);
-  }
 }
 
 /* A live label: a light sweep runs across the text. */

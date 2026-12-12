@@ -4,7 +4,6 @@ import { loadHighlighter } from '../lib/highlight';
 // What the first screen doesn't need loads on its own, after it: the window shows sooner, and
 // all of it loads soon after in idle time, so opening any of it later is instant.
 const load = {
-  sessions: () => import('./panels/SessionsPanel'),
   missions: () => import('./panels/MissionsPanel'),
   memory: () => import('./panels/MemoryPanel'),
   mcp: () => import('./panels/McpPanel'),
@@ -15,7 +14,6 @@ const load = {
   worktree: () => import('./agent/WorktreeDialog'),
 };
 
-export const SessionsPanel = lazy(() => load.sessions().then((m) => ({ default: m.SessionsPanel })));
 export const MissionsPanel = lazy(() => load.missions().then((m) => ({ default: m.MissionsPanel })));
 export const MissionDragGhost = lazy(() => load.missions().then((m) => ({ default: m.MissionDragGhost })));
 export const MemoryPanel = lazy(() => load.memory().then((m) => ({ default: m.MemoryPanel })));

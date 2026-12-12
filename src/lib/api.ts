@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { applyUpdate, fillDraft, focusComposer, holdApp, openOverlay, patchAgent, releaseApp, toast, useUi } from './store';
+import { applyUpdate, fillDraft, focusComposer, focusTerminal, holdApp, openOverlay, patchAgent, releaseApp, setDrawer, toast, useUi } from './store';
+import { closePaneSplit, openBesideSplit, ownedShell, pageOf } from './bays';
 import { plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
@@ -118,7 +119,7 @@ export async function attachTo(bay: BayId, path: string, lines?: Lines | null) {
   focusComposer(bay);
   toast('ok', `Attached ${chipName(p)}`);
 }
-/** Open a saved workspace beside the open tabs, or (`replace`) instead of them, asking first if agents are working. */
+/** Open a saved workspace beside what's open, or (`replace`) instead of it, asking first if agents are working. */
 export async function openWorkspace(name: string, replace = false) {
   const r = await act<{ working: number } | null>({ type: 'workspaceOpen', name, replace });
   if (r && r.working > 0) {
@@ -148,7 +149,7 @@ export function captureNote(prefill: { text?: string; files?: string[]; session?
   openOverlay({ kind: 'note', ...prefill });
 }
 
-/** Open a side panel, or hide it. */
+/** Open a page (settings, memory…) in the main area, or (`hidden`) go back to the sessions. */
 export function setSide(panel: PanelId | 'hidden') {
   if ((useUi.getState().settings?.side_panel ?? 'hidden') === panel) return act({ type: 'setSide', panel });
   return movingAsync(() => shownSettings({ side_panel: panel }, { type: 'setSide', panel }));
@@ -157,19 +158,100 @@ export function setSide(panel: PanelId | 'hidden') {
 // Changes shown right away, before the core confirms them (put back if it says no), so a busy core
 // never makes switching or toggling wait.
 
-/** Go to a bay. */
+/**
+ * Go to a bay (a page open in its place closes). A session's own terminal is part of its session:
+ * the session comes to the front with its terminal open, and the terminal gets the keyboard.
+ */
 export function focusBay(bay: BayId) {
   const s = useUi.getState();
-  const go = () => shown({ focused: bay }, { type: 'focusBay', bay });
-  // Where one bay shows at a time, the one shown changes.
-  const swaps = s.app && s.app.focused !== bay && (s.settings?.layout === 'focus' || s.app.maximized);
-  return swaps ? movingAsync(go) : go();
+  const owner = s.bays.find((b) => b.id === bay)?.owner;
+  closePage();
+  if (owner != null) {
+    setDrawer(owner, true);
+    focusTerminal(bay);
+    bay = owner;
+  }
+  // Maximized is one pane of the side-by-side view: going anywhere else ends it (as the core does).
+  const patch: Partial<AppDto> = s.app?.maximized && !s.app.split.includes(bay) ? { focused: bay, maximized: false } : { focused: bay };
+  return shown(patch, { type: 'focusBay', bay });
 }
 
-/** Show a bay alone, or all of them again. */
+/** Back to the sessions from a page, if one is open. */
+export function closePage() {
+  if (pageOf(useUi.getState().settings?.side_panel)) void setSide('hidden');
+}
+
+/** Go to a bay with the keyboard in it: a session's message box, or the terminal. */
+export function goTo(bay: BayId) {
+  const b = useUi.getState().bays.find((x) => x.id === bay);
+  void focusBay(bay);
+  if (b?.kind === 'shell') focusTerminal(bay);
+  else focusComposer(bay);
+}
+
+/** Open a past session (or go to it, if it's open), with the keyboard in its message box. */
+export async function openSession(id: string) {
+  const bay = await act<BayId>({ type: 'resumeSession', id });
+  if (typeof bay === 'number') goTo(bay);
+  return bay;
+}
+
+/** Show a pane of the side-by-side view alone, or all of them again. */
 export function maximizeBay(bay: BayId) {
+  const app = useUi.getState().app;
+  return movingAsync(() => shown({ focused: bay, maximized: !app?.maximized && !!app?.split.includes(bay) }, { type: 'maximizeBay', bay }));
+}
+
+/** Show `bay` beside the session in front (it's then in front); a split starts or grows. */
+export function openBeside(bay: BayId) {
   const s = useUi.getState();
-  return movingAsync(() => shown({ focused: bay, maximized: !s.app?.maximized && s.bays.length > 1 }, { type: 'maximizeBay', bay }));
+  if (!s.app) return;
+  closePage();
+  const split = openBesideSplit(s.app.split, s.app.focused, bay);
+  return movingAsync(() => shown({ split, focused: bay, maximized: false }, { type: 'splitOpen', bay }));
+}
+
+/** Take `bay` out of the side-by-side view (it stays open); with one pane left, the split ends. */
+export function closePane(bay: BayId) {
+  const app = useUi.getState().app;
+  if (!app) return;
+  const focused = app.focused === bay ? (app.split.find((b) => b !== bay) ?? bay) : app.focused;
+  return movingAsync(() => shown({ split: closePaneSplit(app.split, bay), focused, maximized: false }, { type: 'splitClose', bay }));
+}
+
+/** Ctrl+J: show or hide a session's terminal, starting one in its folder the first time. */
+export async function toggleDrawer(bay: BayId) {
+  const s = useUi.getState();
+  if (s.bays.find((b) => b.id === bay)?.kind !== 'agent') return;
+  const shell = ownedShell(s.bays, bay);
+  if (shell && s.drawer[bay]) {
+    setDrawer(bay, false);
+    focusComposer(bay);
+    return;
+  }
+  setDrawer(bay, true);
+  const id = shell?.id ?? (await act<BayId>({ type: 'newShell', owner: bay }));
+  if (id == null) setDrawer(bay, false);
+  else focusTerminal(id);
+}
+
+/**
+ * A session's own terminal becomes one of its own, in front. It shows as one of its own at once
+ * (not for a moment as nothing, before the core says so), and goes back if the core can't.
+ */
+export function detachShell(bay: BayId) {
+  const owner = useUi.getState().bays.find((b) => b.id === bay)?.owner;
+  if (owner == null) return Promise.resolve(undefined);
+  const setOwner = (o: BayId | null) => useUi.setState((s) => ({ bays: s.bays.map((b) => (b.id === bay ? { ...b, owner: o } : b)) }));
+  setDrawer(owner, false);
+  setOwner(null);
+  return shown({ focused: bay, maximized: false }, { type: 'shellDetach', bay }).then((r) => {
+    if (r === undefined) {
+      setOwner(owner);
+      setDrawer(owner, true);
+    } else focusTerminal(bay);
+    return r;
+  });
 }
 
 /** Run `action`, showing what it does to the app (`patch`) before the core confirms it. */
@@ -206,7 +288,7 @@ export function changeSettings(changes: Partial<Settings>) {
   return shownSettings(changes, { type: 'setSettings', changes });
 }
 
-/** How bays are tiled, gliding from one layout to the next. */
+/** How sessions shown side by side are arranged, gliding from one arrangement to the next. */
 export function setLayout(layout: LayoutId) {
   return movingAsync(() => changeSettings({ layout }));
 }
@@ -238,7 +320,7 @@ export async function setProjectLearning(project: string, on: boolean, name?: st
   else toast('info', `Graysense won't learn from ${name}. Agents there still get your memories.`, ['Undo', { type: 'setSettings', changes: { 'memory.no_learn_projects': before } }]);
 }
 
-/** Open or close a side panel, VS Code style: clicking the open one hides it. */
+/** Open a page, or (it's open) go back to the sessions. */
 export function toggleSide(panel: PanelId) {
   const open = useUi.getState().settings?.side_panel;
   return setSide(open === panel ? 'hidden' : panel);
@@ -261,7 +343,10 @@ export async function pickSave(title: string, defaultPath: string): Promise<stri
 /** New session (deferred: its folder is made with the first message). */
 export async function newSession(prompt?: string, incognito = false) {
   const bay = await act<BayId>({ type: 'newSession', prompt: prompt ?? null, incognito });
-  if (bay != null) focusComposer(bay);
+  if (bay != null) {
+    closePage();
+    focusComposer(bay);
+  }
   return bay;
 }
 
@@ -273,7 +358,10 @@ export async function newAgentIn() {
 /** A new agent working in `dir` (`worktree`: in a worktree of its own, made from `dir`'s repository), ready to type to. */
 export async function newAgent(dir: string, worktree = false) {
   const bay = await act<BayId>({ type: 'newAgent', dir, worktree });
-  if (bay != null) focusComposer(bay);
+  if (bay != null) {
+    closePage();
+    focusComposer(bay);
+  }
   return bay;
 }
 
@@ -312,9 +400,11 @@ export async function changeFolder(bay: BayId, dir?: string) {
   if ((await act({ type: 'changeFolder', bay, dir: target })) !== undefined) focusComposer(bay);
 }
 
-/** A new terminal in `dir` (the focused tab's folder by default), running `command` once its shell is ready. */
+/** A new terminal in `dir` (the focused session's folder by default), running `command` once its shell is ready. */
 export async function newShell(dir?: string | null, command?: string) {
-  return act<BayId>({ type: 'newShell', dir: dir ?? null, ...(command ? { command } : {}) });
+  const bay = await act<BayId>({ type: 'newShell', dir: dir ?? null, ...(command ? { command } : {}) });
+  if (bay != null) closePage();
+  return bay;
 }
 
 export async function newShellIn() {

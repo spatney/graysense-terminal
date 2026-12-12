@@ -13,10 +13,16 @@ export interface MissionDrag {
 
 export const useDrag = create<{ mission: MissionDrag | null }>(() => ({ mission: null }));
 
-/** The bay under a screen point (bays mark their drop zone with `data-bay-drop`). */
+/** A sidebar row being dragged over the main area, to open it beside the session in front. */
+export const useRowDrag = create<{ beside: BayId | null }>(() => ({ beside: null }));
+
+/**
+ * The bay under a screen point: bays mark their drop zone with `data-bay-drop`, and the sidebar's
+ * session rows with `data-bay-drop-row` (a mission or files dropped on one go to that session).
+ */
 export function bayAt(x: number, y: number): BayId | null {
-  const el = document.elementFromPoint(x, y)?.closest('[data-bay-drop]');
-  const id = el?.getAttribute('data-bay-drop');
+  const el = document.elementFromPoint(x, y)?.closest('[data-bay-drop], [data-bay-drop-row]');
+  const id = el?.getAttribute('data-bay-drop') ?? el?.getAttribute('data-bay-drop-row');
   return id ? Number(id) : null;
 }
 
