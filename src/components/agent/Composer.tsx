@@ -17,6 +17,9 @@ import { ModelPicker, useModelChoice } from './ModelPicker';
 
 const NO_MODELS: ModelDto[] = [];
 
+/** What an empty message box invites (the greeting above it asks the question). */
+export const START_HINT = 'Ask Copilot to build, fix or explain anything';
+
 const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
   { name: 'effort', args: '<level>', desc: 'How hard the agent thinks (low, medium, high…)' },
@@ -317,6 +320,13 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
     return created;
   };
 
+  /** Attach files to the next message: on the home screen, to the session that opens for it (pastes made while it opens join it). */
+  const attachTo = async (paths: string[]) => {
+    if (!paths.length) return;
+    const target = bay?.id ?? (await (homeSession.current ??= openHomeSession()));
+    if (target !== undefined) await act({ type: 'attach', bay: target, paths });
+  };
+
   /** Keep pasted images and attach them to the next message. */
   const attachPasted = async (images: File[]) => {
     const paths: string[] = [];
@@ -327,9 +337,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
         toast('error', String(e));
       }
     }
-    if (!paths.length) return;
-    const target = bay?.id ?? (await (homeSession.current ??= openHomeSession()));
-    if (target !== undefined) await act({ type: 'attach', bay: target, paths });
+    await attachTo(paths);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -418,28 +426,21 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   };
 
   const attachMenu = (anchor: Element) => {
-    if (!bay) return;
+    const from = root || undefined;
     showMenu(
       anchor,
       [
-        {
-          label: 'Attach files…',
-          icon: 'file',
-          onSelect: () =>
-            void pickFiles('Attach files', bay.cwd).then((files) => {
-              if (files.length) void act({ type: 'attach', bay: bay.id, paths: files });
-            }),
-        },
+        { label: 'Attach files…', icon: 'file', onSelect: () => void pickFiles('Attach files', from).then(attachTo) },
         {
           label: 'Attach a folder…',
           icon: 'folder',
           onSelect: () =>
-            void pickFolder('Attach a folder', bay.cwd).then((dir) => {
-              if (dir) void act({ type: 'attach', bay: bay.id, paths: [dir] });
+            void pickFolder('Attach a folder', from).then((dir) => {
+              if (dir) void attachTo([dir]);
             }),
         },
         ...(text.trim() ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
-        ...(text.trim() && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
+        ...(bay && text.trim() && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
@@ -463,7 +464,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   const canSend = text.trim().length > 0;
   // Mid-turn, a message steers the agent (it starts with the turn while the session boots).
   const steering = busy && agent?.status.kind !== 'booting';
-  const hint = placeholder ?? (bay ? (steering ? 'Steer Copilot, Ctrl+Enter to queue, Esc to stop' : busy ? 'Add to the queue, or press Esc to stop' : agent?.deferred ? 'What should we work on?' : 'Reply to Copilot') : 'Ask Copilot to build, fix or explain anything');
+  const hint = placeholder ?? (bay ? (steering ? 'Steer Copilot, Ctrl+Enter to queue, Esc to stop' : busy ? 'Add to the queue, or press Esc to stop' : agent?.deferred ? START_HINT : 'Reply to Copilot') : START_HINT);
 
   return (
     <div className="composer-wrap">
@@ -573,11 +574,9 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           }}
         />
         <div className="composer-bar">
-          {bay && (
-            <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
-              <Icon name="add" />
-            </button>
-          )}
+          <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
+            <Icon name="add" />
+          </button>
           {bay && agent && <ModeChip bay={bay} agent={agent} />}
           <span className="grow" />
           <button

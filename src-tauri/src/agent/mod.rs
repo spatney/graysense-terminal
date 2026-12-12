@@ -396,6 +396,9 @@ pub struct CarryOn {
 /// sent as the app's message, so the transcript shows it as a notice rather than the user's words.
 pub const CARRY_ON_PROMPT: &str = "Graysense closed while you were working, which cut your last turn short. Pick up where you left off and finish what you were doing. Anything that was still running when it closed may not have finished, so check before you redo it.";
 
+/// The transcript's line where you stopped a turn.
+const STOPPED: &str = "Stopped";
+
 /// A line for the global COMMS log.
 #[derive(Clone)]
 pub struct LogLine {
@@ -861,9 +864,33 @@ impl AgentView {
                 _ => {}
             }
         }
+        self.cancel_prompts();
         self.subagents_active = 0;
         self.busy_since = None;
         self.intent = None;
+    }
+
+    /// Prompts still waiting when their turn is over can't be answered any more: they're declined
+    /// (dropping a reply channel declines it) and say they were cancelled.
+    fn cancel_prompts(&mut self) {
+        for item in self.items.iter_mut() {
+            let (open, outcome) = match item {
+                Item::Permission(p) => (p.reply.take().is_some(), &mut p.outcome),
+                Item::Elicit(p) => (p.reply.take().is_some(), &mut p.outcome),
+                Item::Ask(p) => (p.reply.take().is_some(), &mut p.outcome),
+                Item::Plan(p) => (p.reply.take().is_some(), &mut p.outcome),
+                Item::Switch(p) => (p.reply.take().is_some(), &mut p.outcome),
+                _ => continue,
+            };
+            if open {
+                outcome.get_or_insert_with(|| "cancelled".into());
+            }
+        }
+    }
+
+    /// The transcript's last item is the notice that the turn was stopped.
+    fn just_stopped(&self) -> bool {
+        matches!(self.items.last(), Some(Item::Notice { text, .. }) if text == STOPPED)
     }
 
     pub fn pending_prompts(&self) -> usize {
@@ -1489,11 +1516,13 @@ impl AgentView {
                 }
                 // Sent as the turn ended.
                 self.show_queued();
-                // Stopping a turn clears the messages that were waiting on it from the runtime.
+                // Stopping a turn clears the messages that were waiting on it from the runtime,
+                // and what it was asking you.
                 if aborted {
                     for e in self.local_echo.iter_mut() {
                         e.dropped = true;
                     }
+                    self.cancel_prompts();
                 }
                 let was_busy = self.busy_since.take();
                 self.status = Status::Idle;
@@ -1506,9 +1535,18 @@ impl AgentView {
                     }
                 }
             }
-            "abort" => {
-                self.notice(Level::Warn, "Turn aborted");
-            }
+            "abort" => match s(d, "reason").as_deref() {
+                // Stopped by you (here, from an MCP server or remotely): one quiet line. The
+                // runtime's note that it cancelled what was going on may have come just before it.
+                // (What the turn was asking is cancelled when it ends: this event is also read
+                // again from the history of a reopened session, while a new turn may be asking.)
+                None | Some("user_initiated" | "user_abort" | "remote_command") => match self.items.last_mut() {
+                    Some(Item::Notice { level: Level::Info, text }) if text.to_lowercase().contains("cancel") => *text = STOPPED.into(),
+                    _ => self.notice(Level::Info, STOPPED),
+                },
+                Some("autopilot_credit_limit") => self.notice(Level::Warn, "Stopped: Autopilot reached its AI credit limit"),
+                Some(_) => self.notice(Level::Warn, "Turn aborted"),
+            },
             "session.error" => {
                 let msg = s(d, "message").unwrap_or_else(|| "unknown error".into());
                 self.notice(Level::Error, msg.clone());
@@ -1531,6 +1569,8 @@ impl AgentView {
                     && s(d, "infoType").as_deref() != Some("model")
                     // A bare path (a file a tool just wrote) says nothing the work log doesn't.
                     && !std::path::Path::new(msg.trim()).is_absolute()
+                    // "Operation cancelled by user" right after "Stopped" says it twice.
+                    && !(self.just_stopped() && msg.to_lowercase().contains("cancel"))
                 {
                     self.notice(Level::Info, msg);
                 }
@@ -1908,6 +1948,36 @@ mod tests {
         assert!(tools[1].ends_with("…\"") && tools[1].chars().count() < 220);
         // What a step that worked printed stays out.
         assert_eq!(tools[2], "TOOL: Run command pip install openpyxl (ok)");
+    }
+
+    #[test]
+    fn stopping_a_turn_says_so_once_and_cancels_what_it_was_asking() {
+        let notices = |v: &AgentView| v.items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
+        let mut v = working();
+        let (tx, mut rx) = oneshot::channel();
+        v.push(Item::Permission(PermissionPrompt { raw: json!({}), reply: Some(tx), outcome: None, feedback: String::new() }));
+        v.apply(&ev("2", "abort", json!({ "reason": "user_initiated" })));
+        v.apply(&ev("3", "session.info", json!({ "infoType": "notification", "message": "Operation cancelled by user" })));
+        v.apply(&ev("4", "session.idle", json!({ "aborted": true })));
+        assert_eq!(v.pending_prompts(), 0);
+        assert!(v.items.iter().any(|i| matches!(i, Item::Permission(p) if p.outcome.as_deref() == Some("cancelled"))));
+        // Declined: nothing can answer it any more.
+        assert!(rx.try_recv().is_err());
+        assert_eq!(notices(&v), ["Stopped"]);
+        // The runtime's note can come first.
+        let mut v = working();
+        v.apply(&ev("2", "session.info", json!({ "infoType": "notification", "message": "Operation cancelled by user" })));
+        v.apply(&ev("3", "abort", json!({ "reason": "user_initiated" })));
+        assert_eq!(notices(&v), ["Stopped"]);
+        // An old turn's stop, read again from the history as the session reopens, leaves what a
+        // new turn asks alone; a session that ends while asking leaves nothing waiting.
+        let mut v = working();
+        let (tx, _rx) = oneshot::channel();
+        v.push(Item::Ask(AskPrompt { question: "Tabs or spaces?".into(), choices: Vec::new(), freeform: true, reply: Some(tx), outcome: None }));
+        v.apply(&ev("0", "abort", json!({ "reason": "user_initiated" })));
+        assert_eq!(v.pending_prompts(), 1);
+        v.settle();
+        assert_eq!(v.pending_prompts(), 0);
     }
 
     #[test]

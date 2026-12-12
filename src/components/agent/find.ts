@@ -89,7 +89,7 @@ export function stepRow(it: ItemDto): { label: string; target: string | null } {
     case 'tool':
       return { label: it.label, target: it.target };
     case 'reasoning':
-      return { label: it.done ? 'Thought it through' : 'Thinking', target: it.text.split('\n').find((l) => l.trim())?.replace(/^[#*\s]+/, '').slice(0, 120) ?? null };
+      return { label: it.done ? 'Thought it through' : 'Thinking', target: it.text.split('\n').find((l) => l.trim())?.replace(/^[#*\s]+|[*\s]+$/g, '').slice(0, 120) ?? null };
     case 'subagent':
       return { label: it.name, target: it.description || null };
     case 'permission':

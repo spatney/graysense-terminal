@@ -146,6 +146,68 @@ describe('a live turn', () => {
     render(createElement(Transcript, { bay, items: [{ type: 'user', text: 'fix the flaky test', files: [] }], visible: true }));
     expect(screen.getAllByText('Thinking')).toHaveLength(1);
   });
+
+  it('heads an open log with what the turn is about, not its running step again', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const bay: BayDto = {
+      id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
+      agent: {
+        sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
+        status: { kind: 'tool', label: 'Running powershell', detail: null, busy: true, attention: false },
+        intent: null, name: null, deferred: false, incognito: false, tokensIn: 0, tokensOut: 0,
+        context: null, toolCount: 1, turns: 0, changedFiles: [], busySince: Date.now(), mission: null,
+        canvases: [], apps: [], attachments: [], autoApprove: false, pending: 0, memoryUsed: 0,
+        subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], queued: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
+      },
+    };
+    render(createElement(Transcript, { bay, items: [{ type: 'user', text: 'run the tests', files: [] }, tool('Run the unit tests', 'running')], visible: true }));
+    expect(screen.getAllByText('Run the unit tests')).toHaveLength(1);
+    expect(screen.getByText('Working')).toBeTruthy();
+  });
+});
+
+describe('a long message of yours', () => {
+  const bay: BayDto = {
+    id: 1, kind: 'agent', title: 'Test', cwd: 'C:\\repo', folder: 'repo', shell: null, owner: null,
+    agent: {
+      sessionId: 'test', model: null, effort: null, contextTier: null, mode: 'interactive',
+      status: { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false },
+      intent: null, name: null, deferred: false, incognito: false, tokensIn: 0, tokensOut: 0,
+      context: null, toolCount: 0, turns: 1, changedFiles: [], busySince: null, mission: null,
+      canvases: [], apps: [], attachments: [], autoApprove: false, pending: 0, memoryUsed: 0,
+      subagentsActive: 0, project: 'repo', projectKey: 'repo', sentHistory: [], queued: [], canRewind: false, rewind: null, handoff: null, resumable: true, premiumCost: null,
+    },
+  };
+  const items: ItemDto[] = [
+    { type: 'user', text: `Why does this fail?\n${'at frame\n'.repeat(60)}the needle`, files: [] },
+    { type: 'assistant', text: 'A missing import.', done: true },
+  ];
+  const folded = () => document.querySelector('.user-bubble')!.classList.contains('folded');
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    // Taller than it folds at (jsdom lays nothing out).
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('user-text') ? 1500 : 0;
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('folds, opens with Show more, and opens to show what Find found in it', () => {
+    render(createElement(Transcript, { bay, items, visible: true }));
+    expect(folded()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(folded()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(folded()).toBe(true);
+    fireEvent(window, new CustomEvent('gs-chat-find', { detail: 1 }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find in conversation' }), { target: { value: 'needle' } });
+    expect(folded()).toBe(false);
+  });
 });
 
 describe('rewinding', () => {

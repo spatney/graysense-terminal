@@ -3,6 +3,43 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.9.1 — 2026-12-12
+
+A closer look at the details, mostly in the conversation and the message box.
+
+### The sidebar
+
+- **The Graysense mark is just a mark**: clicking it no longer starts a new session; **New
+  session** (Ctrl+Shift+N) does. In the collapsed sidebar, the pencil starts a session straight
+  away, and right-clicking it offers the other ways to start.
+- **Shortcuts when you want them**: New session and Search show their keys while you point at
+  them, not all the time.
+
+### The conversation
+
+- **Answers sit closer to your questions**, and there's less empty space between one exchange
+  and the next.
+- **Quieter work logs**: steps are a shade dimmer than the answer, and brighten when you point at
+  them. A step's lines added and removed, and how long it took, follow its name instead of
+  sitting at the far edge. While Copilot works, the log says what it's doing ("Running the
+  tests") rather than repeating the step under it, and "Thought it through" reads as words,
+  without stray asterisks.
+- **Long messages fold**: a long message of yours (a pasted log, say) shows its first 12 lines,
+  with **Show more**. Find in conversation opens it when what it found is inside.
+- **Stopping is tidy**: stop Copilot while it waits for an approval or an answer, and the card
+  above the message box goes away, since nothing can answer it any more. The conversation says
+  "Stopped" once, instead of "Turn aborted" and "Operation cancelled by user".
+
+### The message box
+
+- **Approvals and the message box line up**: a card waiting above the box has the same rounded
+  corners, so the two read as one.
+- **Attach from the home screen**: its message box has the + too. Files you pick start a session
+  with your message, as pasting an image does.
+- **One question at a time**: a new session's greeting asks what to build, and the box under it
+  says what you can ask instead of asking again.
+- **The / menu** looks like the app's other menus, and each command fits on one line.
+
 ## 0.9.0 — 2026-12-11
 
 The last part of a calmer Graysense: everything that opens over your work gets the same quiet

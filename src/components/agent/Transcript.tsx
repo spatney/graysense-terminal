@@ -270,6 +270,8 @@ function Step({ part, now, cwd }: { part: Part; now: number; cwd: string | null 
     );
   }
   const { label, target } = stepRow(it);
+  // What the agent thought, or a subagent's task, reads as words; paths and commands as code.
+  const prose = it.type === 'reasoning' || it.type === 'subagent';
   let icon = 'circle-small';
   let meta: string | null = null;
   let metaTip: string | undefined;
@@ -334,7 +336,7 @@ function Step({ part, now, cwd }: { part: Part; now: number; cwd: string | null 
       <button type="button" className="step-row" onClick={() => detail && setOpen(!open)} aria-expanded={detail ? open : undefined}>
         <span className="step-ico">{state === 'running' ? <span className="spinner sm" /> : <Icon name={state === 'failed' ? 'error' : icon} />}</span>
         <span className="step-label">{label}</span>
-        <span className="step-target">{target}</span>
+        {target && <span className={`step-target${prose ? ' prose' : ''}`}>{target}</span>}
         {stats}
         {meta && <span className="step-meta" data-tip={metaTip}>{meta}</span>}
         {detail && <Icon name="chevron-right" className="step-caret" />}
@@ -379,7 +381,7 @@ function WaitingStep({ bay, part }: { bay: number; part: Part }) {
           <Icon name={w.icon} />
         </span>
         <span className="step-label">{label}</span>
-        <span className="step-target">{target}</span>
+        {target && <span className="step-target">{target}</span>}
         <span className="step-meta">{w.meta}</span>
       </button>
     </div>
@@ -404,10 +406,15 @@ function WorkLog({ bay, turn, agent, now, cwd }: { bay: number; turn: AgentTurn;
   const endedAt = tools.length ? Math.max(...tools.map((t) => t.started + (t.elapsed ?? 0) * 1000)) : null;
   const running = [...tools].reverse().find((t) => t.state === 'running');
   const waiting = turn.live && !!agent?.status.attention;
+  // A tool's status names the tool ("Running powershell"); its step says it better.
+  const phase = agent && agent.status.kind !== 'tool' ? agent.status.label : 'Working';
   const title = waiting
     ? 'Waiting for you'
     : turn.live
-    ? (running?.label ?? agent?.intent ?? agent?.status.label ?? 'Working')
+    ? // Open, the running step shows below: the head says what the turn is about.
+      open
+      ? (agent?.intent ?? phase)
+      : (running?.label ?? agent?.intent ?? phase)
     : turn.took != null && turn.took > 1500
       ? `Worked for ${duration(turn.took)}`
       : startedAt && endedAt && endedAt - startedAt > 1500
@@ -654,9 +661,30 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
   );
 }, sameTurn);
 
+/** Your message folds past this height (px), with Show more; a little over isn't worth folding. */
+const FOLD = 320;
+
 function UserMessage({ text, files, queued, find }: { text: string; files: string[]; queued?: boolean; find?: number }) {
   const images = files.filter(isImagePath);
   const others = files.filter((f) => !isImagePath(f));
+  const bubble = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Find opens a folded message when what it found is in it.
+  const found = useContext(FindReveal);
+  const folded = long && !open && !(find != null && found?.i === find);
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    if (!el) return;
+    // Its text's whole height, folded or not.
+    const measure = () => setLong(el.scrollHeight > FOLD + 80);
+    measure();
+    // A conversation that was hidden when it drew is measured once it shows.
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
   const chip = (f: string) => (
     <span key={f} className="file-chip" data-tip={f !== baseName(f) ? f : undefined}>
       <Icon name="file" /> <span className="ellipsis">{chipName(f)}</span>
@@ -671,9 +699,16 @@ function UserMessage({ text, files, queued, find }: { text: string; files: strin
           ))}
         </div>
       )}
-      <div className={`user-bubble ${queued ? 'queued' : ''}`} data-find={find}>
-        {text}
+      <div className={`user-bubble${queued ? ' queued' : ''}${folded ? ' folded' : ''}`} data-find={find}>
+        <div ref={bubble} className="user-text">
+          {text}
+        </div>
       </div>
+      {long && (
+        <button type="button" className="user-more" aria-expanded={!folded} onClick={() => setOpen(folded)}>
+          {folded ? 'Show more' : 'Show less'}
+        </button>
+      )}
       {others.length > 0 && <div className="user-files">{others.map(chip)}</div>}
     </div>
   );

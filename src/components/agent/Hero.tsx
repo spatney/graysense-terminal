@@ -4,7 +4,7 @@ import { focusComposer, setDraft, useUi } from '../../lib/store';
 import type { BayDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
 import { Icon, showMenu } from '../ui';
-import { Composer } from './Composer';
+import { Composer, START_HINT } from './Composer';
 import { SetupCard } from './SetupCard';
 
 const SUGGESTIONS: { icon: string; label: string; prompt: string }[] = [
@@ -53,7 +53,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
         </h1>
         {agent?.incognito && <p>Incognito: this session won’t use or add to memory.</p>}
       </div>
-      <Composer bay={bay} autoFocus placeholder={bay ? 'What should we work on?' : undefined} />
+      <Composer bay={bay} autoFocus placeholder={START_HINT} />
       {(where || agent?.overlap) && (
         <div className="hero-where">
           {where && (

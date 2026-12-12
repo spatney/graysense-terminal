@@ -1,9 +1,10 @@
 import { act as reactAct, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, changeFolder, completePath, newSession, savePastedImage } from '../../lib/api';
+import { act, changeFolder, completePath, newSession, pickFiles, savePastedImage } from '../../lib/api';
 import { focusComposer, useUi } from '../../lib/store';
 import type { BayDto, DirEntry } from '../../lib/types';
+import { showMenu } from '../ui';
 import { Composer } from './Composer';
 
 vi.mock('../../lib/api', () => ({
@@ -227,5 +228,19 @@ describe('composer image paste', () => {
     await waitFor(() => expect(useUi.getState().toasts.map((t) => t.text)).toEqual(['Graysense can paste PNG, JPEG, GIF and WebP images.']));
     expect(newSession).toHaveBeenCalledTimes(0);
     expect(act).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe('composer attach on the home screen', () => {
+  it('opens a session for the files you pick, with the draft', async () => {
+    vi.mocked(pickFiles).mockResolvedValue(['C:\\repo\\spec.md']);
+    render(<Composer bay={null} />);
+    type('Review this spec');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    const items = vi.mocked(showMenu).mock.calls[0][1] as { label?: string; onSelect?: () => void }[];
+    items.find((i) => i.label === 'Attach files…')!.onSelect!();
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'attach', bay: 2, paths: ['C:\\repo\\spec.md'] }));
+    expect(newSession).toHaveBeenCalledTimes(1);
+    expect(useUi.getState().drafts).toEqual({ 0: '', 2: 'Review this spec' });
   });
 });

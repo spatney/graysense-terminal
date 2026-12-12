@@ -174,6 +174,29 @@
   background: transparent;
 }
 
+/* A long message of yours, folded to its first lines (whole lines at any chat text size). */
+.user-bubble.folded > .user-text {
+  max-height: calc(var(--chat-text) * 1.6 * 12);
+  overflow: hidden;
+}
+
+.user-more {
+  height: 24px;
+  margin-top: -2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.user-more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .user-files {
   display: flex;
   flex-wrap: wrap;
@@ -269,6 +292,11 @@
   margin: 0 -6px 0 0;
 }
 
+/* Your message's tools hang into the space under it, so the reply sits close to what it answers. */
+.turn--user > .msg-actions:last-child {
+  margin-bottom: -20px;
+}
+
 .msg-actions .icon-btn.sm {
   width: 28px;
   height: 28px;
@@ -283,6 +311,11 @@
 .turn:focus-within .msg-actions,
 .turn--last .msg-actions {
   opacity: 1;
+}
+
+/* An earlier answer's tools (shown while you point at it) hang into the space before your next message. */
+.turn:not(.turn--user, .turn--last) > .msg-actions:last-child {
+  margin-bottom: -16px;
 }
 
 /* Retry, and retry with another model. */
@@ -959,14 +992,21 @@ button.memory-chip:hover {
   color: var(--warn);
 }
 
+/* Quieter than the answer: a step brightens while you point at it or it's open. */
 .step-label {
   flex: none;
   max-width: 60%;
   font-weight: 500;
-  color: var(--text);
+  color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.step-row:hover .step-label,
+.step.open .step-label,
+.step.waiting .step-label {
+  color: var(--text);
 }
 
 .step.running .step-label {
@@ -978,15 +1018,22 @@ button.memory-chip:hover {
   animation: shimmer 2.2s linear infinite;
 }
 
+/* What it worked on, then its numbers, right after its name (as in the log's head). */
 .step-target {
   min-width: 0;
-  flex: 1;
+  flex: 0 1 auto;
   font-family: var(--font-mono);
   font-size: var(--fs-4);
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* What the agent thought, or a subagent's task: words, not code. */
+.step-target.prose {
+  font-family: var(--font-ui);
+  font-size: var(--fs-5);
 }
 
 /* Usually a duration, but a prompt's answer can be long: it shrinks after the label. */
@@ -999,6 +1046,12 @@ button.memory-chip:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.step-meta::before {
+  content: '·';
+  margin-right: 7px;
+  color: var(--text-faint);
 }
 
 .step.failed .step-meta {
@@ -1440,7 +1493,7 @@ button.file-chip:hover {
 
 .qcard {
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--elev);
   overflow: hidden;
   animation: riseIn 0.2s var(--ease-out) both;
@@ -1606,7 +1659,7 @@ button.file-chip:hover {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: var(--radius-xl);
   background: var(--elev);
   transition: border-color 0.15s ease;
 }
@@ -2352,18 +2405,19 @@ button.file-chip:hover {
   color: var(--text-faint);
 }
 
+/* The `/` and `@` menus: the same floating surface as the app's other menus. */
 .slash-menu {
   position: absolute;
   left: 8px;
   right: 8px;
   bottom: calc(100% + 6px);
   z-index: 20;
-  max-width: 460px;
-  padding: 5px;
+  max-width: 540px;
+  padding: var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--elev);
-  box-shadow: var(--shadow-lg);
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow: var(--shadow-md);
   animation: popIn 0.12s var(--ease-out) both;
 }
 
@@ -2374,7 +2428,7 @@ button.file-chip:hover {
   width: 100%;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -2391,15 +2445,20 @@ button.file-chip:hover {
   font-weight: 600;
 }
 
+/* What a command takes stays on one line ("auto | <size>"); the description wraps instead. */
 .slash-item .faint {
+  flex: none;
   font-family: var(--font-mono);
   font-size: var(--fs-3);
+  white-space: nowrap;
 }
 
 .slash-item .desc {
+  min-width: 0;
   margin-left: auto;
   color: var(--text-dim);
   font-size: var(--fs-4);
+  text-align: right;
 }
 
 /* Where an entry comes from: a saved prompt, a skill. */

@@ -91,10 +91,10 @@ function SidebarFull() {
   return (
     <aside className="sidebar" aria-label="Sidebar">
       <div className="sb-top">
-        <button type="button" className="sb-brand" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
+        <div className="sb-brand">
           <img src="/logo-64.png" alt="" draggable={false} />
           <span>Graysense</span>
-        </button>
+        </div>
         <button type="button" className="icon-btn sm" aria-label="Hide the sidebar" data-tip="Hide the sidebar" data-keys="Ctrl+Shift+B" onClick={() => void changeSettings({ sidebar_collapsed: true })}>
           <Icon name="layout-sidebar-left" />
         </button>
@@ -195,14 +195,25 @@ function SidebarRail({ onExpand }: { onExpand?: () => void }) {
   const open = topBays(bays);
   return (
     <aside className="sidebar rail" aria-label="Sidebar">
-      <button type="button" className="sb-icon sb-logo" aria-label="New session" data-tip="New session" data-keys="Ctrl+Shift+N" onClick={() => void newSession()}>
+      <div className="sb-logo">
         <img src="/logo-64.png" alt="" draggable={false} />
-      </button>
+      </div>
       <button type="button" className="sb-icon" aria-label="Show the sidebar" data-tip="Show the sidebar" data-keys="Ctrl+Shift+B" onClick={() => (onExpand ? onExpand() : void changeSettings({ sidebar_collapsed: false }))}>
         <Icon name="layout-sidebar-left" />
       </button>
       <hr />
-      <button type="button" className="sb-icon" aria-label="More ways to start" data-tip="Start something" onClick={(e) => newMenu(e.currentTarget)}>
+      <button
+        type="button"
+        className="sb-icon"
+        aria-label="New session"
+        data-tip="New session (right-click for more)"
+        data-keys="Ctrl+Shift+N"
+        onClick={() => void newSession()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          newMenu(e.currentTarget);
+        }}
+      >
         <Icon name="edit" />
       </button>
       <button type="button" className="sb-icon" aria-label="Search" data-tip="Search" data-keys="Ctrl+K" onClick={() => openOverlay({ kind: 'search' })}>
