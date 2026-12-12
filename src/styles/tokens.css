@@ -13,11 +13,13 @@
   --border-strong: #2f333d;
   --text: #e8eaef;
   --text-dim: #9ca2ae;
-  --text-faint: #686e7b;
+  /* Faint text passes WCAG AA (4.5:1) on every surface it's used on, in every theme. */
+  --text-faint: #7d8491;
 
   --accent: #7c8cff;
   --accent-2: #b38bff;
-  --accent-strong: #6574f4;
+  /* Primary buttons: white on it passes AA. */
+  --accent-strong: #5767f3;
   --on-accent: #ffffff;
 
   --ok: #3ddc97;
@@ -39,9 +41,15 @@
   --syn-punct: #9ca2ae;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
-  --scrim: rgba(4, 5, 8, 0.55);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.5);
+  /* Behind dialogs: the window dims (no blur). */
+  --scrim: rgba(4, 5, 8, 0.62);
+  /* What floats over the window (menus, popovers, the model picker, toasts, find): a step above the page. */
+  --float: var(--elev-2);
+  --tip-bg: var(--elev-3);
+  --tip-border: var(--border-strong);
+  --tip-text: var(--text);
 
   color-scheme: dark;
 }
@@ -58,7 +66,7 @@
   --border-strong: #2a2e35;
   --text: #eceef2;
   --text-dim: #9599a3;
-  --text-faint: #62666f;
+  --text-faint: #7b808a;
   --accent: #3fc6ff;
   --accent-2: #5ef0c8;
   --accent-strong: #1fa9e8;
@@ -81,10 +89,10 @@
   --border-strong: #2e3647;
   --text: #eceff5;
   --text-dim: #9aa4b8;
-  --text-faint: #6b7488;
+  --text-faint: #7d8699;
   --accent: #35a3ea;
   --accent-2: #46ccb0;
-  --accent-strong: #1f8fd6;
+  --accent-strong: #1b7cb9;
   --on-accent: #ffffff;
   --code-bg: #0a0d13;
   --code-surface: #0f131b;
@@ -104,14 +112,15 @@
   --border-strong: #c7cbd4;
   --text: #15171c;
   --text-dim: #4d5361;
-  --text-faint: #7b8190;
+  --text-faint: #646977;
   --accent: #4f5bd5;
   --accent-2: #8a4fd5;
   --accent-strong: #4351c9;
   --on-accent: #ffffff;
-  --ok: #148a57;
-  --warn: #a8740a;
-  --danger: #d33a30;
+  /* Darker than the dark themes': they pass AA on Paper's grey surfaces too. */
+  --ok: #12794c;
+  --warn: #8d6108;
+  --danger: #c4332a;
   --code-bg: #f6f7f9;
   --code-surface: #f6f7f9;
   --code-text: #1f2328;
@@ -129,6 +138,11 @@
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
   --shadow-lg: 0 24px 56px rgba(16, 24, 40, 0.18);
   --scrim: rgba(20, 24, 33, 0.28);
+  --float: #ffffff;
+  /* Tooltips stay dark on the light window. */
+  --tip-bg: #24272e;
+  --tip-border: #24272e;
+  --tip-text: #f4f5f7;
   color-scheme: light;
 }
 
@@ -153,12 +167,38 @@
   --radius: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Type: the interface's sizes, smallest to largest (conversations use --chat-text). */
+  --fs-1: 10.5px; /* keys, tiny badges */
+  --fs-2: 11px;
+  --fs-3: 11.5px; /* times, counts, hints, labels */
+  --fs-4: 12px;
+  --fs-5: 12.5px; /* buttons, menu and list rows */
+  --fs-6: 13px; /* the interface's body */
+  --fs-7: 14px;
+  --fs-8: 15px;
+  --fs-9: 16px;
+  --fs-title: 17px; /* dialogs */
+  --fs-heading: 20px; /* a page's sections */
+  --fs-page: 22px; /* a page's title */
+
+  /* Spacing, on a 2px grid. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 24px;
+  --space-10: 32px;
 
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
-  --tabs-h: 38px;
   --chat-measure: 768px;
   /* Reading text in conversations (Settings › Appearance › Chat text). */
   --chat-text: 15px;

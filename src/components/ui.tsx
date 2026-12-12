@@ -186,6 +186,9 @@ export function MenuHost() {
   const [sub, setSub] = useState<{ at: number; hot: number } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [subPos, setSubPos] = useState<{ left: number; top: number } | null>(null);
+  // Whether the keyboard was used last (Enter on a button, Shift+F10) rather than the pointer. Not
+  // :focus-visible, which stays on after typing when a click doesn't move the focus (as in a terminal).
+  const fromKeyboard = useRef(false);
   const subAt = sub?.at ?? -1;
   useLayoutEffect(() => {
     setHot(-1);
@@ -201,6 +204,8 @@ export function MenuHost() {
     top = Math.max(6, top);
     setPos({ left, top });
     ref.current.focus();
+    // Opened from the keyboard: start on the first row, as Windows menus do (the rows show where it is).
+    if (fromKeyboard.current) setHot(stepRow(selectable(menu.items), -1, true));
   }, [menu]);
   useLayoutEffect(() => {
     const row = ref.current?.querySelector(`[data-row="${subAt}"]`);
@@ -215,6 +220,20 @@ export function MenuHost() {
     setSubPos({ left, top: Math.max(6, Math.min(r.top - 6, window.innerHeight - h - 6)) });
   }, [subAt, pos]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    const key = () => {
+      fromKeyboard.current = true;
+    };
+    const pointer = () => {
+      fromKeyboard.current = false;
+    };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('pointerdown', pointer, true);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('pointerdown', pointer, true);
+    };
+  }, []);
   useEffect(() => {
     if (!menu) return;
     const down = (e: PointerEvent) => {

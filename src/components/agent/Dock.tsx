@@ -153,7 +153,7 @@ function CanvasView({ bay, c }: { bay: number; c: CanvasDto }) {
         <button type="button" className="btn sm" data-tip="Tell the agent about your changes" onClick={() => void act({ type: 'canvasSend', bay, instance: c.instanceId })}>
           <Icon name="send" /> Send to agent
         </button>
-        <button type="button" className="icon-btn sm" data-tip="Close canvas" onClick={() => void act({ type: 'closeCanvas', bay, instance: c.instanceId })}>
+        <button type="button" className="icon-btn sm" aria-label="Close canvas" data-tip="Close canvas" onClick={() => void act({ type: 'closeCanvas', bay, instance: c.instanceId })}>
           <Icon name="close" />
         </button>
       </div>
@@ -344,7 +344,7 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
     <div className="dock-body flush" style={{ flexDirection: 'column' }}>
       <div className="dock-head" style={{ padding: '8px 12px 0', marginBottom: 8 }}>
         <h3>{app.title}</h3>
-        <button type="button" className="icon-btn sm" data-tip="Close app" onClick={() => void act({ type: 'closeApp', bay, view })}>
+        <button type="button" className="icon-btn sm" aria-label="Close app" data-tip="Close app" onClick={() => void act({ type: 'closeApp', bay, view })}>
           <Icon name="close" />
         </button>
       </div>
@@ -440,7 +440,7 @@ function FilesView({ bay }: { bay: BayDto }) {
         <button type="button" data-tip="Open this folder in VS Code" aria-label="Open this folder in VS Code" onClick={() => void act({ type: 'openInVsCode', path: dir })}>
           <Icon name="vscode" />
         </button>
-        <button type="button" data-tip="Refresh" onClick={() => setTick((t) => t + 1)}>
+        <button type="button" aria-label="Refresh" data-tip="Refresh" onClick={() => setTick((t) => t + 1)}>
           <Icon name="refresh" />
         </button>
       </div>
@@ -479,11 +479,11 @@ function FilesView({ bay }: { bay: BayDto }) {
                 <Icon name="attach" /> Attach lines {linesText(lines)}
               </button>
             ) : (
-              <button type="button" className="icon-btn sm" data-tip={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} onClick={() => attachToBay(bay.id, preview.path)}>
+              <button type="button" className="icon-btn sm" aria-label={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} data-tip={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} onClick={() => attachToBay(bay.id, preview.path)}>
                 <Icon name="attach" />
               </button>
             )}
-            <button type="button" className="icon-btn sm" data-tip="Open" onClick={() => void act({ type: 'openPath', path: preview.path })}>
+            <button type="button" className="icon-btn sm" aria-label="Open" data-tip="Open" onClick={() => void act({ type: 'openPath', path: preview.path })}>
               <Icon name="go-to-file" />
             </button>
             <button type="button" className="icon-btn sm" aria-label="Close preview" onClick={() => setPreview(null)}>
@@ -568,7 +568,7 @@ export function Dock({ bay }: { bay: BayDto }) {
           </button>
         ))}
         <span className="grow" />
-        <button type="button" className="icon-btn sm" data-tip="Hide panel" onClick={() => setDock(bay.id, { open: false })}>
+        <button type="button" className="icon-btn sm" aria-label="Hide panel" data-tip="Hide panel" onClick={() => setDock(bay.id, { open: false })}>
           <Icon name="layout-sidebar-right-off" />
         </button>
       </div>

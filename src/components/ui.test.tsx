@@ -63,6 +63,32 @@ describe('menus with a submenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('starts on the first row when opened from the keyboard, and on none from the pointer', () => {
+    const [pickApp, choose, other] = [vi.fn(), vi.fn(), vi.fn()];
+    render(<MenuHost />);
+    // Enter on a button (or Shift+F10) comes before the menu...
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    reactAct(() => showMenu({ clientX: 10, clientY: 10 }, folders(pickApp, choose, other)));
+    expect(screen.getByRole('menuitem', { name: 'New session' }).classList.contains('hot')).toBe(true);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Enter' });
+    expect(other).toHaveBeenCalledTimes(1);
+
+    // ...a right-click doesn't start on a row, even when :focus-visible still holds from typing
+    // (a click in a terminal leaves the focus where it was).
+    const matches = Element.prototype.matches;
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, s: string) {
+      return s === ':focus-visible' || matches.call(this, s);
+    });
+    try {
+      fireEvent.keyDown(document.body, { key: 'd' });
+      fireEvent.pointerDown(document.body, { button: 2 });
+      reactAct(() => showMenu({ clientX: 10, clientY: 10 }, folders(pickApp, choose, other)));
+      expect(screen.getByRole('menu').querySelector('.hot')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('opens when the pointer rests on its row and closes when it rests on another', () => {
     vi.useFakeTimers();
     const [pickApp, choose, other] = [vi.fn(), vi.fn(), vi.fn()];

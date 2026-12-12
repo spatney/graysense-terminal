@@ -60,7 +60,7 @@
 .chat-feed {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-9);
   padding: 32px 24px 36px;
 }
 
@@ -82,14 +82,14 @@
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--shadow-md);
@@ -107,14 +107,14 @@
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--shadow-md);
@@ -133,7 +133,7 @@
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
   min-width: 0;
 }
 
@@ -144,7 +144,7 @@
 
 .turn--user {
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .user-msg {
@@ -153,7 +153,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .user-bubble {
@@ -164,7 +164,7 @@
   line-height: 1.6;
   color: var(--text);
   background: var(--user-bubble);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   user-select: text;
 }
 
@@ -185,7 +185,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* Image thumbnails (messages, the message box, the Files panel); they open large when clicked. */
@@ -196,7 +196,7 @@
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--elev);
 }
 
@@ -260,7 +260,7 @@
   min-height: 28px;
   margin-left: -6px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -303,8 +303,17 @@
 .rewind {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
   overflow: auto;
+}
+
+/* A dialog body that scrolls: what scrolls by stops clear of the buttons under it. */
+.modal-body:is(.rewind, .worktree) {
+  padding-bottom: var(--space-6);
+}
+
+.modal-body:is(.rewind, .worktree) + .modal-foot {
+  padding-top: var(--space-6);
 }
 
 .rewind-text {
@@ -316,30 +325,30 @@
 .rewind-note {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-4);
+  font-size: var(--fs-4);
   line-height: 1.5;
 }
 
 .rewind-files {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .rewind-files-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
+  gap: var(--space-6);
+  font-size: var(--fs-4);
   color: var(--text-dim);
 }
 
 .rewind-restore {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   cursor: pointer;
 }
 
@@ -356,10 +365,10 @@
 .rewind-file {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
   padding: 3px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .rewind-file .ellipsis {
@@ -384,7 +393,7 @@
 .modal-body.worktree {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
   min-height: 0;
   overflow: auto;
 }
@@ -392,13 +401,13 @@
 .worktree-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .modal-body.worktree h3 {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
@@ -408,16 +417,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
+  gap: var(--space-4);
+  font-size: var(--fs-5);
   color: var(--text-dim);
 }
 
 .worktree-tag {
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev-2);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .worktree-tag.warn {
@@ -432,16 +441,16 @@
 .worktree-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--space-3);
+  font-size: var(--fs-4);
   color: var(--text-dim);
 }
 
 .worktree-close {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
+  gap: var(--space-5);
+  font-size: var(--fs-5);
   color: var(--text-dim);
   cursor: pointer;
 }
@@ -464,7 +473,7 @@
 }
 
 .turn-queued {
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
 }
 
@@ -475,20 +484,20 @@
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 10px 12px 12px 14px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent-2);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--elev);
-  font-size: 13px;
+  font-size: var(--fs-6);
   animation: riseIn 0.22s var(--ease-out) both;
 }
 
 .handoff-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -509,7 +518,7 @@
 .handoff-next {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-6);
   min-width: 0;
 }
 
@@ -554,7 +563,7 @@
 
 .live-time {
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-variant-numeric: tabular-nums;
 }
 
@@ -566,9 +575,9 @@
   align-items: flex-start;
   gap: 7px;
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.45;
 }
 
@@ -605,7 +614,7 @@
   max-width: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   padding: 0;
   border-radius: 0;
   background: none;
@@ -649,10 +658,10 @@
   min-height: 26px;
   padding: 0 4px 0 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 button.memory-chip:hover {
@@ -679,7 +688,7 @@ button.memory-chip:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .recall.open .worklog-caret {
@@ -698,11 +707,11 @@ button.memory-chip:hover {
 .recall-list li {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
   padding: 4px 6px 4px 10px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   color: var(--text);
 }
 
@@ -732,7 +741,7 @@ button.memory-chip:hover {
 .recall-status {
   flex: none;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   margin-top: 1px;
 }
 
@@ -740,7 +749,7 @@ button.memory-chip:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   margin-top: -2px;
 }
 
@@ -758,14 +767,14 @@ button.memory-chip:hover {
   min-height: 30px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   margin-left: -8px;
   padding: 0 10px 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text-faint);
-  font-size: 13px;
+  font-size: var(--fs-6);
   text-align: left;
   white-space: nowrap;
   transition:
@@ -814,7 +823,7 @@ button.memory-chip:hover {
   gap: 9px;
   margin-left: 4px;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -831,7 +840,7 @@ button.memory-chip:hover {
 }
 
 .worklog-caret {
-  font-size: 12px !important;
+  font-size: var(--fs-4) !important;
   color: var(--text-faint) !important;
   transition: transform 0.18s ease;
 }
@@ -875,7 +884,7 @@ button.memory-chip:hover {
   border-radius: 6px;
   background: none;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .worklog-earlier:hover {
@@ -884,7 +893,7 @@ button.memory-chip:hover {
 
 .worklog-note {
   padding: 3px 10px 3px 32px;
-  font-size: 13px;
+  font-size: var(--fs-6);
   line-height: 1.55;
   color: var(--text-dim);
 }
@@ -903,14 +912,14 @@ button.memory-chip:hover {
 .step-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 30px;
   padding: 0 8px 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
   text-align: left;
   min-width: 0;
 }
@@ -973,7 +982,7 @@ button.memory-chip:hover {
   min-width: 0;
   flex: 1;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -984,7 +993,7 @@ button.memory-chip:hover {
 .step-meta {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -998,7 +1007,7 @@ button.memory-chip:hover {
 
 .step-caret {
   flex: none;
-  font-size: 12px !important;
+  font-size: var(--fs-4) !important;
   color: var(--text-faint);
   opacity: 0;
   transition:
@@ -1019,7 +1028,7 @@ button.memory-chip:hover {
   margin: 2px 0 8px 32px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   animation: fadeIn 0.16s ease both;
 }
@@ -1027,13 +1036,13 @@ button.memory-chip:hover {
 .step-sub {
   padding-left: 32px;
   margin-top: -2px;
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
 }
 
 .step-error {
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-4);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1051,12 +1060,12 @@ button.memory-chip:hover {
 .well-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   height: 28px;
   padding: 0 4px 0 10px;
   border-bottom: 1px solid var(--border-soft);
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .well pre {
@@ -1065,7 +1074,7 @@ button.memory-chip:hover {
   max-height: 260px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.55;
   color: var(--code-text);
   white-space: pre-wrap;
@@ -1088,7 +1097,7 @@ button.memory-chip:hover {
   max-height: 320px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.55;
   user-select: text;
 }
@@ -1131,11 +1140,11 @@ button.memory-chip:hover {
 .diff-file-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 30px;
   padding: 3px 4px 3px 10px;
   border-bottom: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text);
 }
 
@@ -1170,7 +1179,7 @@ button.memory-chip:hover {
   overflow: hidden;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .diff-dir {
@@ -1190,7 +1199,7 @@ button.memory-chip:hover {
   flex: none;
   display: inline-flex;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1212,7 +1221,7 @@ button.memory-chip:hover {
   width: 100%;
   border-collapse: collapse;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 18px;
   color: var(--code-text);
   user-select: text;
@@ -1273,7 +1282,7 @@ button.memory-chip:hover {
 .diff-hunk td {
   padding-top: 3px;
   padding-bottom: 3px;
-  font-size: 11px;
+  font-size: var(--fs-2);
   color: var(--syn-comment);
   background: color-mix(in srgb, var(--syn-key) 8%, transparent);
 }
@@ -1285,30 +1294,30 @@ button.memory-chip:hover {
 .diff-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   min-height: 28px;
   padding: 2px 4px 2px 10px;
   border-top: 1px solid var(--border-soft);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
 }
 
 .diff-foot .link-btn {
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .file-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   max-width: 100%;
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--elev);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 button.file-chip:hover {
@@ -1323,7 +1332,7 @@ button.file-chip:hover {
 .changed-files {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* The files a turn changed: chips that each show what the turn did to their file, below the row. */
@@ -1331,12 +1340,12 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .files-changed-label {
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
 }
 
@@ -1351,7 +1360,7 @@ button.file-chip:hover {
   border-radius: var(--radius-sm);
   background: var(--hover);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-4);
   transition:
     background 0.12s ease,
     box-shadow 0.12s ease;
@@ -1417,13 +1426,13 @@ button.file-chip:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-5);
   min-height: 36px;
   padding: 5px 6px 5px 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--code-surface);
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
 }
 
@@ -1462,7 +1471,7 @@ button.file-chip:hover {
 .qcard-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 6px 16px 12px;
   font-size: 13.5px;
   min-width: 0;
@@ -1476,7 +1485,7 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 2px 16px 14px;
 }
 
@@ -1490,17 +1499,17 @@ button.file-chip:hover {
 .qcard-choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .qcard-choice {
   min-height: 32px;
   padding: 5px 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--elev-2);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-6);
   text-align: left;
   transition:
     border-color 0.12s ease,
@@ -1521,7 +1530,7 @@ button.file-chip:hover {
   border-radius: 4px;
   background: var(--elev);
   color: var(--text-faint);
-  font-size: 10.5px;
+  font-size: var(--fs-1);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1533,7 +1542,7 @@ button.file-chip:hover {
   gap: 4px 14px;
   padding: 0 16px 12px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .qcard:focus-within .qcard-keys {
@@ -1549,9 +1558,9 @@ button.file-chip:hover {
 .qcard-done {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .form-field {
@@ -1561,20 +1570,20 @@ button.file-chip:hover {
 }
 
 .form-field > label {
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
 .form-field > .faint {
-  font-size: 12px;
+  font-size: var(--fs-4);
   margin-top: -3px;
 }
 
 .form-check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--space-4);
+  font-size: var(--fs-6);
 }
 
 /* ------------------------------------------------------------------ composer */
@@ -1634,7 +1643,7 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 12px 14px 0;
 }
 
@@ -1649,14 +1658,14 @@ button.file-chip:hover {
 .attach-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   max-width: 240px;
   height: 28px;
   padding: 0 4px 0 9px;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--elev-2);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .attach-chip .codicon {
@@ -1667,7 +1676,7 @@ button.file-chip:hover {
 .composer-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   padding: 4px 10px 10px;
   min-width: 0;
 }
@@ -1675,7 +1684,7 @@ button.file-chip:hover {
 .composer-bar > .icon-btn {
   width: 32px;
   height: 32px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* Prompts waiting for you sit above the message box, so they stay in sight while you scroll. */
@@ -1685,7 +1694,7 @@ button.file-chip:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 0 24px 10px;
 }
 
@@ -1737,15 +1746,15 @@ button.file-chip:hover {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   height: 32px;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1761,7 +1770,7 @@ button.file-chip:hover {
 }
 
 .mode-chip .mode-caret {
-  font-size: 12px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
 }
 
@@ -1769,7 +1778,7 @@ button.file-chip:hover {
 .mode-auto {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   color: var(--warn);
 }
 
@@ -1793,13 +1802,13 @@ button.file-chip:hover {
 .mode-item {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
-  column-gap: 10px;
+  column-gap: var(--space-5);
   row-gap: 1px;
   align-items: center;
   width: 100%;
   padding: 7px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -1822,14 +1831,14 @@ button.file-chip:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--fs-6);
   font-weight: 500;
 }
 
 .mode-item > small {
   grid-column: 2;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.35;
 }
 
@@ -1841,16 +1850,16 @@ button.file-chip:hover {
 
 .mode-item > .mode-check {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-7);
 }
 
 .mode-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 6px 10px 3px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .mode-foot .kbd > kbd {
@@ -1863,16 +1872,16 @@ button.file-chip:hover {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   max-width: 220px;
   height: 32px;
   padding: 0 10px 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
   font-weight: 500;
 }
 
@@ -1895,7 +1904,7 @@ button.file-chip:hover {
 .model-ctx {
   flex: none;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 500;
 }
 
@@ -1913,14 +1922,14 @@ button.file-chip:hover {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   height: 32px;
   padding: 0 9px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1946,8 +1955,8 @@ button.file-chip:hover {
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  font-size: 12.5px;
+  gap: var(--space-6);
+  font-size: var(--fs-5);
 }
 
 .usage-pop .ctx-meter {
@@ -1958,7 +1967,7 @@ button.file-chip:hover {
 .usage-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .usage-row > :first-child {
@@ -1979,7 +1988,7 @@ button.file-chip:hover {
 .usage-sub {
   margin-top: -6px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .usage-pop hr {
@@ -2006,8 +2015,8 @@ button.file-chip:hover {
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: var(--elev);
-  box-shadow: var(--shadow-lg);
+  background: var(--float);
+  box-shadow: var(--shadow-md);
   animation: popIn 0.12s var(--ease-out) both;
   outline: none;
 }
@@ -2021,10 +2030,10 @@ button.file-chip:hover {
 .mp-think-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   margin-bottom: 8px;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
@@ -2040,11 +2049,11 @@ button.file-chip:hover {
 
 .mp-levels {
   display: flex;
-  gap: 2px;
+  gap: var(--space-1);
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--elev-2);
+  background: var(--hover);
 }
 
 .mp-level {
@@ -2057,10 +2066,10 @@ button.file-chip:hover {
   gap: 3px;
   padding: 6px 2px 5px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--fs-2);
   font-weight: 600;
   transition:
     background 0.12s ease,
@@ -2072,19 +2081,18 @@ button.file-chip:hover {
   color: var(--text);
 }
 
+/* The level picked: a step lighter, its bars in the accent; no ring. */
 .mp-level.on {
-  background: var(--elev-3);
+  background: var(--float);
   color: var(--text);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent),
-    var(--shadow-sm);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 /* Rising bars: how much thinking each level buys, at a glance. */
 .mp-bars {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-1);
   height: 10px;
 }
 
@@ -2130,7 +2138,7 @@ button.file-chip:hover {
 
 .mp-level .mp-auto {
   height: 10px;
-  font-size: 11px;
+  font-size: var(--fs-2);
   line-height: 10px;
 }
 
@@ -2153,14 +2161,14 @@ button.file-chip:hover {
 
 .mp-sub {
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--fs-2);
   font-weight: 400;
 }
 
 .mp-think-hint {
   margin-top: 7px;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--fs-2);
   line-height: 1.4;
 }
 
@@ -2183,7 +2191,7 @@ button.file-chip:hover {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .mp-list {
@@ -2199,12 +2207,10 @@ button.file-chip:hover {
 }
 
 .mp-group-head {
-  padding: 7px 8px 3px;
+  padding: 7px var(--space-4) 3px;
   color: var(--text-faint);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-3);
+  font-weight: 600;
 }
 
 .mp-item {
@@ -2212,13 +2218,13 @@ button.file-chip:hover {
   align-items: center;
   gap: 7px;
   width: 100%;
-  height: 30px;
-  padding: 0 8px 0 6px;
+  height: 32px;
+  padding: 0 var(--space-4) 0 var(--space-3);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-6);
   text-align: left;
 }
 
@@ -2235,7 +2241,7 @@ button.file-chip:hover {
   flex: none;
   width: 16px;
   color: var(--accent);
-  font-size: 14px;
+  font-size: var(--fs-7);
 }
 
 .mp-name {
@@ -2250,7 +2256,7 @@ button.file-chip:hover {
 .mp-thinks {
   display: inline-flex;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .mp-badge {
@@ -2268,7 +2274,7 @@ button.file-chip:hover {
   flex: none;
   min-width: 30px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2276,7 +2282,7 @@ button.file-chip:hover {
 .mp-empty {
   padding: 18px 12px;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   text-align: center;
 }
 
@@ -2342,7 +2348,7 @@ button.file-chip:hover {
   max-width: var(--chat-measure);
   margin: 6px auto 0;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-2);
   color: var(--text-faint);
 }
 
@@ -2364,7 +2370,7 @@ button.file-chip:hover {
 .slash-item {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--space-5);
   width: 100%;
   padding: 6px 10px;
   border: 0;
@@ -2372,7 +2378,7 @@ button.file-chip:hover {
   background: transparent;
   color: var(--text);
   text-align: left;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .slash-item.hot,
@@ -2387,23 +2393,23 @@ button.file-chip:hover {
 
 .slash-item .faint {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .slash-item .desc {
   margin-left: auto;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 /* Where an entry comes from: a saved prompt, a skill. */
 .slash-source {
   flex: none;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev-2);
   color: var(--text-faint);
-  font-size: 10.5px;
+  font-size: var(--fs-1);
   font-weight: 600;
 }
 
@@ -2416,7 +2422,7 @@ button.file-chip:hover {
 .file-mention-status {
   padding: 6px 10px;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--fs-2);
 }
 
 .file-mention-status {
@@ -2446,7 +2452,7 @@ button.file-chip:hover {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 4px;
+  gap: var(--space-2);
   animation: riseIn 0.3s var(--ease-out) both;
 }
 
@@ -2477,7 +2483,7 @@ button.file-chip:hover {
 .hero p {
   margin: 2px 0 0;
   color: var(--text-dim);
-  font-size: 14px;
+  font-size: var(--fs-7);
 }
 
 /* Where the session works, under the message box. */
@@ -2485,7 +2491,7 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   width: 100%;
   max-width: calc(var(--chat-measure) + 48px);
   margin: 8px auto 0;
@@ -2500,7 +2506,7 @@ button.file-chip:hover {
 
 .hero-where .bay-crumb {
   max-width: 100%;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .hero-overlap {
@@ -2516,7 +2522,7 @@ button.file-chip:hover {
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--warn) 7%, var(--elev));
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   line-height: 1.45;
   text-align: left;
   animation: riseIn 0.25s var(--ease-out) both;
@@ -2550,7 +2556,7 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 /* What to do before Copilot can be used, in place of the suggestions. */
@@ -2560,12 +2566,12 @@ button.file-chip:hover {
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-5);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--elev);
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
   line-height: 1.5;
   text-align: left;
   animation: riseIn 0.2s var(--ease-out) both;
@@ -2598,7 +2604,7 @@ button.file-chip:hover {
 
 .setup-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-8);
   font-weight: 600;
 }
 
@@ -2606,7 +2612,7 @@ button.file-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .setup-detail {
@@ -2617,7 +2623,7 @@ button.file-chip:hover {
   border-radius: var(--radius);
   background: var(--elev-2);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -2626,13 +2632,13 @@ button.file-chip:hover {
 .tip-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   width: 100%;
   max-width: var(--chat-measure);
   margin: 8px auto 0;
   padding: 0 4px 0 20px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   animation: fadeIn 0.3s ease both;
 }
 
@@ -2659,10 +2665,10 @@ button.file-chip:hover {
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
   transition:
     border-color 0.12s ease,
     color 0.12s ease,
@@ -2822,7 +2828,7 @@ button.file-chip:hover {
 .md table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .md th,
@@ -2836,7 +2842,7 @@ button.file-chip:hover {
 .md th {
   background: var(--elev-2);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .md tr:last-child td {
@@ -2883,7 +2889,7 @@ button.file-chip:hover {
 }
 
 .answer .md table {
-  font-size: 14px;
+  font-size: var(--fs-7);
 }
 
 .answer .md th,
@@ -2895,7 +2901,7 @@ button.file-chip:hover {
   background: none;
   border-bottom-color: var(--border-strong);
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .codeblock {
@@ -2909,11 +2915,11 @@ button.file-chip:hover {
 .codeblock-head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   height: 34px;
   padding: 0 6px 0 14px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-weight: 500;
 }
 
@@ -2923,7 +2929,7 @@ button.file-chip:hover {
   max-height: 440px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-6);
   line-height: 1.6;
   color: var(--code-text);
   background: transparent;
@@ -3040,7 +3046,7 @@ button.file-chip:hover {
 .dock-tabs {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   height: 36px;
   flex: none;
   padding: 0 4px 0 6px;
@@ -3052,15 +3058,15 @@ button.file-chip:hover {
 .dock-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   height: 26px;
   max-width: 180px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-weight: 600;
   white-space: nowrap;
   flex: none;
@@ -3100,7 +3106,7 @@ button.file-chip:hover {
 .dock-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   margin-bottom: 10px;
 }
 
@@ -3108,7 +3114,7 @@ button.file-chip:hover {
   margin: 0;
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--fs-7);
   font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
@@ -3126,7 +3132,7 @@ button.file-chip:hover {
 .cv-table table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   user-select: text;
 }
 
@@ -3160,7 +3166,7 @@ button.file-chip:hover {
 .cv-progress {
   height: 4px;
   margin: 2px 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev-3);
   overflow: hidden;
 }
@@ -3175,15 +3181,15 @@ button.file-chip:hover {
 .cv-check {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-5);
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .cv-check:hover {
@@ -3198,7 +3204,7 @@ button.file-chip:hover {
   flex: none;
   margin-top: 1px;
   border: 1.5px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   color: var(--on-accent);
   transition:
     background 0.12s ease,
@@ -3222,7 +3228,7 @@ button.file-chip:hover {
 .cv-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
+  gap: var(--space-4);
   margin-bottom: 12px;
 }
 
@@ -3234,7 +3240,7 @@ button.file-chip:hover {
 }
 
 .cv-metric-label {
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
 }
 
@@ -3247,7 +3253,7 @@ button.file-chip:hover {
 }
 
 .cv-metric-delta {
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-weight: 600;
 }
 
@@ -3269,16 +3275,16 @@ button.file-chip:hover {
 
 .cv-chart h4 {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
 .cv-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-5);
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-dim);
 }
 
@@ -3295,15 +3301,15 @@ button.file-chip:hover {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--space-1);
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .files-crumbs button {
   padding: 2px 5px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--text-dim);
 }
@@ -3316,7 +3322,7 @@ button.file-chip:hover {
 .file-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   width: 100%;
   min-height: 28px;
   padding: 3px 8px;
@@ -3325,7 +3331,7 @@ button.file-chip:hover {
   background: none;
   color: var(--text);
   text-align: left;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .file-row:hover {
@@ -3348,7 +3354,7 @@ button.file-chip:hover {
 .file-row .meta {
   margin-left: auto;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--fs-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3416,14 +3422,14 @@ button.file-chip:hover {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   max-width: calc(100% - 44px);
   padding: 5px 5px 5px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border-strong));
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   box-shadow: var(--shadow-md);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   animation: riseIn 0.2s var(--ease-out) both;
 }
 
@@ -3433,7 +3439,7 @@ button.file-chip:hover {
 
 .term-fix code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .term-exited {
@@ -3443,13 +3449,13 @@ button.file-chip:hover {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   padding: 8px 8px 8px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   box-shadow: var(--shadow-md);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   animation: riseIn 0.2s var(--ease-out) both;
 }
 
@@ -3460,11 +3466,11 @@ button.file-chip:hover {
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--elev);
+  border-radius: var(--radius);
+  background: var(--float);
   box-shadow: var(--shadow-md);
 }
 
@@ -3478,7 +3484,7 @@ button.file-chip:hover {
   min-width: 64px;
   padding: 0 4px;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   text-align: center;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -3505,7 +3511,7 @@ button.file-chip:hover {
   width: 30px;
   height: 5px;
   flex: none;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev-3);
   overflow: hidden;
 }

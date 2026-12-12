@@ -217,13 +217,13 @@ function NoteCard({ note, query, flash, ask }: { note: MemoryDto; query: string;
           )}
           <span className="grow" />
           <span className="nts-actions">
-            <button type="button" className="icon-btn sm" data-tip="Ask Copilot about this" onClick={() => ask(`Tell me about this note and what I might need from it: ${note.text.split('\n')[0]}`, [note.id])}>
+            <button type="button" className="icon-btn sm" aria-label="Ask Copilot about this" data-tip="Ask Copilot about this" onClick={() => ask(`Tell me about this note and what I might need from it: ${note.text.split('\n')[0]}`, [note.id])}>
               <Icon name="sparkle" />
             </button>
-            <button type="button" className="icon-btn sm" data-tip="Edit" onClick={() => setEditing(note.text)}>
+            <button type="button" className="icon-btn sm" aria-label="Edit" data-tip="Edit" onClick={() => setEditing(note.text)}>
               <Icon name="edit" />
             </button>
-            <button type="button" className="icon-btn sm" data-tip="More" onClick={(e) => more(e.currentTarget)}>
+            <button type="button" className="icon-btn sm" aria-label="More" data-tip="More" onClick={(e) => more(e.currentTarget)}>
               <Icon name="kebab-vertical" />
             </button>
           </span>
@@ -413,13 +413,13 @@ export function NotesView() {
                 <div key={n.id} className={`nts-trash-row ${flash === n.id ? 'flash' : ''}`}>
                   <Icon name="note" className="faint" />
                   <span className="ellipsis grow">{n.text.split('\n')[0]}</span>
-                  <button type="button" className="icon-btn sm" data-tip="Restore" onClick={() => void act({ type: 'memoryRestore', id: n.id })}>
+                  <button type="button" className="icon-btn sm" aria-label="Restore" data-tip="Restore" onClick={() => void act({ type: 'memoryRestore', id: n.id })}>
                     <Icon name="discard" />
                   </button>
                   <button
                     type="button"
                     className="icon-btn sm"
-                    data-tip="Delete forever"
+                    aria-label="Delete forever" data-tip="Delete forever"
                     onClick={() =>
                       openOverlay({ kind: 'confirm', title: 'Delete this note forever?', body: 'Its saved copies of files are deleted too.', confirm: 'Delete forever', danger: true, onConfirm: () => void act({ type: 'memoryPurge', id: n.id }) })
                     }

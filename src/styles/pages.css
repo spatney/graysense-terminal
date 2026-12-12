@@ -16,7 +16,7 @@
 .pg-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-6);
   flex: none;
   height: 64px;
   padding: 0 14px 0 32px;
@@ -25,7 +25,7 @@
 .pg-title {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-6);
   min-width: 0;
 }
 
@@ -41,7 +41,7 @@
 .pg-sub {
   overflow: hidden;
   color: var(--text-faint);
-  font-size: 13px;
+  font-size: var(--fs-6);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -49,7 +49,7 @@
 .pg-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   flex: none;
   margin-left: auto;
 }
@@ -58,7 +58,7 @@
 .pg-tabs {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-1);
   flex: none;
   padding: 0 22px;
   border-bottom: 1px solid var(--border-soft);
@@ -106,10 +106,10 @@
   min-width: 18px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev-3);
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--fs-2);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -136,10 +136,10 @@
 .pg-note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   margin: 0 0 14px;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .pg-note > .codicon {
@@ -155,7 +155,7 @@
 .pg-foot {
   margin: 22px 0 0;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   text-align: center;
 }
 
@@ -189,7 +189,7 @@
   place-items: center;
   height: 100%;
   color: var(--text-faint);
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 /* ------------------------------------------------------------------ settings */
@@ -204,7 +204,7 @@
 .set-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-height: 0;
   overflow-y: auto;
   padding: 4px 12px 24px 24px;
@@ -218,12 +218,12 @@
 .set-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   flex: none;
   height: 34px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text-dim);
   font-size: 13.5px;
@@ -254,7 +254,7 @@
 .set-nav-n {
   margin-left: auto;
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -278,14 +278,14 @@
 .set-lede {
   margin: 0 0 20px;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 /* Searching: what matches, from every category, under its name. */
 .set-found {
   margin: 0 0 10px 4px;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .pg-settings .set-row-control > .select {
@@ -296,7 +296,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* Memory is off: what's left doesn't apply. */
@@ -307,7 +307,7 @@
 .set-projects {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -316,10 +316,10 @@
 .set-projects li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 24px;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .set-projects li > .ellipsis {
@@ -339,13 +339,13 @@
 }
 
 .set-row-custom > .syn-ptr .syn-ptr-title {
-  font-size: 13px;
+  font-size: var(--fs-6);
   font-weight: 500;
 }
 
 .set-row-custom > .syn-ptr .syn-ptr-desc:not(.warn) {
   color: var(--set-desc);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 /* ------------------------------------------------------------------ memory */
@@ -399,10 +399,10 @@
 .mem-detail-kind {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .mem-detail-kind > .codicon {
@@ -411,12 +411,12 @@
 
 .mem-detail-kind .mem-pin {
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .mem-detail .mem-flag-link {
   margin: -4px 0 14px;
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .mem-detail-text {
@@ -432,7 +432,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   margin-bottom: 22px;
 }
 
@@ -450,14 +450,14 @@
 }
 
 .pg-detail .mem-details {
-  gap: 16px;
+  gap: var(--space-7);
   margin: 0;
   padding-top: 18px;
 }
 
 .pg-detail .mem-facts {
   gap: 6px 18px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 /* Review: a column of decisions. */
@@ -466,7 +466,7 @@
 }
 
 .pg-review .mem-list {
-  gap: 10px;
+  gap: var(--space-5);
 }
 
 .pg-review .mem-card {
@@ -520,7 +520,7 @@
     flex-direction: row;
     flex-wrap: wrap;
     flex: none;
-    gap: 6px;
+    gap: var(--space-3);
     overflow: visible;
     padding: 0 20px 14px;
   }
@@ -534,8 +534,8 @@
     height: 30px;
     padding: 0 12px;
     border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: 12.5px;
+    border-radius: var(--radius-pill);
+    font-size: var(--fs-5);
   }
 
   .set-nav-item.on {

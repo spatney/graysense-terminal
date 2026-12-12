@@ -673,10 +673,10 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
                 if (e.key === 'Escape') closeFind();
               }}
             />
-            <button type="button" className="icon-btn sm" data-tip="Previous" onClick={() => runFind(find, true)}>
+            <button type="button" className="icon-btn sm" aria-label="Previous" data-tip="Previous" onClick={() => runFind(find, true)}>
               <Icon name="arrow-up" />
             </button>
-            <button type="button" className="icon-btn sm" data-tip="Next" onClick={() => runFind(find)}>
+            <button type="button" className="icon-btn sm" aria-label="Next" data-tip="Next" onClick={() => runFind(find)}>
               <Icon name="arrow-down" />
             </button>
             <button type="button" className="icon-btn sm" aria-label="Close" onClick={closeFind}>

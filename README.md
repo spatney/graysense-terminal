@@ -274,6 +274,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   match, interface zoom (Ctrl+= / Ctrl+-), the size of the text in conversations (**Settings >
   Appearance > Chat text**: Compact, Default or Large), commands from the keyboard (Ctrl+Shift+P) and
   every shortcut on one sheet (Ctrl+/).
+- One quiet style for everything that opens over your work: dialogs, the command bar, menus,
+  tooltips, notifications and the model picker share one surface, with no blur behind dialogs and
+  labels in sentence case. Text meets WCAG AA contrast in all four themes.
 - **Summon Graysense from any app** with a key of your choosing (**Settings > Advanced > Summon
   Graysense**, off at first; Ctrl+Alt+Space is suggested). It comes to the front with the keyboard in
   the message box; press it again to send it back.
@@ -283,6 +286,9 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes
   glide into place when sessions open side by side, and new turns ease in. With Windows set to
   show fewer animations, everything appears in place.
+- For the keyboard and screen readers: every button has a name a screen reader can announce,
+  menus opened from the keyboard start on their first item, and Tab goes through the window in the
+  order you see it.
 
 ## How it's built
 

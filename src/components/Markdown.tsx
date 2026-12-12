@@ -50,10 +50,10 @@ export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: stri
       <div className="codeblock-head">
         <span>{lang ? (LANG_NAMES[lang.toLowerCase()] ?? lang) : 'Text'}</span>
         <span className="grow" />
-        <button type="button" className="icon-btn sm" data-tip={wrap ? 'No wrap' : 'Wrap lines'} onClick={() => setWrap(!wrap)}>
+        <button type="button" className="icon-btn sm" aria-label="Wrap lines" aria-pressed={wrap} data-tip={wrap ? 'No wrap' : 'Wrap lines'} onClick={() => setWrap(!wrap)}>
           <Icon name="word-wrap" />
         </button>
-        <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(code)}>
+        <button type="button" className="icon-btn sm" aria-label="Copy" data-tip="Copy" onClick={() => void copyText(code)}>
           <Icon name="copy" />
         </button>
       </div>

@@ -4,7 +4,7 @@
 .plg-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   margin-bottom: 4px;
 }
 
@@ -32,9 +32,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 24px 0;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   color: var(--text-faint);
 }
 
@@ -52,7 +52,7 @@
   height: 22px;
   margin: -4px -4px -4px 0;
   padding: 0 7px;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .plg-section-btn .codicon {
@@ -61,7 +61,7 @@
 
 .plg-nomatch {
   padding: 10px 8px;
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.5;
   color: var(--text-faint);
 }
@@ -96,7 +96,7 @@
 .plg-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   flex: 1;
   min-width: 0;
 }
@@ -104,7 +104,7 @@
 .plg-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   min-height: 20px;
 }
@@ -126,7 +126,7 @@
   background: var(--elev-3);
   color: var(--text-dim);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-1);
   line-height: 16px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -143,7 +143,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.45;
   color: var(--text-dim);
   overflow-wrap: anywhere;
@@ -168,7 +168,7 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
 }
 
@@ -194,7 +194,7 @@
 }
 
 .list-row.plg-market-row {
-  gap: 4px;
+  gap: var(--space-2);
   padding: 0 6px 0 0;
   border-radius: inherit;
 }
@@ -219,7 +219,7 @@
 }
 
 .plg-hit > .plg-chev {
-  font-size: 14px;
+  font-size: var(--fs-7);
   color: var(--text-faint);
   transition: transform 0.15s var(--ease);
 }
@@ -238,7 +238,7 @@
 .plg-market-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   line-height: 20px;
 }
@@ -249,7 +249,7 @@
 
 .plg-market-src {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-2);
   line-height: 16px;
   color: var(--text-faint);
 }
@@ -286,7 +286,7 @@
 .plg-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
   min-height: 26px;
 }
@@ -297,7 +297,7 @@
 
 .plg-card-name {
   flex: 1;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
@@ -308,15 +308,15 @@
 .plg-installing {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-dim);
 }
 
 .plg-quiet {
   padding: 8px 0 2px;
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.45;
   color: var(--text-faint);
 }
@@ -338,7 +338,7 @@
 
 .plg-add-row {
   display: flex;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 0 4px;
 }
 
@@ -348,12 +348,12 @@
   height: 30px;
   min-height: 30px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .input.plg-add-input:placeholder-shown {
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .plg-add-row > .btn {
@@ -368,7 +368,7 @@
 
 .plg-problem {
   display: flex;
-  gap: 10px;
+  gap: var(--space-5);
   margin: 8px 4px;
   padding: 12px;
   border: 1px solid var(--border);
@@ -382,13 +382,13 @@
 }
 
 .plg-problem-title {
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
 .plg-problem p {
   margin: 2px 0 10px;
-  font-size: 12px;
+  font-size: var(--fs-4);
   line-height: 1.45;
   color: var(--text-dim);
   overflow-wrap: anywhere;

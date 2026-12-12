@@ -596,7 +596,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           {picker && <ModelPicker anchor={picker} bay={bay} onClose={closePicker} />}
           {bay && agent && <UsageButton bay={bay} agent={agent} />}
           {busy && !canSend ? (
-            <button type="button" className="send-btn stop" data-tip="Stop" data-keys="Esc" onClick={() => void act({ type: 'abort', bay: bay!.id })}>
+            <button type="button" className="send-btn stop" aria-label="Stop" data-tip="Stop" data-keys="Esc" onClick={() => void act({ type: 'abort', bay: bay!.id })}>
               <Icon name="debug-stop" />
             </button>
           ) : (
@@ -604,6 +604,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
               type="button"
               className="send-btn"
               disabled={!canSend}
+              aria-label={steering ? 'Steer Copilot' : busy ? 'Queue message' : 'Send'}
               data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : agent ? 'Send (right-click to send to several models)' : 'Send'}
               data-keys="Enter"
               onClick={(e) => void submit(e.ctrlKey || e.metaKey)}

@@ -17,38 +17,10 @@
 
 /* ------------------------------------------------------------------ panels */
 
-.panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-  animation: fadeIn 0.14s ease both;
-}
-
-.panel-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--tabs-h);
-  padding: 0 8px 0 14px;
-  flex: none;
-}
-
-.panel-head h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-
 .panel-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 2px 12px 10px;
   flex: none;
 }
@@ -64,7 +36,7 @@
 .panel-section {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 12px 6px 6px;
 }
 
@@ -85,7 +57,7 @@
   background: transparent;
   color: var(--text);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .list-row:hover {
@@ -117,7 +89,7 @@
 .row-meta {
   margin-left: auto;
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -216,11 +188,11 @@
 .split-drop > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   max-width: 85%;
   padding: 10px 18px;
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   color: var(--accent);
   font-weight: 600;
@@ -242,7 +214,7 @@ body.dragging-row * {
 .sess-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   height: 48px;
   flex: none;
   min-width: 0;
@@ -259,10 +231,10 @@ body.dragging-row * {
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-7);
   font-weight: 600;
 }
 
@@ -277,7 +249,7 @@ body.dragging-row * {
 }
 
 .sess-title > .sess-kind {
-  font-size: 14px;
+  font-size: var(--fs-7);
 }
 
 .sess-title-input {
@@ -285,7 +257,7 @@ body.dragging-row * {
   min-height: 30px;
   max-width: 360px;
   padding: 3px 8px;
-  font-size: 14px;
+  font-size: var(--fs-7);
   font-weight: 600;
 }
 
@@ -301,7 +273,7 @@ body.dragging-row * {
 .sess-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   flex: none;
   margin-left: auto;
 }
@@ -355,14 +327,14 @@ body.dragging-row * {
 .bay-crumb {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: 0;
   padding: 2px 6px;
   border: 0;
   border-radius: 6px;
   background: none;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .bay-crumb:hover {
@@ -379,26 +351,26 @@ body.dragging-row * {
 .drawer-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   height: 34px;
   flex: none;
   min-width: 0;
   padding: 0 8px 0 10px;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .drawer-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   flex: none;
   height: 24px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--active);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-4);
   font-weight: 600;
 }
 
@@ -428,13 +400,13 @@ body.dragging-row * {
 .compare-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   height: 34px;
   flex: none;
   padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--border-soft);
   background: color-mix(in srgb, var(--accent) 7%, var(--bg));
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .compare-bar > .codicon {
@@ -459,11 +431,11 @@ body.dragging-row * {
 .compare-model {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
   padding: 4px 6px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .compare-model:hover {
@@ -490,10 +462,10 @@ body.dragging-row * {
 .bay-drop > div {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 10px 18px;
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--elev);
   color: var(--accent);
   font-weight: 600;
@@ -537,7 +509,6 @@ body.dragging-row * {
   justify-content: center;
   padding-top: 12vh;
   background: var(--scrim);
-  backdrop-filter: blur(3px);
   animation: fadeIn 0.12s ease both;
 }
 
@@ -548,7 +519,7 @@ body.dragging-row * {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
   background: var(--elev);
   box-shadow: var(--shadow-lg);
   animation: popIn 0.16s var(--ease-out) both;
@@ -563,7 +534,7 @@ body.dragging-row * {
 .usage-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   font-variant-numeric: tabular-nums;
 }
 
@@ -596,7 +567,7 @@ body.dragging-row * {
 .ws-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 6px 0;
   border-bottom: 1px solid var(--border-soft);
 }
@@ -616,7 +587,7 @@ body.dragging-row * {
 .modal-body.agents-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-6);
   padding-bottom: 12px;
 }
 
@@ -629,13 +600,13 @@ body.dragging-row * {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 10px 12px;
+  padding: 0 var(--space-6) 12px;
 }
 
 .agents-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   border-radius: var(--radius);
 }
 
@@ -649,7 +620,7 @@ body.dragging-row * {
   min-width: 0;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-5);
   padding: 10px 12px;
   border: 0;
   background: none;
@@ -667,39 +638,39 @@ body.dragging-row * {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .agents-title {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--space-5);
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .agents-where {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .agents-step {
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--fs-5);
 }
 
 .agents-facts {
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
 }
 
 .agents-actions {
   display: flex;
-  gap: 2px;
+  gap: var(--space-1);
   padding-right: 8px;
 }
 
@@ -720,7 +691,7 @@ body.dragging-row * {
 .activity-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   flex: none;
   width: 100%;
   min-width: 0;
@@ -746,7 +717,7 @@ body.dragging-row * {
 }
 
 .activity .activity-chev {
-  font-size: 12px;
+  font-size: var(--fs-4);
   transition: transform 0.15s var(--ease);
 }
 
@@ -762,7 +733,7 @@ body.dragging-row * {
   min-width: 0;
   margin-left: 4px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .activity-list {
@@ -775,7 +746,7 @@ body.dragging-row * {
 .activity-empty {
   padding: 4px 10px 8px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .act-line {
@@ -790,7 +761,7 @@ body.dragging-row * {
   border-radius: var(--radius-xs);
   background: none;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-4);
   text-align: left;
 }
 
@@ -825,7 +796,7 @@ body.dragging-row * {
   max-width: 34%;
   overflow: hidden;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--fs-2);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -840,14 +811,14 @@ body.dragging-row * {
   flex: none;
   min-width: 26px;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--fs-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
 
 .act-lvl {
-  font-size: 13px;
+  font-size: var(--fs-6);
 }
 
 .act-lvl.info {
@@ -867,7 +838,7 @@ body.dragging-row * {
 }
 
 .modal-body {
-  padding: 20px 22px;
+  padding: 22px var(--space-9);
 }
 
 /* An image, large. */
@@ -878,10 +849,10 @@ body.dragging-row * {
 .image-viewer-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   padding: 8px 8px 8px 16px;
   border-bottom: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-4);
 }
 
 .image-viewer-head h3 {
@@ -908,8 +879,9 @@ body.dragging-row * {
 }
 
 .modal-body h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 
@@ -919,11 +891,17 @@ body.dragging-row * {
   line-height: 1.55;
 }
 
+/* A dialog's own text; small print and markdown further in keep their size. */
+.modal-body > p {
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
 .modal-foot {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 22px 18px;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-9) 22px;
 }
 
 /* Spotlight-style finder (search, palette). */
@@ -934,9 +912,9 @@ body.dragging-row * {
 .finder-input {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 50px;
-  padding: 0 16px;
+  gap: var(--space-6);
+  height: 56px;
+  padding: 0 18px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -951,7 +929,7 @@ body.dragging-row * {
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-9);
   user-select: text;
 }
 
@@ -963,11 +941,11 @@ body.dragging-row * {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
 .finder-group {
-  padding: 8px 10px 4px;
+  padding: var(--space-6) var(--space-5) var(--space-2);
 }
 
 .finder-item {
@@ -975,17 +953,18 @@ body.dragging-row * {
   align-items: center;
   gap: 11px;
   width: 100%;
-  min-height: 38px;
-  padding: 6px 10px;
+  min-height: 42px;
+  padding: var(--space-3) var(--space-5);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text);
   text-align: left;
 }
 
+/* The row you're on: neutral, like a hovered row; the accent stays for actions. */
 .finder-item.hot {
-  background: var(--accent-soft);
+  background: var(--active);
 }
 
 .finder-item > .codicon {
@@ -994,7 +973,7 @@ body.dragging-row * {
 }
 
 .finder-item.hot > .codicon {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .finder-item-main {
@@ -1002,33 +981,34 @@ body.dragging-row * {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-1);
 }
 
 .finder-item-title {
-  font-size: 13px;
+  font-size: 13.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .finder-item-sub {
-  font-size: 11.5px;
+  font-size: var(--fs-4);
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* What matched: in bold, in the text's own color. */
 .finder-item mark {
   background: none;
-  color: var(--accent);
-  font-weight: 600;
+  color: inherit;
+  font-weight: 700;
 }
 
 .finder-item-meta {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fs-3);
   color: var(--text-faint);
 }
 
@@ -1036,11 +1016,11 @@ body.dragging-row * {
   display: flex;
   align-items: center;
   gap: 14px;
-  height: 34px;
-  padding: 0 14px;
+  height: 38px;
+  padding: 0 var(--space-7);
   border-top: 1px solid var(--border-soft);
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--fs-3);
 }
 
 .finder-foot .kbd > kbd {
@@ -1060,7 +1040,7 @@ body.dragging-row * {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 28px;
-  padding: 4px 22px 22px;
+  padding: 4px var(--space-9) 22px;
   overflow: auto;
 }
 
@@ -1068,9 +1048,9 @@ body.dragging-row * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-6);
   min-height: 30px;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -1085,21 +1065,21 @@ body.dragging-row * {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--space-4);
   pointer-events: none;
 }
 
 .toast {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-5);
   width: 380px;
   max-width: calc(100vw - 32px);
-  padding: 11px 10px 11px 13px;
+  padding: 11px var(--space-5) 11px 13px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--elev);
-  box-shadow: var(--shadow-lg);
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow: var(--shadow-md);
   pointer-events: auto;
   animation: toastIn 0.22s var(--ease-out) both;
 }
@@ -1128,7 +1108,7 @@ body.dragging-row * {
 .toast-text {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-5);
   line-height: 1.45;
   word-break: break-word;
   user-select: text;

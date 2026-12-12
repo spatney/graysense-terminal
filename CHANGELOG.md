@@ -3,6 +3,43 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.9.0 — 2026-12-11
+
+The last part of a calmer Graysense: everything that opens over your work gets the same quiet
+look, text is easier to read in every theme, and Graysense works better with a screen reader and
+the keyboard.
+
+### One quiet look
+
+- **Dialogs** have more room and a clearer title, and the window behind them dims without
+  blurring.
+- **The command bar** (Ctrl+K, Ctrl+Shift+P) has a bigger search box and taller rows. The row
+  you're on is a soft grey instead of the accent color, and the letters you typed are in bold.
+- **Menus, the model picker, notifications and the find bar** share one surface, with softer
+  shadows in the dark themes. The model picker marks the reasoning effort you chose without a
+  colored ring.
+- **Tooltips** are flat, and dark in every theme, Paper included.
+- **Labels in sentence case**: group names in the command bar, the shortcut sheet, menus and the
+  model picker, and section titles across the pages, no longer shout in capitals.
+
+### Easier to read
+
+- **Faint text** (times, hints, counts, placeholders) has more contrast in all four themes: it
+  meets WCAG AA (4.5:1) on every surface it sits on.
+- **White text on accent buttons** meets it too in Graphite and Slate, and so do **Paper's green,
+  amber and red**.
+
+### Screen readers and the keyboard
+
+- **Every icon button has a name** a screen reader can announce, the same as its tooltip: Send,
+  Stop, Copy, Wrap lines and so on. The send button's says what it will do: send, steer Copilot or
+  queue the message.
+- **A menu opened from the keyboard starts on its first item**, so Enter picks it right away.
+  Opened with the mouse, nothing is highlighted until you point at it.
+
+### Also
+
+- The README has a new screenshot of the new look.
 ## 0.8.0 — 2026-12-11
 
 The third part of a calmer Graysense: Settings, Memory, Missions and Customize become pages with

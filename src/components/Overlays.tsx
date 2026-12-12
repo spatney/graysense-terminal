@@ -404,13 +404,13 @@ function ImageOverlay({ path, onClose }: { path: string; onClose: () => void }) 
           </span>
         )}
         <span className="grow" />
-        <button type="button" className="icon-btn" data-tip="Open" onClick={() => void act({ type: 'openPath', path })}>
+        <button type="button" className="icon-btn" aria-label="Open" data-tip="Open" onClick={() => void act({ type: 'openPath', path })}>
           <Icon name="link-external" />
         </button>
-        <button type="button" className="icon-btn" data-tip="Reveal in File Explorer" onClick={() => void act({ type: 'revealPath', path })}>
+        <button type="button" className="icon-btn" aria-label="Reveal in File Explorer" data-tip="Reveal in File Explorer" onClick={() => void act({ type: 'revealPath', path })}>
           <Icon name="folder-opened" />
         </button>
-        <button type="button" className="icon-btn" data-tip="Copy path" onClick={() => void copyText(path, 'Path copied')}>
+        <button type="button" className="icon-btn" aria-label="Copy path" data-tip="Copy path" onClick={() => void copyText(path, 'Path copied')}>
           <Icon name="copy" />
         </button>
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>

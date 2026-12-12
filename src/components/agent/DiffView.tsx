@@ -208,10 +208,10 @@ export const DiffView = memo(function DiffView({ diff, cwd, truncated, note, ope
         )}
         {remark && <span className="diff-note">{remark}</span>}
         <span className="grow" />
-        <button type="button" className={`icon-btn sm ${wrap ? 'active' : ''}`} data-tip={wrap ? "Don't wrap lines" : 'Wrap lines'} aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+        <button type="button" className={`icon-btn sm ${wrap ? 'active' : ''}`} aria-label="Wrap lines" data-tip={wrap ? "Don't wrap lines" : 'Wrap lines'} aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           <Icon name="word-wrap" />
         </button>
-        <button type="button" className="icon-btn sm" data-tip="Copy diff" onClick={() => void copyText(diff, 'Diff copied')}>
+        <button type="button" className="icon-btn sm" aria-label="Copy diff" data-tip="Copy diff" onClick={() => void copyText(diff, 'Diff copied')}>
           <Icon name="copy" />
         </button>
       </div>

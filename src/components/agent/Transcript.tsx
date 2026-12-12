@@ -182,7 +182,7 @@ function Well({ title, text, cmd, actions }: { title?: string; text: string; cmd
         <div className="well-head">
           <span className="ellipsis grow">{title}</span>
           {actions}
-          <button type="button" className="icon-btn sm" data-tip="Copy" onClick={() => void copyText(text)}>
+          <button type="button" className="icon-btn sm" aria-label="Copy" data-tip="Copy" onClick={() => void copyText(text)}>
             <Icon name="copy" />
           </button>
         </div>
