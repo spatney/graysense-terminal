@@ -1588,9 +1588,10 @@ button.file-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* What the keys do, shown while the prompt has the keyboard. */
+/* Reserve space even when the hints wrap, so focusing the card on mouse-down can't move the button before mouse-up. */
 .qcard-keys {
-  display: none;
+  display: flex;
+  visibility: hidden;
   flex-wrap: wrap;
   gap: 4px 14px;
   padding: 0 16px 12px;
@@ -1599,7 +1600,7 @@ button.file-chip:hover {
 }
 
 .qcard:focus-within .qcard-keys {
-  display: flex;
+  visibility: visible;
 }
 
 .qcard-keys .kbd > kbd {

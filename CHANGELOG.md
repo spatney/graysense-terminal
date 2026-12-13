@@ -3,6 +3,11 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.9.2 — 2026-12-13
+
+- **Prompt cards respond on the first click.** Submit and the other buttons stay under your
+  pointer when the keyboard shortcuts appear.
+
 ## 0.9.1 — 2026-12-12
 
 A closer look at the details, mostly in the conversation and the message box.
