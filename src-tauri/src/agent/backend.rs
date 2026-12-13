@@ -1823,7 +1823,7 @@ impl CanvasHandler for Bridge {
         let title = crate::canvas::validate_open(&ctx.canvas_id, &input).map_err(|e| CanvasError::new("invalid_input", e))?;
         self.canvases.lock().insert(ctx.instance_id.clone());
         self.ui.send(Evt::CanvasOpen { bay: self.bay, instance_id: ctx.instance_id, canvas_id: ctx.canvas_id, input });
-        Ok(CanvasProviderOpenResult { status: Some("Open in Graysense".into()), title: Some(title), url: None })
+        Ok(CanvasProviderOpenResult { status: Some("Available in the conversation's side panel".into()), title: Some(title), url: None })
     }
 
     async fn on_action(&self, ctx: CanvasProviderInvokeActionRequest) -> CanvasResult<Value> {

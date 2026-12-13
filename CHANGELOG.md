@@ -3,6 +3,15 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.9.3 — 2026-12-13
+
+- **Reports open when you choose.** A reply can offer **Open report**, **Open table** or
+  **Open dashboard** without splitting the conversation or switching away from the tab you're
+  reading. Copilot is asked to give the takeaway in chat rather than repeat a separate report.
+- **Checklist updates are yours to send.** Read-only views no longer have a **Send to agent**
+  button. After you change a checklist, **Add update to draft** puts just the changed items in
+  your message box, keeping anything you've already written.
+
 ## 0.9.2 — 2026-12-13
 
 - **Prompt cards respond on the first click.** Submit and the other buttons stay under your

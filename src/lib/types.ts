@@ -17,6 +17,7 @@ export interface CanvasDto {
   canvasId: string;
   title: string;
   state: any;
+  hasEdits: boolean;
 }
 
 export interface AttachmentDto {
@@ -923,8 +924,8 @@ export type Action =
   | { type: 'reply'; bay: BayId; index: number; reply: Reply }
   | { type: 'forgetMemories'; bay: BayId; index: number }
   | { type: 'closeCanvas'; bay: BayId; instance: string }
-  | { type: 'canvasEdit'; bay: BayId; instance: string; action: string; input: any }
-  | { type: 'canvasSend'; bay: BayId; instance: string }
+  | { type: 'canvasCheck'; bay: BayId; instance: string; index: number; done: boolean }
+  | { type: 'canvasDraft'; bay: BayId; instance: string }
   | { type: 'closeApp'; bay: BayId; view: number }
   | { type: 'appCallTool'; view: number; reqId: any; tool: string; args?: any }
   | { type: 'appReadResource'; view: number; reqId: any; uri: string }

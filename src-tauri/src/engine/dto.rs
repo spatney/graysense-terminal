@@ -711,6 +711,7 @@ pub struct CanvasDto {
     pub canvas_id: String,
     pub title: String,
     pub state: Value,
+    pub has_edits: bool,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -975,7 +976,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         canvases: v
             .canvases
             .iter()
-            .map(|c| CanvasDto { instance_id: c.instance_id.clone(), canvas_id: c.canvas_id.clone(), title: c.title(), state: c.state() })
+            .map(|c| CanvasDto { instance_id: c.instance_id.clone(), canvas_id: c.canvas_id.clone(), title: c.title(), state: c.state(), has_edits: c.has_edits() })
             .collect(),
         apps: v.apps.iter().map(|a| AppTabDto { view: a.view, title: a.title.clone() }).collect(),
         attachments: v

@@ -5,7 +5,7 @@ import { act, attachTo, listDir, openLink, readText } from '../../lib/api';
 import { ago, baseName, bytes } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
 import { type Lines, linesText, selectedLinesIn } from '../../lib/lines';
-import { setDock, useUi } from '../../lib/store';
+import { fillDraft, setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
@@ -70,7 +70,7 @@ function ChecklistCanvas({ bay, c }: { bay: number; c: CanvasDto }) {
         <div style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
       </div>
       {items.map((it, i) => (
-        <button key={i} type="button" className={`cv-check ${it.done ? 'done' : ''}`} onClick={() => void act({ type: 'canvasEdit', bay, instance: c.instanceId, action: 'set_done', input: { index: i, done: !it.done } })}>
+        <button key={i} type="button" className={`cv-check ${it.done ? 'done' : ''}`} aria-pressed={it.done} onClick={() => void act({ type: 'canvasCheck', bay, instance: c.instanceId, index: i, done: !it.done })}>
           <span className="cv-box">{it.done && <Icon name="check" />}</span>
           <span className="col" style={{ gap: 1 }}>
             <span className="cv-text">{it.text}</span>
@@ -146,14 +146,22 @@ function DashboardCanvas({ c }: { c: CanvasDto }) {
 }
 
 function CanvasView({ bay, c }: { bay: number; c: CanvasDto }) {
+  const addUpdate = async () => {
+    const text = await act<string>({ type: 'canvasDraft', bay, instance: c.instanceId });
+    if (text === undefined) return;
+    setDock(bay, { open: false });
+    fillDraft(bay, text);
+  };
   return (
     <div className="dock-body">
       <div className="dock-head">
         <h3>{c.title}</h3>
-        <button type="button" className="btn sm" data-tip="Tell the agent about your changes" onClick={() => void act({ type: 'canvasSend', bay, instance: c.instanceId })}>
-          <Icon name="send" /> Send to agent
-        </button>
-        <button type="button" className="icon-btn sm" aria-label="Close canvas" data-tip="Close canvas" onClick={() => void act({ type: 'closeCanvas', bay, instance: c.instanceId })}>
+        {c.canvasId === 'checklist' && c.hasEdits && (
+          <button type="button" className="btn sm" data-tip="Put the changed items in your message box without sending" onClick={() => void addUpdate()}>
+            <Icon name="insert" /> Add update to draft
+          </button>
+        )}
+        <button type="button" className="icon-btn sm" aria-label="Remove from side panel" data-tip="Remove from side panel" onClick={() => void act({ type: 'closeCanvas', bay, instance: c.instanceId })}>
           <Icon name="close" />
         </button>
       </div>
@@ -572,7 +580,7 @@ export function Dock({ bay }: { bay: BayDto }) {
           <Icon name="layout-sidebar-right-off" />
         </button>
       </div>
-      {canvas && <CanvasView bay={bay.id} c={canvas} />}
+      {canvas && <CanvasView key={canvas.instanceId} bay={bay.id} c={canvas} />}
       {app != null && <AppFrame key={app} bay={bay.id} view={app} />}
       {tab === 'changes' && <ChangesView bay={bay} />}
       {tab === 'files' && <FilesView bay={bay} />}

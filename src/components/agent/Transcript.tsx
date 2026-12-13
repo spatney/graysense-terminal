@@ -6,8 +6,8 @@ import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
-import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, useUi } from '../../lib/store';
-import type { AgentDto, AssistantItem, BayDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
+import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, setDock, useUi } from '../../lib/store';
+import type { AgentDto, AssistantItem, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
@@ -31,6 +31,8 @@ interface AgentTurn {
   kind: 'agent';
   key: string;
   parts: Part[];
+  /** Canvas instances this turn opened; link only to ones still available in this session. */
+  canvasIds?: string[];
   answer: { i: number; item: AssistantItem } | null;
   live: boolean;
   /** How long the agent worked on the message before it (ms), when known. */
@@ -50,6 +52,7 @@ export type Block = AgentTurn | UserTurn;
 
 /** The step a find is on: its work log opens, and so does the step when the match is inside it. */
 const FindReveal = createContext<{ i: number; detail: boolean } | null>(null);
+const AvailableCanvases = createContext<CanvasDto[]>([]);
 
 /** Fold a transcript into turns: your message, then the agent's steps, prompts and answer. */
 export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): Block[] {
@@ -95,6 +98,9 @@ export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): 
       case 'subagent':
         narrate(t);
         t.parts.push({ t: 'step', i, item });
+        if (item.type === 'tool' && item.name === 'open_canvas' && item.state !== 'failed' && typeof item.args?.instanceId === 'string') {
+          (t.canvasIds ??= []).push(item.args.instanceId);
+        }
         return;
       case 'notice': {
         // A long turn can compact its context several times: a notice that comes again is counted, not repeated.
@@ -207,6 +213,21 @@ function FileChips({ files }: { files: FileEdit[] }) {
           </button>
         ),
       )}
+    </div>
+  );
+}
+
+function CanvasLinks({ bay, ids }: { bay: number; ids: string[] }) {
+  const views = useContext(AvailableCanvases).filter((c) => ids.includes(c.instanceId));
+  if (!views.length) return null;
+  return (
+    <div className="changed-files">
+      {views.map((c) => (
+        <button key={c.instanceId} type="button" className="file-chip" data-tip={`Open ${c.title} in the side panel`} onClick={() => setDock(bay, { open: true, tab: `canvas:${c.instanceId}` })}>
+          <Icon name="open-preview" />
+          <span className="ellipsis">Open {c.canvasId === 'document' ? 'report' : c.canvasId}{c.title && c.title.toLowerCase() !== c.canvasId ? `: ${c.title}` : ''}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -626,6 +647,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
           {streaming && <span className="stream-caret" />}
         </div>
       )}
+      {turn.canvasIds && <CanvasLinks bay={bayId} ids={turn.canvasIds} />}
       {notices.map((p) => (
         <Notice key={p.i} item={p.item as NoticeItem} count={p.n} find={p.i} />
       ))}
@@ -1123,7 +1145,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
   const asked = blocks[blocks.length - 2];
   const retryAt = agent.canRewind && lastBlock?.kind === 'agent' && !lastBlock.live && asked?.kind === 'user' && asked.item.eventId ? asked.i : null;
   return (
-    <>
+    <AvailableCanvases.Provider value={agent.canvases}>
       {find != null && (
         <div className="term-find chat-find" role="search">
           <input
@@ -1220,6 +1242,6 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
         )}
       </div>
       <QuoteSelection bay={bay.id} scroller={scroller} />
-    </>
+    </AvailableCanvases.Provider>
   );
 }

@@ -116,8 +116,8 @@ pub enum Action {
     Reply { bay: BayId, index: usize, reply: Reply },
     ForgetMemories { bay: BayId, index: usize },
     CloseCanvas { bay: BayId, instance: String },
-    CanvasEdit { bay: BayId, instance: String, action: String, input: Value },
-    CanvasSend { bay: BayId, instance: String },
+    CanvasCheck { bay: BayId, instance: String, index: usize, done: bool },
+    CanvasDraft { bay: BayId, instance: String },
     CloseApp { bay: BayId, view: u64 },
     AppCallTool { view: u64, req_id: Value, tool: String, args: Option<Value> },
     AppReadResource { view: u64, req_id: Value, uri: String },
@@ -526,13 +526,14 @@ impl Core {
                 }
                 ok
             }
-            Action::CanvasEdit { bay, instance, action, input } => {
+            Action::CanvasCheck { bay, instance, index, done } => {
                 let c = self.agent_mut(bay).and_then(|v| v.canvases.iter_mut().find(|c| c.instance_id == instance)).ok_or("That canvas is closed.")?;
-                c.apply(&action, &input)
+                c.check(index, done)?;
+                ok
             }
-            Action::CanvasSend { bay, instance } => {
-                let text = self.agent(bay).and_then(|v| v.canvases.iter().find(|c| c.instance_id == instance)).map(|c| c.summary_for_agent()).ok_or("That canvas is closed.")?;
-                self.send(bay, text, false).map(|_| Value::Null)
+            Action::CanvasDraft { bay, instance } => {
+                let c = self.agent_mut(bay).and_then(|v| v.canvases.iter_mut().find(|c| c.instance_id == instance)).ok_or("That canvas is closed.")?;
+                c.take_update().map(Value::String)
             }
             Action::CloseApp { bay, view } => {
                 self.apps.retain(|a| a.id != view);

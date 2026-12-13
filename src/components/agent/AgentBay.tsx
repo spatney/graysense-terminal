@@ -134,7 +134,7 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
         <button type="button" className={`icon-btn sm${drawerOpen ? ' on' : ''}`} data-tip={drawerOpen ? 'Hide the terminal' : 'Terminal in this folder'} data-keys="Ctrl+J" aria-label="Terminal" aria-pressed={drawerOpen} onClick={() => void toggleDrawer(bay.id)}>
           <Icon name="terminal" />
         </button>
-        <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide files and changes' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
+        <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
           <Icon name="layout-sidebar-right" />
           {extras > 0 && !dockOpen && <span className="count sess-count">{extras}</span>}
         </button>
@@ -183,17 +183,17 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
   const items = useUi((s) => s.transcripts[bay.id]) ?? EMPTY;
   const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
   const agent = bay.agent!;
-  const extras = agent.canvases.length + agent.apps.length;
-  const seen = useRef(extras);
+  const { canvases, apps } = agent;
+  const seen = useRef<Set<string> | null>(null);
 
-  // A canvas or app the agent opens shows itself.
+  // Only an interactive view takes the stage. A report stays available without interrupting chat or the current tab.
   useEffect(() => {
-    if (extras > seen.current) {
-      const last = agent.apps.length && extras - agent.canvases.length > (seen.current - agent.canvases.length) ? `app:${agent.apps[agent.apps.length - 1].view}` : agent.canvases.length ? `canvas:${agent.canvases[agent.canvases.length - 1].instanceId}` : 'files';
-      setDock(bay.id, { open: true, tab: last });
-    }
-    seen.current = extras;
-  }, [extras, agent.apps, agent.canvases, bay.id]);
+    const tabs = [...canvases.filter((c) => c.canvasId === 'checklist').map((c) => `canvas:${c.instanceId}`), ...apps.map((a) => `app:${a.view}`)];
+    const before = seen.current;
+    const added = before && tabs.findLast((id) => !before.has(id));
+    seen.current = new Set(tabs);
+    if (added) setDock(bay.id, { open: true, tab: added });
+  }, [canvases, apps, bay.id]);
 
   const empty = items.length === 0 && !agent.status.busy;
   return (

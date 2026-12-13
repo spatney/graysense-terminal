@@ -23,7 +23,7 @@ pub fn declarations() -> Vec<CanvasDeclaration> {
         decl(
             "table",
             "Table",
-            "A sortable data table shown beside the conversation. Use it for comparisons, inventories or results the user should scan.",
+            "An optional sortable table. Put ordinary comparisons in chat. Use this when the user asks for a separate table or sorting a larger result is useful; give the takeaway in chat without repeating the rows.",
             json!({"type": "object", "properties": {
                 "title": {"type": "string"},
                 "columns": {"type": "array", "items": {"type": "string"}},
@@ -54,7 +54,7 @@ pub fn declarations() -> Vec<CanvasDeclaration> {
         decl(
             "dashboard",
             "Dashboard",
-            "Metric tiles and simple line/bar charts for live progress, benchmarks or telemetry.",
+            "An optional dashboard with metric tiles and line/bar charts. Use for a visual or live view, not a second copy of figures already presented in chat.",
             json!({"type": "object", "properties": {
                 "title": {"type": "string"},
                 "metrics": {"type": "array", "items": {"type": "object", "properties": {
@@ -78,7 +78,7 @@ pub fn declarations() -> Vec<CanvasDeclaration> {
         decl(
             "document",
             "Document",
-            "A markdown document panel for specs, reports, release notes or design docs the user reads alongside the chat.",
+            "An optional standalone Markdown document. Answer in chat by default. Use this for a requested document or a longer reference worth opening separately; summarize the takeaway in chat instead of reproducing the report or its table.",
             json!({"type": "object", "properties": {"title": {"type": "string"}, "markdown": {"type": "string"}}, "required": ["markdown"]}),
             vec![
                 action("set_markdown", "Replace the document body.", json!({"type": "object", "properties": {"markdown": {"type": "string"}}, "required": ["markdown"]})),
@@ -104,6 +104,9 @@ pub struct CheckItem {
     pub done: bool,
     #[serde(default)]
     pub note: Option<String>,
+    /// Differs from what the agent set or the user last added to their draft.
+    #[serde(skip)]
+    edited: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -239,12 +242,14 @@ impl CanvasInstance {
             (CanvasData::Checklist(d), "add_item") => {
                 let text = input.get("text").and_then(|v| v.as_str()).ok_or("text required")?.to_owned();
                 let note = input.get("note").and_then(|v| v.as_str()).map(str::to_owned);
-                d.items.push(CheckItem { text, done: false, note });
+                d.items.push(CheckItem { text, note, ..Default::default() });
             }
             (CanvasData::Checklist(d), "set_done") => {
                 let i = input.get("index").and_then(|v| v.as_u64()).ok_or("index required")? as usize;
                 let done = input.get("done").and_then(|v| v.as_bool()).unwrap_or(true);
-                d.items.get_mut(i).ok_or("index out of range")?.done = done;
+                let item = d.items.get_mut(i).ok_or("index out of range")?;
+                item.done = done;
+                item.edited = false;
             }
             (CanvasData::Dashboard(d), "update") => {
                 if let Some(m) = input.get("metrics") {
@@ -276,8 +281,53 @@ impl CanvasInstance {
         Ok(json!({ "ok": true }))
     }
 
-    /// A message telling the agent what the canvas looks like after the user's edits.
-    pub fn summary_for_agent(&self) -> String {
-        format!("Here is the current state of the \"{}\" {} canvas after my edits:\n\n```json\n{}\n```", self.title(), self.canvas_id, serde_json::to_string_pretty(&self.state()).unwrap_or_default())
+    pub fn check(&mut self, index: usize, done: bool) -> Result<(), String> {
+        let CanvasData::Checklist(d) = &mut self.data else { return Err("This is not a checklist.".into()) };
+        let item = d.items.get_mut(index).ok_or("No such checklist item.")?;
+        if item.done != done {
+            item.done = done;
+            item.edited = !item.edited;
+        }
+        Ok(())
+    }
+
+    pub fn has_edits(&self) -> bool {
+        matches!(&self.data, CanvasData::Checklist(d) if d.items.iter().any(|i| i.edited))
+    }
+
+    pub fn take_update(&mut self) -> Result<String, String> {
+        let title = self.title();
+        let CanvasData::Checklist(d) = &mut self.data else { return Err("This is not a checklist.".into()) };
+        let rows: Vec<_> = d.items.iter_mut().filter(|i| i.edited).map(|i| {
+            i.edited = false;
+            format!("- [{}] {}", if i.done { "x" } else { " " }, i.text)
+        }).collect();
+        if rows.is_empty() { return Err("No checklist changes to add.".into()); }
+        Ok(format!("Checklist update: {title}\n\n{}", rows.join("\n")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draft_only_the_users_outstanding_checklist_changes() {
+        let input = json!({"title":"Release", "items":[{"text":"Build"}, {"text":"Review", "done":true}, {"text":"Ship"}]});
+        let mut c = CanvasInstance::new("release".into(), "checklist".into(), &input).unwrap();
+        c.apply("set_done", &json!({"index":2, "done":true})).unwrap();
+        c.check(0, true).unwrap();
+        c.check(0, false).unwrap();
+        assert!(!c.has_edits(), "an agent edit and a user toggle undone are not draft updates");
+        c.check(0, true).unwrap();
+        c.check(0, true).unwrap();
+        c.check(1, false).unwrap();
+        assert!(c.has_edits());
+        assert_eq!(c.take_update().unwrap(), "Checklist update: Release\n\n- [x] Build\n- [ ] Review");
+        assert!(c.take_update().is_err(), "the same changes shouldn't go in the draft twice");
+        assert_eq!(c.state()["items"][0]["done"], true);
+        c.check(0, false).unwrap();
+        c.apply("set_done", &json!({"index":0, "done":true})).unwrap();
+        assert!(!c.has_edits(), "the agent superseded the user's change");
     }
 }

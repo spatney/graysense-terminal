@@ -254,8 +254,11 @@ back; **Settings > Agents** shows the account Copilot works as.
   window too narrow for four columns, it's a list by status.
 
 **Canvases, MCP Apps, MCP servers and plugins**
-- Agents open native **canvases** next to the conversation: checklists you can tick, sortable
-  tables, dashboards with charts, and documents.
+- Reports, sortable tables and dashboards are optional: use **Open report**, **Open table** or
+  **Open dashboard** under the reply to view one alongside the conversation. **Hide panel** takes
+  you back to chat without removing it.
+- Interactive checklists open when they're ready. After you tick or untick an item, **Add update
+  to draft** puts just your changes in the message box to review. Nothing is sent until you send it.
 - **MCP Apps** (SEP-1865) render in a sandboxed frame with their own content security policy.
 - **Customize** (in the sidebar) has your **MCP servers** (local commands or remote URLs, status,
   tools, restart; pick one to see its details beside the list), **plugins** (installed,
