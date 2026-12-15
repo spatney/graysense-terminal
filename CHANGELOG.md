@@ -3,6 +3,11 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.9.4 — 2026-12-14
+
+- **Task summaries now read like replies.** When Copilot sends its final answer as a task summary,
+  paragraphs, lists and code render as Markdown instead of running together in a green status line.
+
 ## 0.9.3 — 2026-12-13
 
 - **Reports open when you choose.** A reply can offer **Open report**, **Open table** or

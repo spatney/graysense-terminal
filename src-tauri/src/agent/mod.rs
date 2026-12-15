@@ -1609,9 +1609,21 @@ impl AgentView {
             }
             "session.task_complete" => {
                 let ok = d.get("success").and_then(|v| v.as_bool()).unwrap_or(true);
-                let summary = s(d, "summary").unwrap_or_else(|| "Task complete".into());
-                self.notice(if ok { Level::Ok } else { Level::Warn }, summary.clone());
-                fx.push(self.log(if ok { Level::Ok } else { Level::Warn }, trunc(&summary, 80)));
+                let (level, status) = if ok { (Level::Ok, "Task complete") } else { (Level::Warn, "Task incomplete") };
+                let summary = d.get("summary").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+                if let Some(summary) = summary {
+                    // Copilot can send its Markdown reply here instead of (or just after) an assistant.message.
+                    let last = self.items.iter_mut().rev().find(|i| !matches!(i, Item::Notice { .. } | Item::Recall { .. } | Item::Memory { .. }));
+                    if let Some(Item::Assistant { text, done }) = last && text.as_str() == summary {
+                        *done = true;
+                    } else {
+                        self.push(Item::Assistant { text: summary.into(), done: true });
+                    }
+                }
+                if summary.is_none() || !ok {
+                    self.notice(level, status);
+                }
+                fx.push(self.log(level, trunc(summary.unwrap_or(status), 80)));
             }
             "session.shutdown" => self.status = Status::Offline,
             _ => {}
@@ -1708,6 +1720,36 @@ mod tests {
         let notices: Vec<&str> = v.items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.as_str()) } else { None }).collect();
         assert_eq!(notices, ["Context compacted to free up space", "Couldn't compact the context: The summarizer timed out"]);
         assert!(matches!(v.items.last(), Some(Item::Notice { level: Level::Warn, .. })));
+    }
+
+    #[test]
+    fn a_task_summary_is_a_finished_reply_not_a_status_divider() {
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Autopilot);
+        let summary = "**Done.**\n\n- Fixed the import\n- Ran `npm test`";
+        v.apply(&ev("1", "session.compaction_complete", json!({ "outcome": "applied" })));
+        v.apply(&ev("2", "session.task_complete", json!({ "summary": summary })));
+        assert!(matches!(v.items.as_slice(), [Item::Notice { level: Level::Info, .. }, Item::Assistant { text, done: true }] if text == summary));
+    }
+
+    #[test]
+    fn a_task_summary_echo_does_not_repeat_the_reply_or_hide_one_in_a_later_turn() {
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Autopilot);
+        v.apply(&ev("1", "assistant.message_delta", json!({ "messageId": "a", "deltaContent": "All green." })));
+        v.apply(&ev("2", "session.compaction_complete", json!({ "outcome": "applied" })));
+        v.apply(&ev("3", "session.task_complete", json!({ "summary": "All green." })));
+        v.apply(&ev("4", "user.message", json!({ "content": "Check again" })));
+        v.apply(&ev("5", "session.task_complete", json!({ "summary": "All green." })));
+        assert!(matches!(v.items.as_slice(), [Item::Assistant { done: true, .. }, Item::Notice { .. }, Item::User { .. }, Item::Assistant { done: true, .. }]));
+    }
+
+    #[test]
+    fn a_task_without_a_summary_and_an_unsuccessful_task_keep_their_status() {
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Autopilot);
+        v.apply(&ev("1", "session.task_complete", json!({ "summary": " \n" })));
+        assert!(matches!(v.items.as_slice(), [Item::Notice { level: Level::Ok, text }] if text == "Task complete"));
+        v.clear_transcript();
+        v.apply(&ev("2", "session.task_complete", json!({ "success": false, "summary": "Still blocked on `build`." })));
+        assert!(matches!(v.items.as_slice(), [Item::Assistant { text, done: true }, Item::Notice { level: Level::Warn, .. }] if text == "Still blocked on `build`."));
     }
 
     #[test]

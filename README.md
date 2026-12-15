@@ -25,7 +25,8 @@ back; **Settings > Agents** shows the account Copilot works as.
 
 **Copilot agents, Claude-style**
 - A centered conversation with streaming markdown answers (highlighted, copyable code; tables;
-  task lists). While the agent works, a live **work log** shows every step — commands with their
+  task lists). Copilot's task summary appears as a formatted reply below the work log. While the
+  agent works, a live **work log** shows every step — commands with their
   output, edits as diffs, reads, searches, web fetches, subagents — and folds into
   "Worked for 2m · 14 steps" when the turn is done.
 - Cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
