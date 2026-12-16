@@ -216,7 +216,8 @@ impl Core {
         if review > 0 {
             text.push_str(&format!(" · {} waiting for your review", plural(review, "change", "changes")));
         }
-        self.toast_with(Level::Ok, text, Some(("Review".into(), json!({ "type": "setSide", "panel": "memory" }))));
+        let action = if review > 0 { json!({ "type": "reviewMemory" }) } else { json!({ "type": "setSide", "panel": "memory" }) };
+        self.toast_with(Level::Ok, text, Some(("Review".into(), action)));
     }
 }
 

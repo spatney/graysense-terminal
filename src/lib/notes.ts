@@ -1,5 +1,7 @@
 import type { MemoryDto } from './types';
 
+export const needsReview = (m: MemoryDto) => m.kind !== 'note' && (m.state === 'pending' || (m.state === 'active' && m.proposal != null));
+
 const STOP = new Set(
   'a an and are as at be but by did do does for from had has have he her him his how i if in into is it its me my of on or our she so that the their them they this to us was we were what when where which who why will with you your give gave given send sent show find get got about'.split(
     ' ',

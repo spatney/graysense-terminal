@@ -3,6 +3,25 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.11.0 — 2026-12-15
+
+- **Next up** brings waiting questions and approvals, mission reviews, memory suggestions,
+  unsent drafts and unfinished sessions together. Find it on the start screen or press
+  **Ctrl+K** and type `!` to search the list. Opening an item never sends a message or approves
+  an action.
+- **Pick up where you left off.** Resume a session and choose **Continue** to put its latest
+  next step above your draft. **Clear next step** removes it from Next up without losing the
+  summary. Closing a session right after typing keeps your last edit.
+- **Review missions in the conversation.** Open the changed files and mark a mission done
+  without going back to the board. If you change your mind, choose **Undo**.
+- **More selective memory.** Agents start with pinned memories, a few preferences and matches
+  for the task. Follow-ups bring in newly relevant context. Expand **Used memories** under a
+  reply to see why each item was shared and what it said at the time.
+- **More control over learning.** Review everything learned now includes session summaries.
+  Bulk review leaves approval rules and proposed deletions for you to decide individually.
+  After a restart, Graysense works through the whole learning queue instead of just the first
+  six conversations.
+
 ## 0.10.0 — 2026-12-15
 
 Graysense has a flatter, cleaner look across all four themes, from the sidebar and conversations

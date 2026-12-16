@@ -36,11 +36,25 @@ function bay(canvases: CanvasDto[], apps: AgentDto['apps'] = []): BayDto {
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.mocked(act).mockReset();
-  useUi.setState({ transcripts: { 1: items }, dock: {}, drafts: { 1: 'My next question' } });
+  useUi.setState({ transcripts: { 1: items }, dock: {}, missions: [], drafts: { 1: 'My next question' } });
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it('reviews a reopened mission beside its changes and only marks it done on request', async () => {
+  const b = bay([]);
+  b.agent!.changedFiles = ['C:\\repo\\gallery.ts'];
+  useUi.setState({ missions: [{ id: 7, title: 'Gallery', notes: '', dir: null, status: 'review', created: 1, sessionId: 'test', fromAgent: false, bay: null }] });
+  render(<AgentBay visible bay={b} />);
+  fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
+  expect(dockOf(1)).toMatchObject({ open: true, tab: 'changes' });
+  expect(act).not.toHaveBeenCalled();
+  vi.mocked(act).mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByRole('button', { name: 'Mark done' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'missionStatus', id: 7, status: 'done' });
+  await waitFor(() => expect(useUi.getState().toasts.at(-1)?.action).toEqual(['Undo', { type: 'missionStatus', id: 7, status: 'review' }]));
 });
 
 describe('optional side reports', () => {

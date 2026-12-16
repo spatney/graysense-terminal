@@ -190,14 +190,19 @@ impl MissionBoard {
     pub fn link(&mut self, id: u64, bay: BayId) {
         if let Some(m) = self.get_mut(id) {
             m.bay = Some(bay);
+            m.session_id = None;
             m.status = Status::Active;
         }
     }
 
     pub fn on_session(&mut self, bay: BayId, session_id: &str) {
-        for m in self.missions.iter_mut().filter(|m| m.bay == Some(bay)) {
-            m.session_id = Some(session_id.to_owned());
-            self.dirty = true;
+        for m in &mut self.missions {
+            if m.bay == Some(bay) {
+                m.session_id = Some(session_id.to_owned());
+                self.dirty = true;
+            } else if m.bay.is_none() && matches!(m.status, Status::Active | Status::Review) && m.session_id.as_deref() == Some(session_id) {
+                m.bay = Some(bay);
+            }
         }
     }
 
@@ -221,6 +226,21 @@ impl MissionBoard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_a_linked_session_restores_review_without_restarting_the_mission() {
+        let mut board = MissionBoard::load_from(std::env::temp_dir().join(crate::memory::new_uid()).join("missions.json"));
+        let id = board.add("Improve search", "", false);
+        board.link(id, 1);
+        board.on_session(1, "search");
+        board.on_agent_finished(1);
+        board.on_bay_closed(1);
+        board.on_session(7, "search");
+        let m = board.get(id).unwrap();
+        assert_eq!((m.bay, m.status), (Some(7), Status::Review));
+        board.link(id, 8);
+        assert!(board.get(id).unwrap().session_id.is_none());
+    }
 
     #[test]
     fn captured_ideas_split_into_title_and_notes() {

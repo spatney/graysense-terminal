@@ -93,6 +93,7 @@ export function runToastAction(action: any) {
     focusComposer(action.bay);
   } else if (action.type === 'updateRestart') void restartToUpdate();
   else if (action.type === 'revealMemory') revealMemory(action.id);
+  else if (action.type === 'reviewMemory') void showMemory('review');
   else if (action.type === 'whatsNew') openOverlay({ kind: 'whatsNew', version: action.version });
   else if (action.type === 'worktreeDialog') openOverlay({ kind: 'worktree', bay: action.bay });
   else void act(action as Action);
@@ -144,6 +145,13 @@ export function revealMemory(id: number, edit = false) {
   useUi.setState({ revealMemory: id, revealEdit: edit });
 }
 
+export function revealMission(id: number) {
+  useUi.setState({ revealMission: id });
+  void setSide('missions').then((r) => {
+    if (r === undefined && useUi.getState().revealMission === id) useUi.setState({ revealMission: null });
+  });
+}
+
 /** Save something to notes from anywhere: a small capture window, prefilled. */
 export function captureNote(prefill: { text?: string; files?: string[]; session?: string | null; title?: string | null } = {}) {
   openOverlay({ kind: 'note', ...prefill });
@@ -190,9 +198,12 @@ export function goTo(bay: BayId) {
 }
 
 /** Open a past session (or go to it, if it's open), with the keyboard in its message box. */
-export async function openSession(id: string) {
-  const bay = await act<BayId>({ type: 'resumeSession', id });
-  if (typeof bay === 'number') goTo(bay);
+export async function openSession(id: string, handoff = false) {
+  const bay = await act<BayId>({ type: 'resumeSession', id, ...(handoff ? { handoff } : {}) });
+  if (typeof bay === 'number') {
+    goTo(bay);
+    if (handoff) requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('gs-chat-latest', { detail: bay })));
+  }
   return bay;
 }
 

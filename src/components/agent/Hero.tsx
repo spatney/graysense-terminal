@@ -3,6 +3,7 @@ import { baseName, shortPath } from '../../lib/format';
 import { fillDraft, useUi } from '../../lib/store';
 import type { BayDto } from '../../lib/types';
 import { agentFolderItems, recentFolderItems } from '../folders';
+import { NextUp } from '../NextUp';
 import { Icon, showMenu } from '../ui';
 import { Composer, START_HINT } from './Composer';
 import { SetupCard } from './SetupCard';
@@ -43,7 +44,8 @@ export function Hero({ bay }: { bay: BayDto | null }) {
       ? `Your first message creates a new folder in ${location}.`
       : location;
   const open = (dir?: string) => void changeFolder(bay?.id ?? null, dir);
-  const recent = !bay || (agent?.deferred && !pendingWorktree && !agent.incognito) ? recentFolderItems(dirs ?? [], home, open) : [];
+  const showHome = !bay || (agent?.deferred && !pendingWorktree && !agent.incognito);
+  const recent = showHome ? recentFolderItems(dirs ?? [], home, open) : [];
   const folderMenu = (anchor: Element) => {
     if (bay) return showMenu(anchor, agentFolderItems(bay));
     showMenu(anchor, [
@@ -92,6 +94,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
             )}
           </div>
         )}
+        {showHome && !setup && <NextUp />}
         {setup ? (
           <SetupCard setup={setup} />
         ) : (

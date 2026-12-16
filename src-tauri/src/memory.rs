@@ -9,8 +9,8 @@
 //! - Every memory keeps provenance (session, quote) and its edit history. Low-confidence or
 //!   destructive changes wait in an inbox; anything the user wrote or edited is never changed
 //!   automatically.
-//! - New agents get a small, ranked slice (scope, confidence, recency, use, relevance to the first
-//!   prompt) inside a token budget; the agent can search the rest with `graysense_recall`.
+//! - Prompts get a small, ranked slice (pins, preferences and topical matches) inside a character
+//!   budget; the agent can search the rest with `graysense_recall`.
 //! - Secrets are filtered before anything is stored. Everything can be exported, edited, cleared or
 //!   switched off (globally or per agent).
 
@@ -172,12 +172,24 @@ pub struct Revision {
 /// Where a session left off, for picking it up again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Handoff {
+    pub id: MemoryId,
     /// What was done.
     pub summary: String,
     /// The next step, when the work wasn't finished.
     pub next: Option<String>,
     /// When it was learned (Unix seconds).
     pub at: i64,
+}
+
+/// What was shared and why, captured at recall time rather than reconstructed after an edit.
+#[derive(Clone, Debug, Hash, Serialize)]
+pub struct Recall {
+    pub id: MemoryId,
+    pub kind: &'static str,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -337,13 +349,32 @@ impl Memory {
     /// Text that search matches for a note: what it says, plus its files' names and links.
     pub fn search_text(&self) -> String {
         let names = self.attachments.iter().flat_map(|a| [a.name.as_str(), a.target.as_str()]);
-        std::iter::once(self.text.as_str()).chain(names).chain(self.keywords.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")
+        std::iter::once(self.text.as_str()).chain(names).chain(self.keywords.iter().map(String::as_str)).chain(self.next.as_deref()).collect::<Vec<_>>().join(" ")
     }
 
-    /// Text that recall matches when choosing what to give an agent: what it says, plus its
-    /// search words.
+    /// Automatic matching uses names, never incidental directories in an attachment's path.
     pub fn recall_text(&self) -> std::borrow::Cow<'_, str> {
-        if self.keywords.is_empty() { self.text.as_str().into() } else { format!("{} {}", self.text, self.keywords.join(" ")).into() }
+        if self.keywords.is_empty() && self.attachments.is_empty() && self.next.is_none() {
+            return self.text.as_str().into();
+        }
+        std::iter::once(self.text.as_str())
+            .chain(self.keywords.iter().map(String::as_str))
+            .chain(self.attachments.iter().map(|a| a.name.as_str()))
+            .chain(self.next.as_deref())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .into()
+    }
+
+    pub fn recalled(&self, reason: impl Into<String>) -> Recall {
+        Recall { id: self.id, kind: self.kind.name(), text: self.text.clone(), next: self.next.clone(), reason: reason.into() }
+    }
+
+    pub fn summary_with_next(&self) -> String {
+        match &self.next {
+            Some(next) => format!("{} Left to do: {next}", self.text),
+            None => self.text.clone(),
+        }
     }
 }
 
@@ -460,13 +491,43 @@ fn stem(w: &str) -> String {
     w.to_owned()
 }
 
-pub fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
-        .filter(|w| w.len() > 1 && !STOP.contains(w))
-        .map(stem)
-        .collect()
+fn words(lower: &str) -> impl Iterator<Item = &str> {
+    lower.split(|c: char| !c.is_alphanumeric() && c != '+' && c != '#').filter(|w| w.len() > 1 && !STOP.contains(w))
 }
+
+pub fn tokens(text: &str) -> Vec<String> {
+    words(&text.to_lowercase()).map(stem).collect()
+}
+
+/// Rank with BM25, but decide whether to share by the topics in common. An absolute BM25
+/// cutoff makes the very same match disappear in a small library or after earlier recalls.
+fn topics(prompt: &str) -> HashSet<String> {
+    const GENERIC: &[&str] = &[
+        "about", "add", "change", "check", "code", "did", "file", "find", "fix", "get", "give", "help", "here", "how", "make", "me",
+        "need", "new", "please", "project", "repo", "review", "run", "show", "start", "tell", "update", "want", "what", "where", "which", "work",
+    ];
+    tokens(prompt).into_iter().filter(|w| !GENERIC.contains(&w.as_str())).collect()
+}
+
+fn match_reason(query: &HashSet<String>, text: &str, kind: Kind) -> Option<String> {
+    if query.is_empty() {
+        return None;
+    }
+    let lower = text.to_lowercase();
+    let mut seen = HashSet::new();
+    let hits: Vec<_> = words(&lower)
+        .filter(|w| {
+            let key = stem(w);
+            query.contains(&key) && seen.insert(key)
+        })
+        .take(3)
+        .collect();
+    // A single word is too little evidence for sending a personal note or an old conversation.
+    let required = if kind.is_knowledge() { 1 } else { 2 };
+    (hits.len() >= required).then(|| format!("Matched {}", hits.iter().map(|w| format!("“{}”", shorten(w, 32))).collect::<Vec<_>>().join(", ")))
+}
+
+pub const CONTEXT_BUDGET: usize = 3_600;
 
 /// Search words as they're kept: at most six short lowercase words or phrases, none that looks
 /// like a secret and none that only repeats what `text` already says.
@@ -918,10 +979,15 @@ impl MemoryStore {
     }
 
     fn find_duplicate(&self, scope: &Scope, kind: Kind, text: &str) -> Option<MemoryId> {
+        // Session summaries are a timeline, not interchangeable facts. Notes and rules have
+        // their own identity too; a similar sentence must never turn into either one.
+        if !kind.is_knowledge() {
+            return None;
+        }
         let lower = text.to_lowercase();
         self.memories
             .iter()
-            .filter(|m| m.state != State::Archived && &m.scope == scope && (m.kind == kind || kind != Kind::Episode && m.kind != Kind::Episode))
+            .filter(|m| m.state != State::Archived && &m.scope == scope && m.kind.is_knowledge())
             .find(|m| m.text.to_lowercase() == lower || jaccard(&m.text, text) >= 0.8)
             .map(|m| m.id)
     }
@@ -984,9 +1050,9 @@ impl MemoryStore {
     }
 
     /// The memory Graysense saved from this exact prompt moments ago ("remember that …").
-    pub fn captured_from(&self, prompt: &str) -> Option<&Memory> {
+    pub fn captured_from(&self, prompt: &str, project: &Project) -> Option<&Memory> {
         let t = now();
-        self.memories.iter().rev().find(|m| m.state == State::Active && Self::said_in(m, prompt, t))
+        self.memories.iter().rev().find(|m| m.state == State::Active && Self::in_scope(m, Some(project)) && Self::said_in(m, prompt, t))
     }
 
     /// Whether this memory was just captured from `prompt` (so recalling it back would be noise).
@@ -1021,6 +1087,22 @@ impl MemoryStore {
         }
         m.updated = now();
         self.touch();
+    }
+
+    /// Only the suggestions the user saw. A rule or a deletion needs its own decision,
+    /// even if learning changed the proposal after the review page opened.
+    pub fn accept_many(&mut self, ids: &[MemoryId]) -> usize {
+        let mut accepted = 0;
+        for &id in ids {
+            if self.get(id).is_some_and(|m| {
+                !matches!(m.kind, Kind::Rule | Kind::Note) && !matches!(m.proposal, Some(Proposal::Delete))
+                    && (m.state == State::Pending || (m.state == State::Active && m.proposal.is_some()))
+            }) {
+                self.accept(id);
+                accepted += 1;
+            }
+        }
+        accepted
     }
 
     /// Dismiss an inbox item. Dismissed suggestions are archived so they aren't suggested again.
@@ -1264,10 +1346,14 @@ impl MemoryStore {
                     let housekeeping = lower.contains("memory") || lower.contains("memories") || lower.contains("acknowledg");
                     if text.trim().len() > 24 && !housekeeping && !looks_secret(&text) {
                         let next = next.map(|n| clean(&n)).filter(|n| n.len() > 8 && !looks_secret(n));
-                        if let Some(id) = self.insert(Kind::Episode, scope, &text, Origin::Learned, State::Active, 0.9, Some(source.clone()))
+                        let state = if auto_accept.is_some() { State::Active } else { State::Pending };
+                        if let Some(id) = self.insert(Kind::Episode, scope, &text, Origin::Learned, state, 0.9, Some(source.clone()))
                             && let Some(m) = self.get_mut(id)
                         {
                             m.next = next;
+                            if state == State::Pending {
+                                out.suggested += 1;
+                            }
                         }
                     }
                 }
@@ -1324,21 +1410,65 @@ impl MemoryStore {
 
     // ---------------------------------------------------------------- retrieval
 
-    fn in_scope(m: &Memory, project: Option<&Project>) -> bool {
+    pub(crate) fn in_scope(m: &Memory, project: Option<&Project>) -> bool {
         match &m.scope {
             Scope::Global => true,
             Scope::Project(k) => project.is_some_and(|p| &p.key == k),
         }
     }
 
+    /// Pick the latest *before* filtering: finishing, dismissing or deleting a newer summary
+    /// must not bring back an older next step. A legacy merged summary belongs to its last source.
+    fn latest_episodes(&self) -> HashMap<&str, (&Memory, i64)> {
+        let mut latest: HashMap<&str, (&Memory, i64)> = HashMap::new();
+        for m in self.memories.iter().filter(|m| m.kind == Kind::Episode) {
+            let Some(source) = m.sources.last() else { continue };
+            let Some(session) = source.session.as_deref() else { continue };
+            if latest.get(session).is_none_or(|(prev, at)| (source.at, m.id) > (*at, prev.id)) {
+                latest.insert(session, (m, source.at));
+            }
+        }
+        latest.retain(|_, (m, _)| m.state == State::Active && !matches!(m.proposal, Some(Proposal::Delete)));
+        latest
+    }
+
+    pub fn latest_episode_ids(&self) -> HashSet<MemoryId> {
+        self.latest_episodes().values().map(|(m, _)| m.id).collect()
+    }
+
+    /// Where a session left off: the latest summary learning wrote for it.
+    pub fn handoff_for(&self, session: &str) -> Option<Handoff> {
+        let (m, at) = *self.latest_episodes().get(session)?;
+        Some(Handoff { id: m.id, summary: m.text.clone(), next: m.next.clone(), at })
+    }
+
+    pub fn complete_handoff(&mut self, session: &str, shown: &Handoff) -> Result<(), String> {
+        if shown.next.is_none() || self.handoff_for(session).as_ref() != Some(shown) {
+            return Err("This next step has changed. Open the session again to see the latest one.".into());
+        }
+        self.get_mut(shown.id).ok_or("That summary is no longer saved.")?.next = None;
+        self.touch();
+        Ok(())
+    }
+
+    fn recall_pool(&self, project: Option<&Project>, t: i64) -> Vec<&Memory> {
+        let latest = self.latest_episode_ids();
+        self.memories
+            .iter()
+            .filter(|m| m.state == State::Active && !matches!(m.proposal, Some(Proposal::Delete)) && m.kind != Kind::Rule)
+            .filter(|m| Self::in_scope(m, project) && (m.pinned || !m.is_stale(t)))
+            .filter(|m| m.kind != Kind::Episode || latest.contains(&m.id))
+            .collect()
+    }
+
     /// Search active memories (for `graysense_recall` and the panel). Notes match on their files'
     /// names and links too.
     pub fn search(&self, query: &str, project: Option<&Project>, limit: usize) -> Vec<&Memory> {
-        let pool: Vec<&Memory> = self.memories.iter().filter(|m| m.state == State::Active && m.kind != Kind::Rule && Self::in_scope(m, project)).collect();
+        let t = now();
+        let pool = self.recall_pool(project, t);
         let texts: Vec<String> = pool.iter().map(|m| m.search_text()).collect();
         let docs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let scores = bm25(query, &docs);
-        let t = now();
         let mut ranked: Vec<(f32, &Memory)> = pool
             .into_iter()
             .zip(scores)
@@ -1349,78 +1479,96 @@ impl MemoryStore {
         ranked.into_iter().take(limit).map(|(_, m)| m).collect()
     }
 
-    /// The memory block for a new agent: ranked, grouped and kept within `budget` characters.
-    pub fn context_for(&self, project: Option<&Project>, prompt: Option<&str>, budget: usize, skip: &HashSet<MemoryId>) -> (String, Vec<MemoryId>) {
+    /// A small starting set of preferences and relevant work, plus explicit pins.
+    pub fn context_for(&self, project: Option<&Project>, prompt: Option<&str>, budget: usize, skip: &HashSet<MemoryId>) -> (String, Vec<Recall>) {
+        self.for_prompt(project, prompt, skip, true, 6, budget)
+    }
+
+    pub fn followup_for(&self, project: Option<&Project>, prompt: &str, shown: &HashSet<MemoryId>, limit: usize) -> (String, Vec<Recall>) {
+        self.for_prompt(project, Some(prompt), shown, false, limit, CONTEXT_BUDGET)
+    }
+
+    fn for_prompt(&self, project: Option<&Project>, prompt: Option<&str>, skip: &HashSet<MemoryId>, first: bool, limit: usize, budget: usize) -> (String, Vec<Recall>) {
         let t = now();
-        let pool: Vec<&Memory> = self
-            .memories
-            .iter()
-            .filter(|m| m.state == State::Active && m.kind != Kind::Rule && m.kind != Kind::Episode && !skip.contains(&m.id) && Self::in_scope(m, project) && (m.pinned || !m.is_stale(t)))
-            .filter(|m| !prompt.is_some_and(|p| Self::said_in(m, p, t)))
+        let pool: Vec<_> = self
+            .recall_pool(project, t)
+            .into_iter()
+            .filter(|m| !skip.contains(&m.id) && !prompt.is_some_and(|p| Self::said_in(m, p, t)))
             .collect();
         let texts: Vec<_> = pool.iter().map(|m| m.recall_text()).collect();
-        let relevance = prompt.map(|p| bm25(p, &texts.iter().map(|t| t.as_ref()).collect::<Vec<_>>())).unwrap_or_else(|| vec![0.0; pool.len()]);
-        let max_rel = relevance.iter().copied().fold(0.0f32, f32::max).max(1e-6);
-        let mut scored: Vec<(f32, &Memory)> = pool
-            .iter()
-            .zip(&relevance)
-            // Notes come along only when they clearly bear on the prompt.
-            .filter(|(m, r)| m.kind != Kind::Note || **r >= 1.5)
-            .map(|(m, r)| {
-                let age_days = (t - m.updated) as f32 / 86_400.0;
-                let recency = 0.5f32.powf(age_days / 45.0);
-                let mut score = m.kind.weight() * (0.4 + 0.6 * m.confidence) + 0.35 * recency + 0.12 * (1.0 + m.uses as f32).ln() + 0.08 * m.reinforced.min(5) as f32 + 0.8 * r / max_rel;
-                if matches!(m.scope, Scope::Project(_)) {
-                    score += 0.15;
-                }
-                if m.pinned {
-                    score += 10.0;
-                }
-                (score, *m)
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let query = topics(prompt.unwrap_or_default());
+        let scores = bm25(prompt.unwrap_or_default(), &texts.iter().map(|s| s.as_ref()).collect::<Vec<_>>());
+        let mut scored = Vec::new();
+        for ((m, text), relevance) in pool.into_iter().zip(&texts).zip(scores) {
+            let pinned = first && m.pinned && m.kind != Kind::Note;
+            let matched = if relevance > 0.0 { match_reason(&query, text, m.kind) } else { None };
+            let baseline = first && (m.kind == Kind::Preference || (prompt.is_none() && m.kind == Kind::Episode));
+            if !pinned && !baseline && matched.is_none() {
+                continue;
+            }
+            let age_days = (t - m.updated).max(0) as f32 / 86_400.0;
+            let mut score = relevance + m.kind.weight() * m.confidence + 0.35 * 0.5f32.powf(age_days / 45.0);
+            if matches!(m.scope, Scope::Project(_)) {
+                score += 0.3;
+            }
+            if m.kind == Kind::Note {
+                score *= 0.7 + 0.3 * (1.0 - (-m.relevance(t) / 2.0).exp());
+            }
+            scored.push((pinned, score, m, matched));
+        }
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.3.is_some().cmp(&a.3.is_some()))
+                .then_with(|| b.1.total_cmp(&a.1))
+                .then(b.2.updated.cmp(&a.2.updated))
+                .then(b.2.id.cmp(&a.2.id))
+        });
 
         let mut used = Vec::new();
         let mut spent = 0usize;
+        let mut unpinned = 0;
+        let mut defaults = 0;
         let mut you = Vec::new();
         let mut here = Vec::new();
         let mut how = Vec::new();
         let mut saved = Vec::new();
-        for (_, m) in scored {
-            let line = if m.kind == Kind::Note { format!("{}\n", Self::note_for_agent(m)) } else { format!("- {}\n", m.text) };
-            if spent + line.len() > budget {
+        let mut recent = Vec::new();
+        for (pinned, _, m, matched) in scored {
+            if !pinned && unpinned >= limit {
+                break;
+            }
+            let preference = !pinned && matched.is_none() && m.kind == Kind::Preference;
+            if preference && defaults >= 2 {
                 continue;
             }
-            spent += line.len();
-            used.push(m.id);
+            let line = match m.kind {
+                Kind::Note => format!("{}\n", Self::note_for_agent(m)),
+                Kind::Episode => {
+                    let when = chrono::DateTime::from_timestamp(m.created, 0).map(|d| d.with_timezone(&chrono::Local).format("%b %-d").to_string()).unwrap_or_default();
+                    format!("- {when}: {}\n", m.summary_with_next())
+                }
+                _ => format!("- {}\n", m.text),
+            };
+            let cost = line.chars().count();
+            if spent + cost > budget {
+                continue;
+            }
+            spent += cost;
+            unpinned += usize::from(!pinned);
+            defaults += usize::from(preference);
+            let reason = if pinned {
+                "Pinned".to_owned()
+            } else {
+                matched.unwrap_or_else(|| if preference { "Your preference" } else { "Recent work here" }.to_owned())
+            };
+            used.push(m.recalled(reason));
             match (&m.scope, m.kind) {
                 (_, Kind::Note) => saved.push(line),
+                (_, Kind::Episode) => recent.push(line),
                 (_, Kind::Procedure) => how.push(line),
                 (Scope::Global, _) => you.push(line),
                 _ => here.push(line),
             }
-        }
-        // Recent work in this project (episodic), newest first.
-        let mut episodes: Vec<&Memory> = self
-            .memories
-            .iter()
-            .filter(|m| m.kind == Kind::Episode && m.state == State::Active && project.is_some_and(|p| m.scope == p.scope()) && !m.is_stale(t))
-            .collect();
-        episodes.sort_by_key(|m| std::cmp::Reverse(m.created));
-        let mut recent = Vec::new();
-        for m in episodes.into_iter().take(3) {
-            let when = chrono::DateTime::from_timestamp(m.created, 0).map(|d| d.with_timezone(&chrono::Local).format("%b %-d").to_string()).unwrap_or_default();
-            let line = match &m.next {
-                Some(next) => format!("- {when}: {} Left to do: {next}\n", m.text),
-                None => format!("- {when}: {}\n", m.text),
-            };
-            if spent + line.len() > budget + 400 {
-                break;
-            }
-            spent += line.len();
-            used.push(m.id);
-            recent.push(line);
         }
         if used.is_empty() {
             return (String::new(), used);
@@ -1449,49 +1597,6 @@ impl MemoryStore {
         }
         s.push_str(NOTES_OUTRO);
         (s, used)
-    }
-
-    /// Where a session left off: the latest summary learning wrote for it.
-    pub fn handoff_for(&self, session: &str) -> Option<Handoff> {
-        self.memories
-            .iter()
-            .filter(|m| m.kind == Kind::Episode && m.state == State::Active)
-            .filter_map(|m| {
-                let at = m.sources.iter().filter(|s| s.session.as_deref() == Some(session)).map(|s| s.at).max()?;
-                Some((at, m))
-            })
-            .max_by_key(|(at, m)| (*at, m.id))
-            .map(|(at, m)| Handoff { summary: m.text.clone(), next: m.next.clone(), at })
-    }
-
-    /// Notes worth surfacing for a later prompt in a session: clearly relevant, not shown yet.
-    pub fn followup_for(&self, project: Option<&Project>, prompt: &str, shown: &HashSet<MemoryId>, limit: usize) -> (String, Vec<MemoryId>) {
-        let t = now();
-        let pool: Vec<&Memory> = self
-            .memories
-            .iter()
-            .filter(|m| m.state == State::Active && m.kind != Kind::Rule && !shown.contains(&m.id) && Self::in_scope(m, project) && (m.pinned || !m.is_stale(t)))
-            .filter(|m| !Self::said_in(m, prompt, t))
-            .collect();
-        let texts: Vec<_> = pool.iter().map(|m| m.recall_text()).collect();
-        let scores = bm25(prompt, &texts.iter().map(|t| t.as_ref()).collect::<Vec<_>>());
-        let mut hits: Vec<(f32, &Memory)> = pool.into_iter().zip(scores).map(|(m, s)| (s, m)).filter(|(s, _)| *s >= 1.5).collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-        hits.truncate(limit);
-        if hits.is_empty() {
-            return (String::new(), Vec::new());
-        }
-        let mut s = String::from(NOTES_INTRO);
-        s.push_str("\nPossibly relevant to this message:\n");
-        for (_, m) in &hits {
-            if m.kind == Kind::Note {
-                s.push_str(&format!("{}\n", Self::note_for_agent(m)));
-            } else {
-                s.push_str(&format!("- {}\n", m.text));
-            }
-        }
-        s.push_str(NOTES_OUTRO);
-        (s, hits.iter().map(|(_, m)| m.id).collect())
     }
 
     /// Existing memories the curator should consider when reading a conversation (never the
@@ -1849,6 +1954,23 @@ mod tests {
     }
 
     #[test]
+    fn bulk_review_never_accepts_rules_deletions_or_unseen_suggestions() {
+        let mut s = store();
+        let add = |s: &mut MemoryStore, kind, text| s.insert(kind, Scope::Global, text, Origin::Learned, State::Pending, 0.8, None).unwrap();
+        let fact = add(&mut s, Kind::Fact, "The app uses Vite");
+        let rule = add(&mut s, Kind::Rule, "Allow running tests");
+        let deletion = add(&mut s, Kind::Preference, "Short answers please");
+        s.accept(deletion);
+        s.get_mut(deletion).unwrap().proposal = Some(Proposal::Delete);
+        let unseen = add(&mut s, Kind::Fact, "The app needs a preview build");
+        assert_eq!(s.accept_many(&[fact, rule, deletion, fact]), 1);
+        assert_eq!(s.get(fact).unwrap().state, State::Active);
+        assert_eq!(s.get(rule).unwrap().state, State::Pending);
+        assert_eq!(s.get(unseen).unwrap().state, State::Pending);
+        assert!(matches!(s.get(deletion).unwrap().proposal, Some(Proposal::Delete)));
+    }
+
+    #[test]
     fn deleted_memories_are_not_relearned_until_purged() {
         let mut s = store();
         let add = || vec![Op::Add { kind: Kind::Preference, scope: Scope::Global, text: "Prefers dark themes".into(), confidence: 0.95, evidence: None, keywords: vec![] }];
@@ -1892,7 +2014,9 @@ mod tests {
         assert_eq!(m.keywords, ["bundler", "dev server", "hot reload", "frontend", "build tool", "esbuild"]);
         let id = m.id;
         let prompt = "the bundler's hot reload stopped working";
-        assert_eq!(s.followup_for(None, prompt, &HashSet::new(), 3).1, [id]);
+        let (_, matches) = s.followup_for(None, prompt, &HashSet::new(), 3);
+        assert_eq!(matches.iter().map(|e| e.id).collect::<Vec<_>>(), [id]);
+        assert!(matches[0].reason.contains("bundler"));
         s.get_mut(id).unwrap().keywords.clear();
         assert!(s.followup_for(None, prompt, &HashSet::new(), 3).1.is_empty());
     }
@@ -1926,6 +2050,57 @@ mod tests {
         let (small, used) = s.context_for(Some(&p), None, 40, &HashSet::new());
         assert_eq!(used.len(), 1);
         assert!(small.len() < 900);
+    }
+
+    #[test]
+    fn recall_is_selective_from_the_first_message_and_works_with_one_remaining_memory() {
+        let mut s = store();
+        let p = Project::for_dir(Path::new("C:\\workbench"));
+        let pin = s.insert(Kind::Fact, p.scope(), "Builds require Rust stable", Origin::User, State::Active, 1.0, None).unwrap();
+        s.set_pinned(pin, true);
+        let web = s.insert(Kind::Procedure, p.scope(), "Start Vite with npm run dev", Origin::User, State::Active, 1.0, None).unwrap();
+        s.insert(Kind::Fact, Scope::Global, "The Vite port is 5173", Origin::Learned, State::Pending, 0.7, None);
+        let old = s.insert(Kind::Fact, Scope::Global, "Vite was installed manually", Origin::Learned, State::Active, 0.9, None).unwrap();
+        s.get_mut(old).unwrap().updated -= 100 * 86_400;
+        let (block, entries) = s.context_for(Some(&p), Some("Please help me run this project"), CONTEXT_BUDGET, &HashSet::new());
+        assert!(block.contains("Rust stable") && !block.contains("Vite"));
+        assert_eq!((entries.len(), entries[0].reason.as_str()), (1, "Pinned"));
+        let (block, matches) = s.followup_for(Some(&p), "How do I start Vite?", &HashSet::from([pin]), 3);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].id, web);
+        assert!(matches[0].reason.contains("vite") && block.contains("npm run dev"));
+        assert!(s.followup_for(Some(&p), "Vite", &HashSet::from([web, pin]), 3).1.is_empty());
+        assert!(s.search("Vite", Some(&p), 8).iter().all(|m| m.id == web));
+    }
+
+    #[test]
+    fn notes_need_distinct_matches_and_can_match_an_attachment_name() {
+        let mut s = store();
+        let id = s.add_note("Artwork for the launch", &[], &[], Scope::Global, None).unwrap();
+        s.get_mut(id).unwrap().attachments.push(Attachment {
+            kind: AttachKind::File, name: "comet-logo.png".into(), target: "C:\\other\\private\\comet-logo.png".into(), stored: None, size: None, foreign: true,
+        });
+        let first = |q| s.context_for(None, Some(q), CONTEXT_BUDGET, &HashSet::new());
+        assert!(first("logo logo logo").1.is_empty());
+        assert!(first("other private").1.is_empty());
+        let (_, entries) = first("Find the comet logo");
+        assert_eq!(entries[0].id, id);
+        assert!(entries[0].reason.contains("comet"));
+        assert_eq!(s.followup_for(None, "comet-logo.png", &HashSet::new(), 3).1.len(), 1);
+        assert!(s.context_for(None, Some("comet logo"), 10, &HashSet::new()).1.is_empty());
+    }
+
+    #[test]
+    fn topical_matches_take_priority_over_general_preferences() {
+        let mut s = store();
+        for text in ["Keep answers short", "Prefer small commits", "Write in British English", "Use metric units"] {
+            s.insert(Kind::Preference, Scope::Global, text, Origin::User, State::Active, 1.0, None);
+        }
+        let fact = s.insert(Kind::Fact, Scope::Global, "Vite listens on port 8080", Origin::Learned, State::Active, 0.8, None).unwrap();
+        let (_, recalled) = s.context_for(None, Some("Check Vite"), 2000, &HashSet::new());
+        assert_eq!(recalled[0].id, fact);
+        assert_eq!(recalled.len(), 3);
+        assert!(s.followup_for(None, "What now?", &HashSet::new(), 3).1.is_empty());
     }
 
     #[test]
@@ -2027,6 +2202,45 @@ mod tests {
         let (block, _) = s.context_for(Some(&p), None, 2000, &HashSet::new());
         assert!(block.contains("Profiled the slow startup down to the settings loader. Left to do: Cache the parsed settings file"), "{block}");
         assert!(block.contains("Finished the OAuth device code login and its tests.\n"), "{block}");
+        assert!(!block.contains("Add a regression test for the token refresh"));
+    }
+
+    #[test]
+    fn next_steps_belong_to_one_session_and_only_the_current_step_can_be_completed() {
+        let mut s = store();
+        let learn = |s: &mut MemoryStore, session: &str, next: &str, at| {
+            let op = Op::Episode { scope: Scope::Project("repo".into()), text: "Reworked the gallery loading state.".into(), next: Some(next.into()) };
+            s.apply(vec![op], Source { session: Some(session.into()), at, ..Default::default() }, Some(0.85));
+        };
+        learn(&mut s, "a", "Polish the toolbar", 100);
+        let old = s.handoff_for("a").unwrap();
+        learn(&mut s, "b", "Measure the startup time", 200);
+        assert_eq!(s.handoff_for("a").unwrap(), old);
+        learn(&mut s, "a", "Check the contrast", 300);
+        // A job restored after a restart can come back after a newer one.
+        learn(&mut s, "a", "Check the earlier draft", 250);
+        assert!(s.complete_handoff("a", &old).is_err());
+        let latest = s.handoff_for("a").unwrap();
+        assert_eq!(latest.next.as_deref(), Some("Check the contrast"));
+        s.complete_handoff("a", &latest).unwrap();
+        assert!(s.handoff_for("a").unwrap().next.is_none());
+        assert_eq!(s.handoff_for("b").unwrap().next.as_deref(), Some("Measure the startup time"));
+        s.archive(latest.id, "deleted");
+        assert!(s.handoff_for("a").is_none());
+    }
+
+    #[test]
+    fn a_summary_waiting_for_review_cannot_be_recalled_or_resumed() {
+        let mut s = store();
+        let source = Source { session: Some("a".into()), at: now(), ..Default::default() };
+        let op = Op::Episode { scope: Scope::Global, text: "Compared two caching strategies for thumbnails.".into(), next: Some("Measure the cache hit rate".into()) };
+        assert_eq!(s.apply(vec![op], source, None).suggested, 1);
+        assert!(s.handoff_for("a").is_none());
+        assert!(s.context_for(None, Some("caching thumbnails"), 2000, &HashSet::new()).1.is_empty());
+        s.accept(s.memories[0].id);
+        assert!(s.handoff_for("a").is_some());
+        assert!(s.context_for(None, Some("new billing form"), 2000, &HashSet::new()).1.is_empty());
+        assert_eq!(s.context_for(None, Some("caching thumbnails"), 2000, &HashSet::new()).1.len(), 1);
     }
 
     #[test]

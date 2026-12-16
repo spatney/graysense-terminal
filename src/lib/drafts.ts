@@ -1,4 +1,4 @@
-import { useUi } from './store';
+import { toast, useUi } from './store';
 import type { BayDto, BayId } from './types';
 
 /** Unsent messages, kept across restarts and updates. */
@@ -77,23 +77,34 @@ export function installDrafts() {
   installed = true;
   let saved = load();
   let written = JSON.stringify(saved);
+  const publishSessions = () => {
+    const ids = Object.keys(saved).filter((k) => k.startsWith('s:')).map((k) => k.slice(2));
+    const prev = useUi.getState().savedDraftSessions;
+    if (prev.length !== ids.length || ids.some((id, i) => id !== prev[i])) useUi.setState({ savedDraftSessions: ids });
+  };
+  saved = Object.fromEntries(Object.entries(saved).filter(([, d]) => d && typeof d.text === 'string' && Date.now() - d.at < MAX_AGE));
+  publishSessions();
   const seen = new Set<BayId>();
   let restored = false;
   let keys = '';
   let timer: number | undefined;
+  let warned = false;
 
   const save = () => {
     timer = undefined;
     const s = useUi.getState();
     if (!s.ready) return;
     saved = keptDrafts(saved, draftKeys(s.bays), s.drafts, Date.now());
+    publishSessions();
     const json = JSON.stringify(saved);
     if (json === written) return;
     try {
       localStorage.setItem(STORE, json);
       written = json;
+      warned = false;
     } catch {
-      // Storage full or unavailable: drafts just aren't kept.
+      if (!warned) toast('warn', "Couldn't save drafts on this PC. Keep Graysense open until you've sent or copied them.");
+      warned = true;
     }
   };
 
@@ -118,13 +129,19 @@ export function installDrafts() {
 
   useUi.subscribe((s, prev) => {
     if (!s.ready) return;
-    if (s.bays !== prev.bays || !prev.ready) seed(s.bays);
     let changed = s.drafts !== prev.drafts;
     // Bays change all the time while agents work; only a draft moving to another key matters.
     if (s.bays !== prev.bays || !prev.ready) {
       const now = JSON.stringify([...draftKeys(s.bays)]);
+      if (now === keys && prev.ready && !changed) return;
+      // Closing inside the debounce window must keep the last edit, including clearing a draft.
+      if (prev.ready && now !== keys && timer !== undefined) {
+        saved = keptDrafts(saved, draftKeys(prev.bays), prev.drafts, Date.now());
+        publishSessions();
+      }
       changed ||= now !== keys;
       keys = now;
+      seed(s.bays);
     }
     if (changed && timer === undefined) timer = window.setTimeout(save, 500);
   });

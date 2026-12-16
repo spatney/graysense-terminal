@@ -123,15 +123,32 @@ pub struct AgentMemory {
     pub store: Arc<parking_lot::Mutex<crate::memory::MemoryStore>>,
     /// The project the agent works in; it changes when the session moves to another folder.
     pub project: Arc<parking_lot::RwLock<crate::memory::Project>>,
+    history: Arc<parking_lot::Mutex<RecallHistory>>,
 }
 
 impl AgentMemory {
     pub fn new(store: Arc<parking_lot::Mutex<crate::memory::MemoryStore>>, project: crate::memory::Project) -> Self {
-        Self { store, project: Arc::new(parking_lot::RwLock::new(project)) }
+        Self { store, project: Arc::new(parking_lot::RwLock::new(project)), history: Default::default() }
     }
 
     fn project(&self) -> crate::memory::Project {
         self.project.read().clone()
+    }
+}
+
+/// Shared by the prompt hook and agent lookups. Lock after the memory store.
+#[derive(Default)]
+struct RecallHistory {
+    last_project: Option<String>,
+    shown: HashSet<crate::memory::MemoryId>,
+    corrected: HashSet<crate::memory::MemoryId>,
+}
+
+impl RecallHistory {
+    fn record(&mut self, store: &mut crate::memory::MemoryStore, entries: &[crate::memory::Recall]) {
+        let ids: Vec<_> = entries.iter().map(|e| e.id).collect();
+        store.mark_used(&ids);
+        self.shown.extend(ids);
     }
 }
 
@@ -551,8 +568,7 @@ pub enum Evt {
     Notify { bay: BayId, title: String, message: String, level: String },
     /// An agent saved a memory through the runtime's `store_memory` tool.
     Remembered { bay: BayId, id: crate::memory::MemoryId, text: String },
-    /// Memories attached to the prompt the user just sent (id, text).
-    Recalled { bay: BayId, entries: Vec<(crate::memory::MemoryId, String)> },
+    Recalled { bay: BayId, entries: Vec<crate::memory::Recall> },
     /// The curator finished reading a conversation excerpt (raw JSON text, or an error).
     Learned { bay: BayId, result: Result<String, String> },
     /// The model finished comparing memories for a sync (raw JSON text, or an error).
@@ -1247,7 +1263,7 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
     let hooks: Option<Arc<dyn github_copilot_sdk::hooks::SessionHooks>> = spec
         .memory
         .clone()
-        .map(|m| Arc::new(MemoryHooks { bay, ui: ui.clone(), memory: m, shown: Default::default(), corrected: Default::default(), started: AtomicBool::new(false) }) as Arc<dyn github_copilot_sdk::hooks::SessionHooks>);
+        .map(|m| Arc::new(MemoryHooks { bay, ui: ui.clone(), memory: m }) as Arc<dyn github_copilot_sdk::hooks::SessionHooks>);
     let tools = graysense_tools(bay, ui.clone(), spec.memory.clone(), client.clone(), self_tx);
     let prepared = if let Some(id) = spec.resume.clone() {
         let mut config = ResumeSessionConfig::new(SessionId::from(id))
@@ -1969,7 +1985,7 @@ fn graysense_tools(bay: BayId, ui: UiTx, memory: Option<AgentMemory>, client: Cl
                     "required": ["query"]
                 }))
                 .with_skip_permission(true)
-                .with_handler(Arc::new(RecallTool { memory: memory.clone() })),
+                .with_handler(Arc::new(RecallTool { bay, ui: note_ui.clone(), memory: memory.clone() })),
         );
         tools.push(
             Tool::new("graysense_save_note")
@@ -2165,10 +2181,6 @@ struct MemoryHooks {
     bay: BayId,
     ui: UiTx,
     memory: AgentMemory,
-    shown: parking_lot::Mutex<HashSet<crate::memory::MemoryId>>,
-    /// Memories given earlier that the agent has since been told are wrong.
-    corrected: parking_lot::Mutex<HashSet<crate::memory::MemoryId>>,
-    started: AtomicBool,
 }
 
 #[async_trait]
@@ -2178,44 +2190,36 @@ impl github_copilot_sdk::hooks::SessionHooks for MemoryHooks {
         input: github_copilot_sdk::hooks::UserPromptSubmittedInput,
         _ctx: github_copilot_sdk::hooks::HookContext,
     ) -> Option<github_copilot_sdk::hooks::UserPromptSubmittedOutput> {
-        if !crate::memory::enabled() {
+        if !crate::memory::sharing() {
             return None;
         }
-        let first = !self.started.swap(true, Ordering::SeqCst);
         let current = self.memory.project();
-        let project = Some(&current);
         // Notes the user asked about come attached to the prompt already; don't add them again.
         let (asked, included) = crate::memory::split_included(&input.prompt);
-        let skip = {
-            let mut shown = self.shown.lock();
+        let (mut block, entries, saved, wrong) = {
+            let mut store = self.memory.store.lock();
+            let mut history = self.memory.history.lock();
+            let RecallHistory { last_project, shown, corrected } = &mut *history;
+            let first = last_project.replace(current.key.clone()).as_ref() != Some(&current.key);
             shown.extend(included);
-            shown.clone()
-        };
-        let (mut block, ids, saved, wrong) = {
-            let store = self.memory.store.lock();
-            let saved = store.captured_from(&input.prompt).map(|m| m.text.clone());
-            let (block, ids) = if !crate::memory::sharing() {
-                (String::new(), Vec::new())
-            } else if first {
-                store.context_for(project, Some(asked), 3_600, &skip)
+            let saved = store.captured_from(&input.prompt, &current).map(|m| m.text.clone());
+            let (block, entries) = if first {
+                store.context_for(Some(&current), Some(asked), crate::memory::CONTEXT_BUDGET, shown)
             } else {
-                store.followup_for(project, asked, &skip, 3)
+                store.followup_for(Some(&current), asked, shown, 3)
             };
             // What it was given that the user has since marked wrong, said once.
-            let mut corrected = self.corrected.lock();
-            let wrong: Vec<String> = skip.iter().filter_map(|id| store.get(*id).filter(|m| m.is_flagged() && corrected.insert(*id)).map(|m| m.text.clone())).collect();
-            (block, ids, saved, wrong)
+            let wrong: Vec<String> = shown
+                .iter()
+                .filter_map(|id| store.get(*id))
+                .filter(|m| m.is_flagged() && crate::memory::MemoryStore::in_scope(m, Some(&current)) && corrected.insert(m.id))
+                .map(|m| m.text.clone())
+                .collect();
+            history.record(&mut store, &entries);
+            (block, entries, saved, wrong)
         };
-        if !ids.is_empty() {
-            let entries = {
-                let mut store = self.memory.store.lock();
-                store.mark_used(&ids);
-                ids.iter().filter_map(|i| store.get(*i).map(|m| (*i, m.text.clone()))).collect()
-            };
-            self.shown.lock().extend(ids.iter().copied());
+        if !entries.is_empty() {
             self.ui.send(Evt::Recalled { bay: self.bay, entries });
-        } else {
-            block.clear();
         }
         if !wrong.is_empty() {
             let list: Vec<String> = wrong.iter().map(|t| format!("- {t}")).collect();
@@ -2284,6 +2288,8 @@ impl github_copilot_sdk::MemoryStore for LocalMemory {
 }
 
 struct RecallTool {
+    bay: BayId,
+    ui: UiTx,
     memory: AgentMemory,
 }
 
@@ -2296,14 +2302,19 @@ impl ToolHandler for RecallTool {
         let query = inv.arguments.get("query").and_then(|v| v.as_str()).unwrap_or("").to_owned();
         let project = self.memory.project();
         let mut store = self.memory.store.lock();
-        let hits: Vec<(u64, String)> = store
-            .search(&query, Some(&project), 8)
+        let hits = store.search(&query, Some(&project), 8);
+        if hits.is_empty() {
+            return Ok(ToolResult::Text("No matching notes in Graysense memory.".into()));
+        }
+        let entries: Vec<_> = hits.iter().map(|m| m.recalled("Looked up by Copilot")).collect();
+        let text = hits
             .into_iter()
-            .map(|m| (m.id, if m.kind == crate::memory::Kind::Note { crate::memory::MemoryStore::note_for_agent(m) } else { format!("- ({}) {}", m.kind.label(), m.text) }))
-            .collect();
-        let ids: Vec<u64> = hits.iter().map(|(id, _)| *id).collect();
-        store.mark_used(&ids);
-        let text = if hits.is_empty() { "No matching notes in Graysense memory.".to_owned() } else { hits.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n") };
+            .map(|m| if m.kind == crate::memory::Kind::Note { crate::memory::MemoryStore::note_for_agent(m) } else { format!("- ({}) {}", m.kind.label(), m.summary_with_next()) })
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.memory.history.lock().record(&mut store, &entries);
+        drop(store);
+        self.ui.send(Evt::Recalled { bay: self.bay, entries });
         Ok(ToolResult::Text(text))
     }
 }

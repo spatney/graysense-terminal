@@ -111,8 +111,8 @@ pub enum Action {
     /// Start a session that hasn't had a message over in a worktree of its own (a new session in
     /// its place, whose bay is returned), when other agents are changing files where it is.
     StartInWorktree { bay: BayId },
-    /// Put away the note on where a resumed session left off.
-    HandoffDismiss { bay: BayId },
+    /// Put away the card. Only an explicit completion clears the saved next step.
+    HandoffDismiss { bay: BayId, #[serde(default)] complete: bool },
     Reply { bay: BayId, index: usize, reply: Reply },
     ForgetMemories { bay: BayId, index: usize },
     CloseCanvas { bay: BayId, instance: String },
@@ -129,7 +129,7 @@ pub enum Action {
     /// `line`: open the file at that line.
     OpenInVsCode { path: String, #[serde(default)] line: Option<u32> },
     // sessions
-    ResumeSession { id: String },
+    ResumeSession { id: String, #[serde(default)] handoff: bool },
     RenameSession { id: String, name: String },
     PinSession { id: String, pinned: bool },
     DeleteSession { id: String },
@@ -155,7 +155,7 @@ pub enum Action {
     MemoryPurge { id: u64 },
     MemoryAccept { id: u64 },
     MemoryDismiss { id: u64 },
-    MemoryAcceptAll,
+    MemoryAcceptAll { ids: Vec<u64> },
     MemoryClearAll,
     MemoryExport { path: String, markdown: bool },
     MemoryImport { path: String },
@@ -497,7 +497,13 @@ impl Core {
             Action::WorktreeMerge { bay, message, close } => self.merge_worktree(bay, message, close).map(|_| Value::Null),
             Action::WorktreePublish { bay, message } => self.publish_worktree(bay, message).map(|_| Value::Null),
             Action::StartInWorktree { bay } => self.restart_in_worktree(bay).map(|b| json!(b)),
-            Action::HandoffDismiss { bay } => {
+            Action::HandoffDismiss { bay, complete } => {
+                if complete {
+                    let v = self.agent(bay).ok_or("That session is closed.")?;
+                    let (session, shown) = v.session_id.as_deref().zip(v.handoff.as_ref()).ok_or("That next step is no longer available.")?;
+                    self.memory.lock().complete_handoff(session, shown)?;
+                    self.toast(Level::Ok, "Next step cleared. The summary stays in Past work.");
+                }
                 if let Some(v) = self.agent_mut(bay) {
                     v.handoff = None;
                 }
@@ -583,7 +589,13 @@ impl Core {
                 ok
             }
             Action::OpenInVsCode { path, line } => open_in_vscode(std::path::Path::new(&path), line).map(|_| Value::Null),
-            Action::ResumeSession { id } => Ok(json!(self.resume_session(id))),
+            Action::ResumeSession { id, handoff } => {
+                let bay = self.resume_session(id);
+                if handoff && self.agent(bay).is_some_and(|v| !v.status.is_busy()) {
+                    self.offer_handoff(bay, 0);
+                }
+                Ok(json!(bay))
+            }
             Action::RenameSession { id, name } => {
                 match self.bays.iter().find(|b| matches!(&b.kind, BayKind::Agent(v) if v.session_id.as_deref() == Some(id.as_str()))).map(|b| b.id) {
                     Some(bay) => self.rename_bay(bay, name),
@@ -627,6 +639,9 @@ impl Core {
                 ok
             }
             Action::MissionStatus { id, status } => {
+                if self.missions.get(id).is_none() {
+                    return Err("That mission no longer exists.".into());
+                }
                 let status = match status.as_str() {
                     "idea" => MissionStatus::Idea,
                     "active" => MissionStatus::Active,
@@ -725,14 +740,12 @@ impl Core {
                 self.memory.lock().dismiss(id);
                 ok
             }
-            Action::MemoryAcceptAll => {
-                let mut store = self.memory.lock();
-                let ids: Vec<u64> = store.memories.iter().filter(|m| m.state == MemoryState::Pending || m.proposal.is_some()).map(|m| m.id).collect();
-                for id in &ids {
-                    store.accept(*id);
+            Action::MemoryAcceptAll { ids } => {
+                let n = self.memory.lock().accept_many(&ids);
+                if n == 0 {
+                    return Err("Those suggestions changed. Review what's still waiting.".into());
                 }
-                drop(store);
-                self.toast(Level::Ok, format!("Accepted {} memor{}", ids.len(), if ids.len() == 1 { "y" } else { "ies" }));
+                self.toast(Level::Ok, format!("Accepted {n} suggestion{}", if n == 1 { "" } else { "s" }));
                 ok
             }
             Action::MemoryClearAll => {
@@ -947,11 +960,14 @@ impl Core {
         }
         let (sent, files, entries) = {
             let mut store = self.memory.lock();
-            let notes: Vec<crate::memory::Memory> = ids.iter().filter_map(|id| store.get(*id)).filter(|m| m.kind == Kind::Note).cloned().collect();
+            let notes: Vec<crate::memory::Memory> = ids.iter().filter_map(|id| store.get(*id)).filter(|m| m.kind == Kind::Note && m.state == MemoryState::Active).cloned().collect();
+            if notes.len() != ids.len() {
+                return Err("A selected note is no longer available. Choose your notes again.".into());
+            }
             store.mark_used(&ids);
             let sent = crate::memory::ask_with_notes(&question, &notes.iter().collect::<Vec<_>>());
             let files: Vec<PathBuf> = notes.iter().flat_map(|m| m.attachments.iter().filter_map(|a| a.trusted_path())).filter(|p| p.is_file()).take(8).collect();
-            (sent, files, notes.into_iter().map(|m| (m.id, m.text)).collect::<Vec<_>>())
+            (sent, files, notes.iter().map(|m| m.recalled("Included with your question")).collect::<Vec<_>>())
         };
         let bay = self.new_session(None, false);
         if let Some(v) = self.agent_mut(bay) {
@@ -959,8 +975,7 @@ impl Core {
         }
         self.send_as(bay, question, sent, false)?;
         if let Some(v) = self.agent_mut(bay).filter(|_| !entries.is_empty()) {
-            v.memory_used.extend(entries.iter().cloned());
-            v.push(Item::Recall { entries });
+            v.recalled(entries);
         }
         Ok(bay)
     }

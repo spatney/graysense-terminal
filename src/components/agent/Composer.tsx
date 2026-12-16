@@ -300,7 +300,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
       }
       if (paths.length && await act({ type: 'attach', bay: target, paths }) === undefined) return;
       if (useUi.getState().drafts[target] === (bay ? text : value)) setDraft(target, '');
-      window.dispatchEvent(new CustomEvent('gs-sent', { detail: target }));
+      window.dispatchEvent(new CustomEvent('gs-chat-latest', { detail: target }));
       used('sent');
       const ok = await act({ type: 'send', bay: target, text: value, queue });
       // Sending failed (the error is shown): give the text back.

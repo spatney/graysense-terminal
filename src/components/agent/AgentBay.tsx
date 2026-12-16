@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, setAutoApprove, setProjectLearning, setSide, toggleDrawer } from '../../lib/api';
+import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, setAutoApprove, setProjectLearning, toggleDrawer } from '../../lib/api';
 import { statusClass } from '../../lib/bays';
-import { openOverlay, setDock, useUi } from '../../lib/store';
+import { openOverlay, setDock, toast, useUi } from '../../lib/store';
 import type { BayDto, ItemDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
 import { besideItem, type PaneMode, paneItems } from '../panes';
@@ -120,8 +120,8 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
           {worktree.busy ? <span className="spinner sm" /> : <Icon name="git-branch" />} <span className="ellipsis">{worktree.branch}</span>
         </button>
       )}
-      {mission && (
-        <button type="button" className="bay-crumb" data-tip={`Working on mission: ${mission.title}`} onClick={() => void setSide('missions')}>
+      {mission && mission.status !== 'review' && (
+        <button type="button" className="bay-crumb" data-tip={`Show mission: ${mission.title}`} onClick={() => revealMission(mission.id)}>
           <Icon name="rocket" /> <span className="ellipsis">{mission.title}</span>
         </button>
       )}
@@ -155,6 +155,39 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
         )}
       </div>
     </header>
+  );
+}
+
+/** Keep a review next to the work, including when the session has been reopened. */
+function MissionReview({ bay }: { bay: BayDto }) {
+  const missions = useUi((s) => s.missions);
+  const agent = bay.agent!;
+  if (agent.status.busy || agent.status.attention) return null;
+  const ready = missions.filter((m) => m.status === 'review' && (m.bay === bay.id || (m.bay == null && m.sessionId && m.sessionId === agent.sessionId)));
+  if (!ready.length) return null;
+  const finish = async (id: number) => {
+    if (await act({ type: 'missionStatus', id, status: 'done' }) !== undefined) {
+      toast('ok', 'Mission marked done', ['Undo', { type: 'missionStatus', id, status: 'review' }]);
+    }
+  };
+  return (
+    <section className="mission-review" aria-label="Missions ready for review">
+      {ready.map((m) => (
+        <div key={m.id} className="mission-review-row">
+          <button type="button" className="bay-crumb" data-tip={`Show on the board: ${m.title}`} onClick={() => revealMission(m.id)}>
+            <Icon name="rocket" /> <b>Ready for review</b> <span className="ellipsis">{m.title}</span>
+          </button>
+          {agent.changedFiles.length > 0 && (
+            <button type="button" className="btn sm ghost" onClick={() => setDock(bay.id, { open: true, tab: 'changes' })}>
+              View changes
+            </button>
+          )}
+          <button type="button" className="btn sm" onClick={() => void finish(m.id)}>
+            <Icon name="check" /> Mark done
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -197,10 +230,11 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
     if (added) setDock(bay.id, { open: true, tab: added });
   }, [canvases, apps, bay.id]);
 
-  const empty = items.length === 0 && !agent.status.busy;
+  const empty = items.length === 0 && !agent.status.busy && !agent.handoff;
   return (
     <InBay.Provider value={bay.id}>
       <SessionHead bay={bay} pane={pane} />
+      <MissionReview bay={bay} />
       {agent.compare != null && <CompareBar bay={bay} />}
       <div className="agent">
         {empty ? (

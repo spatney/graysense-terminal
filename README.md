@@ -23,6 +23,17 @@ back; **Settings > Agents** shows the account Copilot works as.
 
 ## Highlights
 
+**Pick up where you left off**
+- [**Next up**](docs/images/next-up.png) on the start screen and in **Ctrl+K** brings together questions and approvals,
+  missions ready to review, memory suggestions, unsent drafts and sessions with a next step.
+  Choose **Next up** in search or type `!` to filter the full list. Opening an item never sends
+  a message or approves an action.
+- **Reply** goes to the waiting question. **Review** opens the work or the mission on the board.
+  In a linked session, **View changes** shows the files and **Mark done** finishes the mission
+  without leaving the conversation. You can undo it.
+- **Resume** opens the session with your draft intact. **Continue** puts the proposed next
+  step above your draft. **Clear next step** takes it out of the queue but keeps the summary.
+
 **Copilot agents, Claude-style**
 - A centered conversation with streaming markdown answers (highlighted, copyable code; tables;
   task lists). Copilot's task summary appears as a formatted reply below the work log. While the
@@ -128,19 +139,24 @@ back; **Settings > Agents** shows the account Copilot works as.
   learning — or all of memory — off. Incognito sessions never read or write memory.
 - **The Memory page** (Ctrl+Shift+M) has three tabs: **Notes**, **Learned** (pick a memory and its
   details — where it came from, how often it's used, its history — show beside the list) and
-  **Review** (suggestions waiting for a yes or no, with **Accept all**). How memory learns, tidies
-  and keeps your data is in **Settings › Memory** (the gear on the page).
-- **See what an agent was given, and correct it**: the "Used 3 memories" chip under an answer opens
-  into those memories, each with Show, Edit, Pin and **Wrong or outdated** (it's forgotten, with
-  Undo, and agents that were given it are told).
+  **Review** (suggestions waiting for a yes or no). Accept suggestions together or individually.
+  Bulk review excludes approval rules and proposed deletions. **Settings › Memory** controls
+  learning, sharing and review, including whether new session summaries must be approved first.
+- **Selective recall**: agents start with pinned memories and a few preferences. Other facts
+  and how-tos need a topic in common with your message. Automatic recall of saved notes and
+  unpinned past work needs two distinct matches, which can include a file name or the next step.
+  Follow-ups get only new matches.
+- **See why something was shared**: expand "Used 3 memories" under a reply to see the wording
+  at the time, matched words, pins and notes Copilot looked up. If you edited a memory later,
+  you can open its current version. **Wrong or outdated** forgets a memory with Undo.
 - **Learns how failures were fixed**: when a step fails and the conversation shows the fix, the
   fix is saved as a how-to.
 - **Finds memories by other names**: each memory gets a few hidden search words (synonyms, the tool
   or area it's about), so asking about *the bundler* finds *"Start Vite with…"*.
 - **Where you left off**: when a session's work isn't finished, learning notes the next step.
   Resuming the session (or reopening one left for more than 12 hours) shows a card with the summary
-  and that step; **Continue** puts it in the message box. New agents in the project are told what
-  was left to do.
+  and that step. Only the latest summary of each session can supply a next step to another
+  agent in the project. **Memory › Learned › Past work** keeps the earlier summaries.
 - **Tidies itself**: about once a week (or **Tidy up now** in Settings › Memory) the curator merges memories
   that say the same thing. What you wrote or pinned is only proposed for change, and anything
   dropped waits in Deleted for 30 days.
@@ -197,7 +213,7 @@ back; **Settings > Agents** shows the account Copilot works as.
   hadn't read yet are sent again.
 - **One command bar** (Ctrl+K): open sessions, notes, session names and conversations, the contents
   of every file in your sessions folder (with highlighted snippets and line numbers) and commands.
-  Switch between **All**, **Sessions**, **Files** and **Commands** without retyping your search,
+  Switch between **All**, **Next up**, **Sessions**, **Files** and **Commands** without retyping your search,
   or start with `@` for sessions (Ctrl+Shift+H), `#` for files or `>` for commands (Ctrl+Shift+P).
   The commands you ran lately come first. Commands cover the session you're in
   too: stop it, switch its mode, approve all, rename, fork, attach files, copy the last answer or

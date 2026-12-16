@@ -299,6 +299,7 @@ pub struct Core {
     memory: Arc<Mutex<MemoryStore>>,
     memory_last_run: Option<(i64, Option<String>)>,
     learn_jobs: HashMap<BayId, LearnJob>,
+    learn_backlog: VecDeque<LearnJob>,
     /// GitHub sync: the repository, what the last sync did, and the one in progress.
     sync: syncer::Syncer,
     /// Merging memories that say the same thing.
@@ -409,6 +410,7 @@ impl Core {
             memory: Arc::new(Mutex::new(MemoryStore::load())),
             memory_last_run: None,
             learn_jobs: HashMap::new(),
+            learn_backlog: VecDeque::new(),
             sync: syncer::Syncer::new(),
             tidy: tidy::Tidy::new(),
             session_index: SessionIndex::load(),
@@ -1015,7 +1017,17 @@ impl Core {
         }
         let bay = self.bays.remove(index);
         match bay.kind {
-            BayKind::Agent(_) => {
+            BayKind::Agent(v) => {
+                // A session started here may not have appeared in the last runtime listing.
+                // Keep it reachable from history and Next up until the next refresh.
+                if v.has_history && !v.incognito && let Some(id) = &v.session_id && !self.sessions.iter().any(|s| &s.id == id) {
+                    self.sessions.insert(0, SessionInfo {
+                        id: id.clone(),
+                        summary: Some(v.display_title()),
+                        modified: chrono::Utc::now().to_rfc3339(),
+                        client: Some("graysense".into()),
+                    });
+                }
                 self.backend.send(Cmd::Close { bay: bay.id });
                 self.apps.retain(|a| a.bay != bay.id);
                 self.missions.on_bay_closed(bay.id);
@@ -1127,6 +1139,10 @@ impl Core {
             BayKind::Shell(_) => return Err("Missions go to agents. Drop it on an agent, or launch it in a new session.".into()),
         }
         self.missions.link(id, bay);
+        // An agent already running won't send another SessionReady for this delegation.
+        if let Some(session) = self.agent(bay).and_then(|v| v.session_id.clone()) {
+            self.missions.on_session(bay, &session);
+        }
         self.focus(bay);
         self.toast(Level::Ok, format!("Delegated “{}”", m.title));
         Ok(())
@@ -1299,6 +1315,16 @@ impl Core {
         }
         crate::memory::set_switches(self.settings.memory.enabled, self.settings.memory.inject);
         crate::memory::set_no_learn(&self.settings.memory.no_learn);
+        if self.settings.memory.learning() != before.memory.learning() || self.settings.memory.no_learn != before.memory.no_learn {
+            self.discard_excluded_learning();
+        }
+        if !self.settings.memory.enabled && before.memory.enabled {
+            for b in &mut self.bays {
+                if let BayKind::Agent(v) = &mut b.kind {
+                    v.handoff = None;
+                }
+            }
+        }
         self.settings_dirty = true;
     }
 
@@ -1650,12 +1676,7 @@ impl Core {
             }
             Evt::Recalled { bay, entries } => {
                 if let Some(v) = self.agent_mut(bay) {
-                    for e in &entries {
-                        if !v.memory_used.iter().any(|(id, _)| *id == e.0) {
-                            v.memory_used.push(e.clone());
-                        }
-                    }
-                    v.push(Item::Recall { entries });
+                    v.recalled(entries);
                 }
             }
             Evt::Learned { bay, result } => self.finish_learning(bay, result),
@@ -2007,7 +2028,14 @@ impl Core {
     fn memory_dto(&self) -> MemoryStateDto {
         let now = crate::memory::now();
         let store = self.memory.lock();
-        MemoryStateDto { memories: store.memories.iter().map(|m| memory_dto(m, now)).collect(), last_run: self.memory_last_run.clone(), learning: self.learn_jobs.len(), tidying: self.tidy.running(), last_tidy: store.last_tidy }
+        let current = store.latest_episode_ids();
+        MemoryStateDto {
+            memories: store.memories.iter().map(|m| memory_dto(m, now, current.contains(&m.id))).collect(),
+            last_run: self.memory_last_run.clone(),
+            learning: self.learn_jobs.len() + self.learn_backlog.len(),
+            tidying: self.tidy.running(),
+            last_tidy: store.last_tidy,
+        }
     }
 
     fn mcp_dto(&self) -> McpDto {

@@ -1,4 +1,5 @@
-import { focusBay } from './api';
+import { focusBay, goTo } from './api';
+import { pageOf } from './bays';
 import { revealPrompt, toast, useUi } from './store';
 import { used } from './tips';
 import type { BayDto, BayId, ItemDto } from './types';
@@ -25,6 +26,17 @@ export function waitingPrompts(bays: BayDto[], transcripts: Record<BayId, (ItemD
 /** The prompt that has the keyboard, as `bay:index`. */
 const promptInFocus = () => document.activeElement?.closest<HTMLElement>('[data-prompt]')?.dataset.prompt;
 
+/** Go to the first question still waiting in the chosen session, even from another page. */
+export function goToRequest(bay: BayId) {
+  const s = useUi.getState();
+  const b = s.bays.find((b) => b.id === bay);
+  if (!b) return toast('info', 'That session is closed.');
+  const request = waitingPrompts([b], s.transcripts)[0];
+  if (!request) return goTo(bay);
+  void focusBay(bay);
+  revealPrompt(bay, request.index);
+}
+
 /**
  * Go to the next prompt waiting for you: the one after the prompt you're in, or the first from
  * the tab you're in onwards. Returns whether there was one.
@@ -42,7 +54,7 @@ export function nextWaiting(): boolean {
     const from = Math.max(0, order.indexOf(s.app?.focused ?? -1));
     next = list.find((w) => order.indexOf(w.bay) >= from) ?? list[0];
   }
-  if (s.app?.focused !== next.bay) void focusBay(next.bay);
+  if (s.app?.focused !== next.bay || pageOf(s.settings?.side_panel)) void focusBay(next.bay);
   revealPrompt(next.bay, next.index);
   return true;
 }

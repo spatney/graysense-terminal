@@ -5,6 +5,7 @@ import { agoLong, baseName, effortLabel, hostName, modelLabel, plural } from '..
 import { openOverlay, type SettingsCat, toast, useUi } from '../../lib/store';
 import { THEMES } from '../../lib/theme';
 import { keyName } from '../../lib/keys';
+import { needsReview } from '../../lib/notes';
 import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { PageHead } from '../PageHead';
@@ -56,7 +57,7 @@ function useShells(custom: string | null): TerminalShell[] | null {
 
 const countActive = (list: MemoryDto[]) => list.reduce((n, m) => n + (m.state === 'active' ? 1 : 0), 0);
 /** What the Memory page asks the user to look at (counted as the sidebar counts it). */
-const countToReview = (list: MemoryDto[]) => list.reduce((n, m) => n + (m.kind !== 'note' && (m.state === 'pending' || m.proposal != null) ? 1 : 0), 0);
+const countToReview = (list: MemoryDto[]) => list.filter(needsReview).length;
 
 /** The home folder as "~", only at a folder boundary ("C:\Users\Meg" isn't inside "C:\Users\Me"). */
 function tilde(path: string, home: string): string {
@@ -1277,7 +1278,7 @@ function memoryGroups({ settings, app, memories, toReview, memory }: Ctx): Group
           keywords: 'background',
           toggle: flip('memory.learn'),
         },
-        { id: 'share', label: 'Share with agents', desc: 'Gives each agent the memories that matter for its work.', toggle: flip('memory.share') },
+        { id: 'share', label: 'Share with agents', desc: 'Share pinned memories, a few preferences and matches for each message. Open the memory list under a reply to see why.', toggle: flip('memory.share') },
         { id: 'review-all', label: 'Review everything learned', desc: 'Nothing learned is kept until you accept it.', keywords: 'approve accept suggestions', toggle: flip('memory.review_all') },
         {
           id: 'learning-model',

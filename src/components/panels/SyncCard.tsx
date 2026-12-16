@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { act, openLink, revealMemory, setSide } from '../../lib/api';
 import { agoLong, plural } from '../../lib/format';
 import { showSyncSettings } from '../../lib/nav';
+import { needsReview } from '../../lib/notes';
 import { openOverlay, useUi } from '../../lib/store';
 import type { Action, SyncCounts, SyncDto, SyncPending, SyncReport } from '../../lib/types';
 import { Icon, Seg, Toggle } from '../ui';
@@ -61,7 +62,7 @@ function summary(r: SyncReport): string {
 
 /** Opens Memory at the first thing waiting for review (or just Memory, when nothing is). */
 function useOpenReview() {
-  const target = useUi((s) => s.memory.memories.find((m) => m.kind !== 'note' && (m.state === 'pending' || (m.state === 'active' && m.proposal != null))));
+  const target = useUi((s) => s.memory.memories.find(needsReview));
   return () => (target ? revealMemory(target.id) : void setSide('memory'));
 }
 

@@ -1,6 +1,7 @@
 //! Learning from conversations: once an agent has been idle for a while (or closes), a cheap
 //! model reads what was said and files what's worth remembering.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use crate::settings;
 
 /// Seconds an agent must sit idle after a turn before its conversation is read.
 pub const LEARN_DELAY: Duration = Duration::from_secs(60);
+const RESTORE_CONCURRENCY: usize = 6;
 
 /// What a curator run was reading, so its answer can be filed correctly.
 #[derive(Clone, Serialize, Deserialize)]
@@ -21,6 +23,12 @@ pub struct LearnJob {
     project_root: PathBuf,
     session: Option<String>,
     title: String,
+    /// Jobs restored after an exit may finish out of order.
+    #[serde(default)]
+    captured: Option<i64>,
+    /// Ignore a late answer even if learning has since been turned back on.
+    #[serde(skip)]
+    cancelled: bool,
     /// The curator message, kept so unfinished work survives a restart.
     message: String,
 }
@@ -33,6 +41,15 @@ impl LearnJob {
     fn project_key(&self) -> String {
         crate::memory::project_key(&self.project_root)
     }
+}
+
+/// Don't let two excerpts from one session finish in reverse order on restart.
+fn next_queued(queue: &mut VecDeque<LearnJob>, running: &HashMap<BayId, LearnJob>) -> Option<LearnJob> {
+    if running.len() >= RESTORE_CONCURRENCY {
+        return None;
+    }
+    let i = queue.iter().position(|job| job.session.is_none() || !running.values().any(|j| j.session == job.session))?;
+    queue.remove(i)
 }
 
 impl Core {
@@ -60,7 +77,10 @@ impl Core {
             let existing = store.curator_context(Some(&v.project), &transcript, 40);
             crate::memory::curator_message(&existing, Some(&v.project), &transcript)
         };
-        let job = LearnJob { project_root: v.project.root.clone(), session: v.session_id.clone(), title: v.display_title(), message: message.clone() };
+        let job = LearnJob {
+            project_root: v.project.root.clone(), session: v.session_id.clone(), title: v.display_title(),
+            captured: Some(crate::memory::now()), cancelled: false, message: message.clone(),
+        };
         self.learn_jobs.insert(bay, job);
         self.dirty.memory = true;
         self.backend.send(Cmd::Learn { bay, model, message });
@@ -71,7 +91,11 @@ impl Core {
         if !self.settings.memory.learning() {
             return;
         }
-        let mut queue: Vec<LearnJob> = self.learn_jobs.drain().map(|(_, j)| j).collect();
+        // The previous queue may still be on disk if the runtime hasn't connected yet.
+        let path = learn_queue_path();
+        let mut queue = settings::read_json::<Vec<LearnJob>>(&path).unwrap_or_default();
+        queue.extend(self.learn_jobs.drain().filter_map(|(_, j)| (!j.cancelled).then_some(j)));
+        queue.extend(self.learn_backlog.drain(..));
         for b in &self.bays {
             let BayKind::Agent(v) = &b.kind else { continue };
             if v.incognito || v.learn_cursor == usize::MAX || !self.settings.memory.learns_in(&v.project.key) {
@@ -82,11 +106,14 @@ impl Core {
                 let store = self.memory.lock();
                 let existing = store.curator_context(Some(&v.project), &transcript, 40);
                 let message = crate::memory::curator_message(&existing, Some(&v.project), &transcript);
-                queue.push(LearnJob { project_root: v.project.root.clone(), session: v.session_id.clone(), title: v.display_title(), message });
+                queue.push(LearnJob {
+                    project_root: v.project.root.clone(), session: v.session_id.clone(), title: v.display_title(),
+                    captured: Some(crate::memory::now()), cancelled: false, message,
+                });
             }
         }
-        if !queue.is_empty() {
-            let _ = settings::write_json(&learn_queue_path(), &queue);
+        if !queue.is_empty() && let Err(e) = settings::write_json(&path, &queue) {
+            tracing::warn!("couldn't save unfinished learning: {e}");
         }
     }
 
@@ -94,13 +121,32 @@ impl Core {
     pub(super) fn resume_learn_queue(&mut self) {
         let path = learn_queue_path();
         let Some(queue) = settings::read_json::<Vec<LearnJob>>(&path) else { return };
-        let _ = std::fs::remove_file(&path);
-        if !self.settings.memory.learning() {
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::warn!("couldn't take the learning queue: {e}");
+            self.toast(Level::Warn, "Couldn't open the saved learning queue. It will be tried again on restart.");
             return;
         }
-        let queue: Vec<LearnJob> = queue.into_iter().filter(|j| self.settings.memory.learns_in(&j.project_key())).collect();
+        self.learn_backlog.extend(queue);
+        self.discard_excluded_learning();
+        self.start_queued_learning();
+    }
+
+    pub(super) fn discard_excluded_learning(&mut self) {
+        let settings = &self.settings.memory;
+        let keep = |j: &LearnJob| settings.learning() && settings.learns_in(&j.project_key());
+        self.learn_backlog.retain(keep);
+        for job in self.learn_jobs.values_mut().filter(|j| !keep(j)) {
+            job.cancelled = true;
+        }
+        self.dirty.memory = true;
+    }
+
+    fn start_queued_learning(&mut self) {
+        if self.exiting || self.learn_backlog.is_empty() || !self.settings.memory.learning() {
+            return;
+        }
         let model = self.curator_model();
-        for job in queue.into_iter().take(6) {
+        while let Some(job) = next_queued(&mut self.learn_backlog, &self.learn_jobs) {
             // A bay id no bay uses, so the answer is filed without a transcript to show it in.
             let bay = self.alloc_bay();
             self.backend.send(Cmd::Learn { bay, model: model.clone(), message: job.message.clone() });
@@ -124,20 +170,20 @@ impl Core {
     /// Curator results: apply them, then tell the agent's transcript and the user.
     pub(super) fn finish_learning(&mut self, bay: BayId, result: Result<String, String>) {
         let Some(job) = self.learn_jobs.remove(&bay) else { return };
+        self.start_queued_learning();
         self.dirty.memory = true;
-        self.memory_last_run = Some((crate::memory::now(), result.as_ref().err().cloned()));
-        let Ok(content) = result else { return };
-        // Learning was turned off in that project while the curator was reading.
-        if !self.settings.memory.learns_in(&job.project_key()) {
+        if job.cancelled || !self.settings.memory.learning() || !self.settings.memory.learns_in(&job.project_key()) {
             return;
         }
+        self.memory_last_run = Some((crate::memory::now(), result.as_ref().err().cloned()));
+        let Ok(content) = result else { return };
         let project = Project::for_dir(&job.project_root);
         let ops = crate::memory::parse_curator(&content, Some(&project));
         tracing::info!(ops = ops.len(), "memory curator finished");
         if ops.is_empty() {
             return;
         }
-        let source = Source { session: job.session, title: Some(job.title), quote: None, at: crate::memory::now() };
+        let source = Source { session: job.session, title: Some(job.title), quote: None, at: job.captured.unwrap_or_else(crate::memory::now) };
         let outcome = self.memory.lock().apply(ops, source, self.settings.memory.auto_accept());
         let saved = outcome.saved.len();
         if saved == 0 && outcome.suggested == 0 && outcome.updated == 0 {
@@ -162,7 +208,7 @@ impl Core {
             self.toast_with(
                 Level::Info,
                 format!("{n} new memor{} to review", if n == 1 { "y" } else { "ies" }),
-                Some(("Review".into(), serde_json::json!({ "type": "setSide", "panel": "memory" }))),
+                Some(("Review".into(), serde_json::json!({ "type": "reviewMemory" }))),
             );
         }
     }
@@ -201,9 +247,35 @@ impl Core {
         for (project, cmds, ok) in approvals {
             let suggestion = self.memory.lock().record_approval(&project, &cmds, ok);
             if let Some(s) = suggestion {
-                self.toast_with(Level::Info, format!("Suggested rule: {s}"), Some(("Review".into(), serde_json::json!({ "type": "setSide", "panel": "memory" }))));
+                self.toast_with(Level::Info, format!("Suggested rule: {s}"), Some(("Review".into(), serde_json::json!({ "type": "reviewMemory" }))));
             }
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restoring_many_conversations_drains_the_queue_in_session_order() {
+        let job = |s: &str, at| LearnJob {
+            project_root: PathBuf::new(), session: Some(s.to_owned()), title: String::new(),
+            captured: Some(at), cancelled: false, message: String::new(),
+        };
+        let mut queue = VecDeque::from([job("a", 1), job("a", 2), job("b", 3), job("c", 4), job("d", 5), job("e", 6), job("f", 7), job("g", 8)]);
+        let mut running = HashMap::new();
+        while let Some(job) = next_queued(&mut queue, &running) {
+            running.insert(job.captured.unwrap() as BayId, job);
+        }
+        assert_eq!(running.len(), RESTORE_CONCURRENCY);
+        assert_eq!(queue.len(), 2);
+        running.remove(&3);
+        assert_eq!(next_queued(&mut queue, &running).unwrap().session.as_deref(), Some("g"));
+        assert!(next_queued(&mut queue, &running).is_none());
+        running.remove(&1);
+        assert_eq!(next_queued(&mut queue, &running).unwrap().captured, Some(2));
+        assert!(queue.is_empty());
     }
 }

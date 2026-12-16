@@ -54,6 +54,7 @@ export function Page() {
       return;
     }
     if (!was) opener.current = document.activeElement;
+    if (page === 'missions' && useUi.getState().revealMission != null) return;
     // The page may still be loading: look again over the next frames, unless the keyboard goes
     // somewhere else meanwhile.
     const from = document.activeElement;

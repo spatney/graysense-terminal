@@ -1099,6 +1099,31 @@ body.dragging-row * {
   color: var(--text-faint);
 }
 
+.next-item > .codicon-bell-dot {
+  color: var(--warn);
+}
+
+.next-item > .codicon-rocket {
+  color: var(--ok);
+}
+
+.next-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.next-item:is(.hot, :hover, :focus-visible) .next-action {
+  color: var(--accent);
+}
+
+.next-action .codicon {
+  font-size: var(--fs-7);
+}
+
 .finder-foot {
   display: flex;
   align-items: center;

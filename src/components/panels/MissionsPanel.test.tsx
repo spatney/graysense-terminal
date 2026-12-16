@@ -1,4 +1,4 @@
-import { act as settle, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act as settle, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from '../../lib/api';
 import { useUi } from '../../lib/store';
@@ -44,6 +44,16 @@ afterEach(async () => {
 });
 
 describe('the missions page', () => {
+  it('opens a collapsed column and goes straight to the requested mission', async () => {
+    const review = mission('review', 'Check the installer');
+    localStorage.setItem('gs-missions-collapsed', JSON.stringify(['review']));
+    Element.prototype.scrollIntoView = vi.fn();
+    useUi.setState({ revealMission: review.id });
+    show([review], true);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('group', { name: review.title })));
+    expect(useUi.getState().revealMission).toBeNull();
+  });
+
   it('lays missions out in four columns, the way a mission goes', () => {
     show([mission('idea', 'Add a --json flag'), mission('idea', 'Group sessions by project'), mission('active', 'Fix the login loop'), mission('review', 'Tidy the downloads'), mission('done', 'Port the installer')]);
     const heads = screen.getAllByRole('region').map((c) => [c.querySelector('h2')?.textContent, c.querySelector('.msn-sec-count')?.textContent]);

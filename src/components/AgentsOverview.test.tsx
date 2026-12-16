@@ -4,6 +4,7 @@ import { act, focusBay } from '../lib/api';
 import { useUi } from '../lib/store';
 import type { AgentDto, BayDto } from '../lib/types';
 import { AgentsOverview } from './AgentsOverview';
+import { NextUp } from './NextUp';
 
 vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), focusBay: vi.fn(), setAutoApprove: vi.fn() }));
 
@@ -21,6 +22,26 @@ afterEach(() => {
 });
 
 describe('the agents overview', () => {
+  it('opens the chosen request without answering, and keeps incognito details private', () => {
+    const waiting = { kind: 'waiting', busy: true, attention: true, label: 'Needs you', detail: 'Private question' } as const;
+    useUi.setState({
+      bays: [agent(1, 'First', waiting), agent(2, 'Private title', waiting, { incognito: true })],
+      transcripts: {
+        1: [{ type: 'ask', question: 'Which project?', choices: [], freeform: true, pending: true, outcome: null }],
+        2: [{ type: 'ask', question: 'Which file?', choices: [], freeform: true, pending: true, outcome: null }],
+      },
+      promptTick: null,
+    });
+    render(<NextUp />);
+    expect(screen.queryByText('Private title')).toBeNull();
+    expect(screen.queryByText('Which file?')).toBeNull();
+    expect(screen.getByText('Which project?')).toBeTruthy();
+    fireEvent.click(screen.getByText('Incognito session'));
+    expect(focusBay).toHaveBeenCalledWith(2);
+    expect(useUi.getState().promptTick).toMatchObject({ bay: 2, index: 0 });
+    expect(act).not.toHaveBeenCalled();
+  });
+
   it('opens on what needs you, filters by what agents are doing, and stops them all', () => {
     useUi.setState({
       bays: [

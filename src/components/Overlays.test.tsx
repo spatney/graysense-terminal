@@ -1,11 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, newSession } from '../lib/api';
+import { act, newSession, openSession, revealMission, showMemory } from '../lib/api';
 import { openOverlay, useUi } from '../lib/store';
-import type { AppDto, BayDto } from '../lib/types';
+import type { AppDto, BayDto, MemoryDto, MissionDto, PastSessionDto, Settings } from '../lib/types';
+import { NextUp } from './NextUp';
 import { Overlays, parseQuery, rankCommands, recentCommands } from './Overlays';
 
-vi.mock('../lib/api', async (original) => ({ ...(await original<typeof import('../lib/api')>()), act: vi.fn(), newSession: vi.fn(), search: vi.fn(async () => []) }));
+vi.mock('../lib/api', async (original) => ({
+  ...(await original<typeof import('../lib/api')>()),
+  act: vi.fn(), newSession: vi.fn(), openSession: vi.fn(), revealMission: vi.fn(), showMemory: vi.fn(), search: vi.fn(async () => []),
+}));
 
 const titles = () => Array.from(document.querySelectorAll('.finder-item .finder-item-title')).map((t) => t.textContent);
 const bar = () => screen.getByRole('textbox', { name: 'Search or run a command' });
@@ -59,6 +63,61 @@ describe('the command bar', () => {
     expect(titles()).toContain('New session');
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(bar()).toHaveProperty('value', 'new');
+  });
+});
+
+describe('Next up', () => {
+  const session = (id: string, title: string): PastSessionDto => ({ id, title, modified: '', modifiedTs: 0, external: false, folder: null, openBay: null, pinned: false });
+  const step = (id: number, session: string, next: string, stale = false) => ({
+    id, kind: 'episode', state: 'active', next, stale, created: id, sources: [{ session, title: null, quote: null, at: id }],
+  }) as MemoryDto;
+  const mission: MissionDto = { id: 2, status: 'review', title: 'Tidy the workspace', dir: 'C:\\work', created: 10, notes: '', sessionId: 'a', fromAgent: false, bay: null };
+
+  function show(enabled = true) {
+    useUi.setState({
+      app: null, bays: [], settings: { 'memory.enabled': enabled } as Settings, missions: [mission, { ...mission, id: 3, title: 'Check copy', sessionId: null }],
+      sessions: { loaded: true, items: [session('a', 'Layout'), session('b', 'Dark mode'), session('c', 'Old work')] },
+      memory: {
+        ...useUi.getState().memory,
+        memories: [step(1, 'a', 'Already in review'), step(2, 'b', 'Try the installer'), step(3, 'c', 'Old task', true), step(4, 'gone', 'Unknown session'), { ...step(5, 'b', 'Not accepted'), state: 'pending' }],
+      },
+    });
+    render(<><NextUp /><Overlays /></>);
+  }
+
+  afterEach(() => {
+    useUi.setState({ settings: null, missions: [], sessions: { loaded: false, items: [] }, savedDraftSessions: [], memory: { ...useUi.getState().memory, memories: [] } });
+    vi.clearAllMocks();
+  });
+
+  it('puts reviews first and resumes a known unfinished session from search without sending', () => {
+    show();
+    expect(titles()).toEqual(['Tidy the workspace', 'Check copy', 'Memory suggestions']);
+    fireEvent.click(screen.getByRole('button', { name: 'See all 4' }));
+    expect(bar()).toHaveProperty('value', '! ');
+    fireEvent.change(bar(), { target: { value: '! dark' } });
+    expect(document.querySelector('.finder-list')?.textContent).not.toContain('Tidy the workspace');
+    fireEvent.change(bar(), { target: { value: '! installer dark' } });
+    expect(screen.getByText('Try the installer')).toBeTruthy();
+    fireEvent.keyDown(bar(), { key: 'Enter' });
+    expect(openSession).toHaveBeenCalledExactlyOnceWith('b', true);
+    expect(act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Check copy'));
+    expect(revealMission).toHaveBeenCalledWith(3);
+    fireEvent.click(screen.getByText('Memory suggestions'));
+    expect(showMemory).toHaveBeenCalledWith('review');
+  });
+
+  it('leaves out handoffs and memory decisions when memory is off', () => {
+    show(false);
+    expect(titles()).toEqual(['Tidy the workspace', 'Check copy']);
+  });
+
+  it('recovers a closed session draft even with memory off, without showing the draft text', () => {
+    useUi.setState({ savedDraftSessions: ['removed', 'b'] });
+    show(false);
+    fireEvent.click(screen.getByText('Unsent draft'));
+    expect(openSession).toHaveBeenCalledExactlyOnceWith('b');
   });
 });
 

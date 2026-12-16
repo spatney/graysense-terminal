@@ -452,6 +452,23 @@
   overflow-wrap: anywhere;
 }
 
+.mem-next {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-5);
+  overflow-wrap: anywhere;
+}
+
+.mem-next b {
+  color: var(--accent);
+  margin-right: var(--space-2);
+  font-weight: 600;
+}
+
+.mem-detail .mem-next {
+  margin-bottom: var(--space-7);
+}
+
 .mem-text.mem-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;

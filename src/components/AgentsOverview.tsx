@@ -5,6 +5,7 @@ import { ago, duration, human, plural } from '../lib/format';
 import { focusComposer, useUi } from '../lib/store';
 import { used } from '../lib/tips';
 import type { BayDto, Level } from '../lib/types';
+import { goToRequest } from '../lib/waiting';
 import { Icon, Modal, Seg } from './ui';
 
 type Filter = 'all' | 'needs' | 'working' | 'idle';
@@ -101,6 +102,7 @@ export function AgentsOverview({ onClose }: { onClose: () => void }) {
   const count = (f: Filter) => agents.filter(SHOWS[f]).length;
   const go = (b: BayDto) => {
     onClose();
+    if (needs(b)) return goToRequest(b.id);
     void focusBay(b.id);
     focusComposer(b.id);
   };

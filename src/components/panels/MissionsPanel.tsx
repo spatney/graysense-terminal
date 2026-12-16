@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { act, goTo, openSession, pickFolder } from '../../lib/api';
 import { startMissionDrag, useDrag } from '../../lib/drag';
 import { ago, baseName } from '../../lib/format';
-import { useUi } from '../../lib/store';
+import { toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
 import { PageHead, usePageNarrow } from '../PageHead';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
@@ -557,6 +557,7 @@ export function MissionsPanel() {
   const missions = useUi((s) => s.missions);
   const bays = useUi((s) => s.bays);
   const focusedId = useUi((s) => s.app?.focused ?? null);
+  const reveal = useUi((s) => s.revealMission);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [hintSeen, setHintSeen] = useState(() => readPref(HINT_KEY) === '1');
   const [fresh, setFresh] = useState<number | null>(null);
@@ -579,6 +580,31 @@ export function MissionsPanel() {
   const focusedAgent = bays.find((b) => b.id === focusedId && b.kind === 'agent' && !b.agent?.status.busy) ?? null;
 
   useEffect(() => writePref(COLLAPSED_KEY, JSON.stringify([...collapsed])), [collapsed]);
+
+  useEffect(() => {
+    if (reveal == null) return;
+    const m = missions.find((m) => m.id === reveal);
+    if (!m) {
+      useUi.setState({ revealMission: null });
+      return toast('info', 'That mission is no longer on the board.');
+    }
+    if (narrow && collapsed.has(m.status)) {
+      const next = new Set(collapsed);
+      next.delete(m.status);
+      setCollapsed(next);
+      return;
+    }
+    if (!narrow && m.status === 'done' && !allDone) {
+      setAllDone(true);
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLElement>(`[data-msn-card="${reveal}"]`)?.focus();
+      setFresh(reveal);
+      useUi.setState({ revealMission: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reveal, missions, narrow, collapsed, allDone]);
 
   useEffect(() => {
     if (fresh == null) return;

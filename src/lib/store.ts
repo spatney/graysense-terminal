@@ -78,6 +78,8 @@ interface UiState {
   overlay: Overlay | null;
   /** Unsent text per bay (kept when switching bays). */
   drafts: Record<BayId, string>;
+  /** Session ids only, newest first; the draft itself stays in local storage until reopened. */
+  savedDraftSessions: string[];
   dock: Record<BayId, DockState>;
   /** Memory to scroll to and highlight in the Memory panel. */
   revealMemory: number | null;
@@ -85,6 +87,8 @@ interface UiState {
   revealEdit: boolean;
   /** Ask the missions panel to focus its capture box. */
   captureTick: number;
+  /** Open the mission board at a particular card. */
+  revealMission: number | null;
   /** Focus a bay's composer (bumped to re-trigger). */
   focusTick: Record<BayId, number>;
   /** A waiting prompt to scroll to and give the keyboard (Ctrl+Shift+A, the sidebar). */
@@ -162,10 +166,12 @@ export const useUi = create<UiState>(() => ({
   toasts: [],
   overlay: null,
   drafts: {},
+  savedDraftSessions: [],
   dock: {},
   revealMemory: null,
   revealEdit: false,
   captureTick: 0,
+  revealMission: null,
   focusTick: {},
   promptTick: null,
   drawer: {},

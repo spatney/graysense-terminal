@@ -255,8 +255,8 @@ pub enum Item {
     Subagent(SubagentCard),
     /// Something was saved to memory from this conversation (with Undo).
     Memory { ids: Vec<crate::memory::MemoryId>, text: String, learned: bool, undone: bool },
-    /// Memories that were attached to the user's last prompt.
-    Recall { entries: Vec<(crate::memory::MemoryId, String)> },
+    /// Memories attached to a prompt or found by the agent.
+    Recall { entries: Vec<crate::memory::Recall> },
 }
 
 impl Item {
@@ -475,8 +475,7 @@ pub struct AgentView {
     pub incognito: bool,
     /// Project this agent works in (memory scope).
     pub project: crate::memory::Project,
-    /// Memories given to this agent when it started (id, text at the time).
-    pub memory_used: Vec<(crate::memory::MemoryId, String)>,
+    pub memory_used: HashSet<crate::memory::MemoryId>,
     /// Transcript items the memory curator has already read.
     pub learn_cursor: usize,
     /// When to run the curator next (debounced after a turn finishes).
@@ -678,7 +677,7 @@ impl AgentView {
             granted: Default::default(),
             incognito: false,
             project,
-            memory_used: Vec::new(),
+            memory_used: HashSet::new(),
             learn_cursor: 0,
             learn_due: None,
             approval_log: Vec::new(),
@@ -718,6 +717,30 @@ impl AgentView {
 
     pub fn notice(&mut self, level: Level, text: impl Into<String>) {
         self.push(Item::Notice { level, text: text.into() });
+    }
+
+    pub fn recalled(&mut self, entries: Vec<crate::memory::Recall>) {
+        self.memory_used.extend(entries.iter().map(|e| e.id));
+        // A prompt can include notes, automatic matches and several agent lookups.
+        for item in self.items.iter_mut().rev() {
+            match item {
+                Item::User { .. } => break,
+                Item::Recall { entries: existing } => {
+                    for entry in entries {
+                        if let Some(prev) = existing.iter_mut().find(|e| e.id == entry.id) {
+                            if prev.text != entry.text || prev.next != entry.next {
+                                *prev = entry;
+                            }
+                        } else {
+                            existing.push(entry);
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.push(Item::Recall { entries });
     }
 
     /// Echo a locally-sent prompt immediately; the runtime's `user.message` is de-duplicated.
@@ -1663,6 +1686,20 @@ mod tests {
     }
 
     #[test]
+    fn one_memory_list_per_message_includes_later_lookups_without_duplicates() {
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
+        let recall = |id| crate::memory::Recall { id, kind: "fact", text: format!("Fact {id}"), next: None, reason: "Looked up by Copilot".into() };
+        v.apply(&ev("1", "user.message", json!({ "content": "First task" })));
+        v.recalled(vec![recall(1)]);
+        v.recalled(vec![recall(1), recall(2)]);
+        v.apply(&ev("2", "user.message", json!({ "content": "Second task" })));
+        v.recalled(vec![recall(2)]);
+        let lists: Vec<_> = v.items.iter().filter_map(|i| if let Item::Recall { entries } = i { Some(entries.len()) } else { None }).collect();
+        assert_eq!(lists, [2, 1]);
+        assert_eq!(v.memory_used.len(), 2);
+    }
+
+    #[test]
     fn reading_the_history_again_restores_what_was_missed_and_keeps_memory_chips() {
         let history = [
             ev("1", "user.message", json!({ "content": "Fix the build" })),
@@ -1674,7 +1711,7 @@ mod tests {
         let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
         v.apply(&history[0]);
         // What Graysense gave the agent with the first message...
-        v.push(Item::Recall { entries: vec![(7, "Build with pnpm".into())] });
+        v.recalled(vec![crate::memory::Recall { id: 7, kind: "procedure", text: "Build with pnpm".into(), next: None, reason: "Pinned".into() }]);
         // ...and the answer to it was missed.
         for e in &history[2..] {
             v.apply(e);

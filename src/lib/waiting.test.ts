@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useUi } from './store';
-import type { AppDto, BayDto, ItemDto } from './types';
+import type { AppDto, BayDto, ItemDto, Settings } from './types';
 import { nextWaiting, waitingPrompts } from './waiting';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
@@ -26,6 +26,7 @@ function inPrompt(at: string) {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  useUi.setState({ settings: null });
   vi.mocked(invoke).mockClear();
 });
 
@@ -61,5 +62,13 @@ describe('what needs you', () => {
     useUi.setState({ bays: [agent(1)], transcripts: { 1: [user, approval(false)] }, promptTick: null });
     expect(nextWaiting()).toBe(false);
     expect(useUi.getState().promptTick).toBeNull();
+  });
+
+  it('leaves a page even when the waiting prompt is in the already focused session', () => {
+    workspace(1);
+    useUi.setState({ settings: { side_panel: 'missions' } as Settings });
+    expect(nextWaiting()).toBe(true);
+    expect(useUi.getState().settings?.side_panel).toBe('hidden');
+    expect(useUi.getState().promptTick).toMatchObject({ bay: 1, index: 1 });
   });
 });

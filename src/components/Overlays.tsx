@@ -3,6 +3,7 @@ import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, go
 import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
+import { type NextItem, NextItemLabel, useNextUp } from './NextUp';
 import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
 import { useImageUrl } from '../lib/images';
 import { focusComposer, openOverlay, type Overlay, setDock, setDraft, toast, useUi } from '../lib/store';
@@ -482,11 +483,18 @@ function scrollHot(list: HTMLElement | null) {
 
 // ------------------------------------------------------------------ command bar
 
-/** What a query asks for: `>` commands, `@` open and past sessions, `#` files; anything else, all of it. */
-export function parseQuery(raw: string): { mode: 'all' | 'commands' | 'sessions' | 'files'; q: string } {
-  const m = /^\s*([>@#])\s*/.exec(raw);
-  if (!m) return { mode: 'all', q: raw.trim() };
-  return { mode: m[1] === '>' ? 'commands' : m[1] === '@' ? 'sessions' : 'files', q: raw.slice(m[0].length).trim() };
+const SEARCH_MODES = [
+  { mode: 'all', label: 'All', prefix: '', icon: 'search' },
+  { mode: 'next', label: 'Next up', prefix: '!', icon: 'checklist' },
+  { mode: 'sessions', label: 'Sessions', prefix: '@', icon: 'list-flat' },
+  { mode: 'files', label: 'Files', prefix: '#', icon: 'file' },
+  { mode: 'commands', label: 'Commands', prefix: '>', icon: 'terminal-cmd' },
+] as const;
+
+export function parseQuery(raw: string): { mode: (typeof SEARCH_MODES)[number]['mode']; q: string } {
+  const query = raw.trim();
+  const match = SEARCH_MODES.find((m) => m.prefix && query.startsWith(m.prefix));
+  return { mode: match?.mode ?? 'all', q: match ? query.slice(match.prefix.length).trimStart() : query };
 }
 
 const RECENT_KEY = 'gs-recent-commands';
@@ -519,14 +527,7 @@ export function rankCommands(all: Command[], q: string, recent: string[]): Comma
     .map((x) => x.c);
 }
 
-type Entry = { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'hit'; h: SearchHit };
-
-const SEARCH_MODES = [
-  { mode: 'all', label: 'All', prefix: '' },
-  { mode: 'sessions', label: 'Sessions', prefix: '@' },
-  { mode: 'files', label: 'Files', prefix: '#' },
-  { mode: 'commands', label: 'Commands', prefix: '>' },
-] as const;
+type Entry = { kind: 'next'; item: NextItem } | { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'hit'; h: SearchHit };
 
 /**
  * One bar for everything (Ctrl+K): open sessions, notes, past sessions, files and commands. `>`
@@ -541,6 +542,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const home = useUi((s) => s.app?.home);
   const focusedAgent = useUi((s) => s.bays.find((b) => b.id === s.app?.focused && b.kind === 'agent')?.id ?? null);
   const memories = useUi((s) => s.memory.memories);
+  const nextUp = useNextUp();
   const commands = useCommands();
   const [recent] = useState(recentCommands);
   const input = useRef<HTMLInputElement>(null);
@@ -548,7 +550,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   useEffect(() => used('bar'), []);
 
   useEffect(() => {
-    if (mode === 'commands') return setHits([]);
+    if (mode === 'commands' || mode === 'next') return setHits([]);
     let live = true;
     const t = window.setTimeout(
       () =>
@@ -567,10 +569,23 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
     const out: { title: string; entries: Entry[] }[] = [];
     const add = (title: string, entries: Entry[]) => entries.length > 0 && out.push({ title, entries });
     const cmd = (cs: Command[]): Entry[] => cs.map((c) => ({ kind: 'command', c }));
-    const hit = (kind: SearchHit['kind']): Entry[] => hits.filter((h) => h.kind === kind).map((h) => ({ kind: 'hit', h }));
+    const featured = new Set<string>();
+    const hit = (kind: SearchHit['kind']): Entry[] => hits
+      .filter((h) => h.kind === kind && !(h.kind === 'session' && h.sessionId && featured.has(h.sessionId)))
+      .map((h) => ({ kind: 'hit', h }));
     const tabs = commands.filter((c) => c.group === 'Tabs');
     // Past sessions come from the index, with what was said in them.
     const others = commands.filter((c) => c.group !== 'Tabs' && c.group !== 'Sessions');
+    if (mode === 'next' || (mode === 'all' && !q)) {
+      const words = q.toLowerCase().split(/\s+/);
+      const work = mode === 'next' ? nextUp.filter((item) => {
+        const text = `${item.title} ${item.detail} ${item.action}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      }) : nextUp.slice(0, 3);
+      add(mode === 'next' ? '' : 'Next up', work.map((item) => ({ kind: 'next', item })));
+      if (mode === 'next') return out;
+      for (const item of work) if (item.session) featured.add(item.session);
+    }
     if (mode === 'commands') {
       if (q) add('', cmd(rankCommands(others, q, recent).slice(0, 50)));
       else {
@@ -595,7 +610,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
       add('Commands', cmd(q ? rankCommands(others, q, recent).slice(0, 5) : []));
     }
     return out;
-  }, [commands, hits, memories, mode, q, recent]);
+  }, [commands, hits, memories, mode, q, recent, nextUp]);
   const entries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
 
   const open = async (h: SearchHit, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {
@@ -614,7 +629,8 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
     const en = entries[i];
     if (!en) return;
     onClose();
-    if (en.kind === 'command') {
+    if (en.kind === 'next') en.item.open();
+    else if (en.kind === 'command') {
       if (en.c.group !== 'Tabs') ranCommand(en.c.id);
       en.c.run();
     } else if (en.kind === 'note') {
@@ -634,6 +650,13 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const row = (en: Entry, i: number) => {
     const cls = `finder-item ${i === hot ? 'hot' : ''}`;
     const pick = { onPointerMove: () => setHot(i), onClick: (e: React.MouseEvent) => run(i, e) };
+    if (en.kind === 'next') {
+      return (
+        <button key={en.item.key} type="button" className={`${cls} next-item`} {...pick}>
+          <NextItemLabel item={en.item} />
+        </button>
+      );
+    }
     if (en.kind === 'command') {
       const c = en.c;
       return (
@@ -684,14 +707,14 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   };
 
   let at = 0;
-  const empty =
-    mode === 'commands' ? 'No matching commands.' : !status?.built && mode !== 'sessions' ? 'Indexing sessions and files…' : q ? 'Nothing matches.' : mode === 'files' ? 'No files yet.' : 'Type to search.';
+  const empty = mode === 'next' ? (q ? 'No matching work.' : 'All caught up. Requests, reviews and unfinished sessions appear here.')
+    : mode === 'commands' ? 'No matching commands.' : !status?.built && mode !== 'sessions' ? 'Indexing sessions and files…' : q ? 'Nothing matches.' : mode === 'files' ? 'No files yet.' : 'Type to search.';
   return (
-    <Modal onClose={onClose} className="finder" width={660}>
+    <Modal onClose={onClose} className="finder" width={660} labelledBy="finder-title">
       <div className="finder-input">
-        <Icon name={mode === 'commands' ? 'terminal-cmd' : mode === 'sessions' ? 'list-flat' : mode === 'files' ? 'file' : 'search'} />
-        <input ref={input} autoFocus value={query} placeholder="Search sessions, notes, files and commands" aria-label="Search or run a command" onChange={(e) => updateQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
-        {status?.building && mode !== 'commands' && <span className="spinner sm" data-tip="Updating the index" />}
+        <Icon name={SEARCH_MODES.find((m) => m.mode === mode)!.icon} />
+        <input id="finder-title" ref={input} autoFocus value={query} placeholder="Search sessions, notes, files and commands" aria-label="Search or run a command" onChange={(e) => updateQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
+        {status?.building && mode !== 'commands' && mode !== 'next' && <span className="spinner sm" data-tip="Updating the index" />}
       </div>
       <div className="finder-modes" role="group" aria-label="Search in">
         {SEARCH_MODES.map((m) => (
@@ -936,7 +959,7 @@ const SHEET: [string, [string[], string][]][] = [
   [
     'General',
     [
-      [['Ctrl', 'K'], 'Search everything: > commands, @ sessions, # files'],
+      [['Ctrl', 'K'], 'Search: ! next up, > commands, @ sessions, # files'],
       [['Ctrl', 'Shift', 'P'], 'Commands'],
       [['Ctrl', '/'], 'Keyboard shortcuts'],
       [['Ctrl', 'Shift', 'B'], 'Show or hide the sidebar'],

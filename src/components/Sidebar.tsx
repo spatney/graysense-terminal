@@ -4,6 +4,7 @@ import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
 import { useDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
 import { plural } from '../lib/format';
+import { needsReview } from '../lib/notes';
 import { openOverlay, useUi } from '../lib/store';
 import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
@@ -83,7 +84,7 @@ function SettingsButton({ active, rail = false }: { active: boolean; rail?: bool
 /** What a page's item says at its end: missions to review, memories to look at, learning. */
 function usePageBadges() {
   const missions = useUi((s) => s.missions.filter((m) => m.status === 'review').length);
-  const review = useUi((s) => s.memory.memories.filter((m) => m.kind !== 'note' && (m.state === 'pending' || m.proposal != null)).length);
+  const review = useUi((s) => s.memory.memories.filter(needsReview).length);
   const learning = useUi((s) => s.memory.learning > 0);
   return { missions, review, learning };
 }
@@ -137,7 +138,7 @@ function SidebarFull() {
           </div>
           <TerminalButton />
         </div>
-        <button type="button" className="sb-item" data-tip="Search sessions, notes, files and commands" data-keys="Ctrl+K" onClick={() => openOverlay({ kind: 'search' })}>
+        <button type="button" className="sb-item" data-tip="See what's next or search sessions, notes, files and commands" data-keys="Ctrl+K" onClick={() => openOverlay({ kind: 'search' })}>
           <Icon name="search" />
           <span>Search</span>
         </button>

@@ -81,5 +81,16 @@ describe('drafts across restarts', () => {
     expect(Object.keys(saved).sort()).toEqual(['f:c:\\code\\app#2', 'home', 's:later']);
     expect(saved['s:later'].text).toBe('for when it reopens, edited');
     expect(saved['f:c:\\code\\app#2'].text).toBe('set up the project');
+
+    // Close and reopen before the debounce timer runs. Neither the last edit nor a clear is lost.
+    useUi.setState((s) => ({ drafts: { ...s.drafts, 4: 'Just edited' } }));
+    useUi.setState({ bays: [] });
+    expect(useUi.getState().savedDraftSessions).toContain('later');
+    useUi.setState({ bays: [agent(5, 'C:\\x', { sessionId: 'later', resumable: true })] });
+    expect(useUi.getState().drafts[5]).toBe('Just edited');
+    useUi.setState({ drafts: { 5: '' } });
+    useUi.setState({ bays: [] });
+    expect(useUi.getState().savedDraftSessions).not.toContain('later');
+    vi.advanceTimersByTime(600);
   });
 });

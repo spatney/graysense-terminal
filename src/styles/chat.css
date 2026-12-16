@@ -1,5 +1,44 @@
 /* ------------------------------------------------------------------ agent bay */
 
+.mission-review {
+  flex: none;
+  max-height: 30%;
+  overflow-y: auto;
+  background: var(--ok-soft);
+}
+
+.mission-review-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 7px 16px;
+}
+
+.mission-review-row .bay-crumb {
+  margin-right: auto;
+  gap: var(--space-4);
+  color: var(--text-dim);
+}
+
+.mission-review-row .bay-crumb b,
+.mission-review-row .bay-crumb .codicon {
+  flex: none;
+  color: var(--ok);
+  font-weight: 600;
+}
+
+@container pane (max-width: 520px) {
+  .mission-review-row {
+    padding-inline: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .mission-review-row .bay-crumb {
+    flex-basis: 100%;
+  }
+}
+
 .agent {
   position: relative;
   flex: 1;
@@ -549,13 +588,15 @@
 
 .handoff-next {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-3);
+  justify-content: flex-end;
   min-width: 0;
 }
 
 .handoff-next > span {
-  flex: 1;
+  flex: 1 1 260px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -741,7 +782,7 @@ button.memory-chip:hover {
   align-items: flex-start;
   gap: var(--space-4);
   min-width: 0;
-  padding: 4px 6px 4px 10px;
+  padding: 8px 6px 8px 12px;
   border-radius: 6px;
   font-size: var(--fs-5);
   color: var(--text);
@@ -758,11 +799,29 @@ button.memory-chip:hover {
   font-size: 13px;
 }
 
-.recall-text {
+.recall-copy {
   flex: 1;
   min-width: 0;
-  white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
   overflow-wrap: anywhere;
+}
+
+.recall-reason {
+  color: var(--accent);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.recall-copy .link-btn {
+  font-size: var(--fs-4);
+  text-align: left;
+}
+
+.recall-text {
+  white-space: pre-wrap;
 }
 
 .recall-list li.gone .recall-text {
@@ -783,6 +842,17 @@ button.memory-chip:hover {
   align-items: center;
   gap: var(--space-1);
   margin-top: -2px;
+}
+
+@container chat (max-width: 360px) {
+  .recall-list li {
+    flex-wrap: wrap;
+  }
+
+  .recall-actions {
+    flex-basis: 100%;
+    padding-left: 22px;
+  }
 }
 
 /* ------------------------------------------------------------------ work log */
@@ -2831,6 +2901,43 @@ button.file-chip:hover {
   white-space: normal;
 }
 
+.hero-next {
+  margin-top: var(--space-9);
+}
+
+.hero-next header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.hero-next h2 {
+  margin: 0;
+  font-size: var(--fs-7);
+  font-weight: 600;
+}
+
+.hero-next header .link-btn {
+  font-size: var(--fs-4);
+}
+
+.hero-next .next-item:hover {
+  background: var(--hover);
+}
+
+@container chat (max-height: 620px) {
+  .hero-next {
+    margin-top: var(--space-7);
+  }
+
+  .hero-next .next-item {
+    padding-block: var(--space-2);
+  }
+}
+
 .hero-starts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3030,6 +3137,7 @@ button.file-chip:hover {
 }
 
 @container chat (max-height: 380px) {
+  .hero-next,
   .hero-starts {
     display: none;
   }

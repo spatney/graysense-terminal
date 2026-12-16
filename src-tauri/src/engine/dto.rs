@@ -206,13 +206,6 @@ pub fn status_dto(s: &Status) -> StatusDto {
 // ------------------------------------------------------------------ transcript items
 
 #[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct IdText {
-    pub id: u64,
-    pub text: String,
-}
-
-#[derive(Serialize, Clone)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ItemDto {
     User { text: String, files: Vec<String>, took: Option<u64>, event_id: Option<String>, tokens: u64 },
@@ -227,7 +220,7 @@ pub enum ItemDto {
     Notice { level: &'static str, text: String },
     Subagent { name: String, description: String, done: Option<bool>, tools: u32, current: Option<String> },
     Memory { ids: Vec<u64>, text: String, learned: bool, undone: bool },
-    Recall { entries: Vec<IdText> },
+    Recall { entries: Vec<crate::memory::Recall> },
 }
 
 #[derive(Serialize, Clone)]
@@ -475,7 +468,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
         Item::Notice { level, text } => ItemDto::Notice { level: level_str(*level), text: text.clone() },
         Item::Subagent(s) => ItemDto::Subagent { name: s.name.clone(), description: s.description.clone(), done: s.done, tools: s.tools, current: s.current.clone() },
         Item::Memory { ids, text, learned, undone } => ItemDto::Memory { ids: ids.clone(), text: text.clone(), learned: *learned, undone: *undone },
-        Item::Recall { entries, .. } => ItemDto::Recall { entries: entries.iter().map(|(id, text)| IdText { id: *id, text: text.clone() }).collect() },
+        Item::Recall { entries } => ItemDto::Recall { entries: entries.clone() },
     }
 }
 
@@ -551,7 +544,7 @@ pub fn fingerprint(item: &Item) -> u64 {
             undone.hash(&mut h);
             hash_str(&mut h, text);
         }
-        Item::Recall { entries, .. } => entries.len().hash(&mut h),
+        Item::Recall { entries } => entries.hash(&mut h),
     }
     h.finish()
 }
@@ -1093,6 +1086,9 @@ pub struct MemoryDto {
     pub project: Option<String>,
     pub project_name: Option<String>,
     pub text: String,
+    /// Only the current summary for a session can offer a next step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
     pub state: &'static str,
     pub origin: &'static str,
     pub confidence: f32,
@@ -1173,7 +1169,7 @@ pub fn parse_kind(s: &str) -> Option<Kind> {
     }
 }
 
-pub fn memory_dto(m: &Memory, now: i64) -> MemoryDto {
+pub fn memory_dto(m: &Memory, now: i64, current_episode: bool) -> MemoryDto {
     let project = match &m.scope {
         Scope::Global => None,
         Scope::Project(key) => Some(key.clone()),
@@ -1185,6 +1181,7 @@ pub fn memory_dto(m: &Memory, now: i64) -> MemoryDto {
         project_name: project.as_deref().map(|k| std::path::Path::new(k).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| k.to_owned())),
         project,
         text: m.text.clone(),
+        next: if current_episode || m.state == MemState::Pending { m.next.clone() } else { None },
         state: match m.state {
             MemState::Active => "active",
             MemState::Pending => "pending",

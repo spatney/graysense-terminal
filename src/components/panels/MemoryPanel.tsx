@@ -1,6 +1,7 @@
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act, learnsIn, openSession, setProjectLearning, showSettings, tryAct } from '../../lib/api';
 import { ago, agoLong, baseName, plural } from '../../lib/format';
+import { needsReview as isReview } from '../../lib/notes';
 import { type MemoryTab, setMemoryTab, toast, useUi } from '../../lib/store';
 import type { MemoryDto, MemoryKind, MemoryStateDto, Settings } from '../../lib/types';
 import { PageHead, PageTabs, usePageNarrow } from '../PageHead';
@@ -93,7 +94,6 @@ let lastFilter: Filter = 'all';
 // ------------------------------------------------------------------ helpers
 
 const focusedAgent = (s: UiState) => s.bays.find((b) => b.id === s.app?.focused)?.agent ?? null;
-const isReview = (m: MemoryDto) => m.state === 'pending' || (m.state === 'active' && m.proposal != null);
 const isKnowledge = (m: MemoryDto) => m.kind === 'preference' || m.kind === 'fact' || m.kind === 'procedure';
 const canPin = (m: MemoryDto) => m.state === 'active' && m.kind !== 'rule';
 const canEdit = (m: MemoryDto) => m.state !== 'archived' && m.kind !== 'rule';
@@ -139,7 +139,7 @@ function sortFor(f: Filter, list: MemoryDto[]): MemoryDto[] {
 }
 
 function searchText(m: MemoryDto): string {
-  return [m.text, m.proposal ?? '', m.projectName ?? '', ...m.sources.map((s) => s.title ?? ''), ...m.commands].join('\n').toLowerCase();
+  return [m.text, m.next ?? '', m.proposal ?? '', m.projectName ?? '', ...m.sources.map((s) => s.title ?? ''), ...m.commands].join('\n').toLowerCase();
 }
 
 function cleanQuote(q: string | null | undefined): string | null {
@@ -493,12 +493,6 @@ export function MemoryPanel() {
     }
   }, []);
 
-  // Accept everything waiting for review (never notes).
-  const acceptAll = () => {
-    const ids = items.map((m) => m.id);
-    void Promise.all(ids.map((id) => act({ type: 'memoryAccept', id }))).then(() => toast('ok', `Accepted ${plural(ids.length, 'suggestion')}`));
-  };
-
   const pageKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (tab === 'learned' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
@@ -572,6 +566,8 @@ export function MemoryPanel() {
       </div>
     );
   } else if (tab === 'review') {
+    const batch = items.filter((m) => m.kind !== 'rule' && m.proposal !== '').map((m) => m.id);
+    const individual = batch.length < items.length;
     body = (
       <div ref={bodyRef} className={`pg-body${dim}`}>
         <div className="pg-col pg-review">
@@ -579,11 +575,13 @@ export function MemoryPanel() {
           {items.length > 0 && (
             <div className="pg-note">
               <Icon name="info" />
-              <span className="grow">{note}</span>
-              <button type="button" className="btn sm" data-tip="Accept every suggestion" onClick={acceptAll}>
-                <Icon name="check-all" />
-                Accept all
-              </button>
+              <span className="grow">{individual ? 'Decide on approval rules and deletions individually.' : note}</span>
+              {batch.length > 0 && (
+                <button type="button" className="btn sm" disabled={draft?.id != null && batch.includes(draft.id)} onClick={() => void act({ type: 'memoryAcceptAll', ids: batch })}>
+                  <Icon name="check-all" />
+                  {individual ? `Accept ${plural(batch.length, 'suggestion')}` : 'Accept all'}
+                </button>
+              )}
             </div>
           )}
           {list}
@@ -727,6 +725,7 @@ function MemoryDetail({ m, now, onAction, editor }: { m: MemoryDto; now: number;
       ) : (
         <>
           <p className="mem-detail-text selectable">{m.text}</p>
+          {m.next && <p className="mem-next selectable"><b>Next step</b> {m.next}</p>}
           {!archived && isReview(m) && <ReviewLink m={m} />}
           <div className="mem-detail-actions">
             {archived ? (
@@ -1207,6 +1206,7 @@ const MemoryCard = memo(function MemoryCard({
         >
           {update && <p className={`mem-text mem-old${clamp}`}>{m.text}</p>}
           <p className={`mem-text${clamp}`}>{update ? m.proposal : m.text}</p>
+          {m.next && <p className="mem-next"><b>Next step</b> {m.next}</p>}
         </div>
         {quote && <blockquote className="mem-quote">{quote}</blockquote>}
 

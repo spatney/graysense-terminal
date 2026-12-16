@@ -830,7 +830,7 @@ impl Core {
         }
         if report.review > 0 {
             let n = report.review;
-            self.toast_with(Level::Info, format!("Merging left {n} change{} for you to review", if n == 1 { "" } else { "s" }), Some(("Review".into(), json!({ "type": "setSide", "panel": "memory" }))));
+            self.toast_with(Level::Info, format!("Merging left {n} change{} for you to review", if n == 1 { "" } else { "s" }), Some(("Review".into(), json!({ "type": "reviewMemory" }))));
         }
         self.dirty.memory = true;
     }

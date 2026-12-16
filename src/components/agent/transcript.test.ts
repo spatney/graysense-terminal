@@ -305,7 +305,11 @@ describe('what an agent was given from memory', () => {
   };
   const items: ItemDto[] = [
     { type: 'user', text: 'start the api', files: [] },
-    { type: 'recall', entries: [{ id: 1, text: 'The API listens on port 8080' }, { id: 2, text: 'Tests need Docker' }, { id: 3, text: 'Uses yarn' }] },
+    { type: 'recall', entries: [
+      { id: 1, kind: 'fact', text: 'The API listens on port 8080', reason: 'Matched “api”' },
+      { id: 2, kind: 'fact', text: 'Tests need Docker', reason: 'Pinned' },
+      { id: 3, kind: 'fact', text: 'Uses yarn', reason: 'Looked up by Copilot' },
+    ] },
     { type: 'assistant', text: 'Started.', done: true },
   ];
   const tips = (tip: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-tip="${tip}"]`));
@@ -342,6 +346,16 @@ describe('what an agent was given from memory', () => {
     expect(act).toHaveBeenCalledWith({ type: 'memoryPin', id: 2, pinned: false });
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(act).toHaveBeenCalledWith({ type: 'memoryRestore', id: 3 });
+  });
+
+  it('explains the actual snapshot, not a later edit to the memory', () => {
+    useUi.setState((s) => ({ memory: { ...s.memory, memories: [memory(1, 'The API now uses port 3000')] } }));
+    render(createElement(Transcript, { bay, items, visible: true }));
+    fireEvent.click(screen.getByRole('button', { name: /Used 3 memories/ }));
+    expect(screen.getByText('Matched “api”')).toBeTruthy();
+    expect(screen.getByText('The API listens on port 8080')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Show current version/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wrong or outdated' })).toBeNull();
   });
 });
 
@@ -382,6 +396,13 @@ describe('where a resumed session left off', () => {
     expect(useUi.getState().drafts[4]).toBe('Add a regression test for the token refresh\n\nand keep the old flow');
     expect(useUi.getState().focusTick[4]).toBe(1);
     expect(act).toHaveBeenCalledWith({ type: 'handoffDismiss', bay: 4 });
+  });
+
+  it('clears a completed next step without writing or sending a message', () => {
+    render(createElement(Transcript, { bay: resumed(handoff), items, visible: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear next step' }));
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'handoffDismiss', bay: 4, complete: true });
+    expect(useUi.getState().drafts[4]).toBe('and keep the old flow');
   });
 
   it('only summarises finished work, and stays out of the way while the agent works', () => {

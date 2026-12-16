@@ -385,7 +385,7 @@ export interface MemoryItem {
 }
 export interface RecallItem {
   type: 'recall';
-  entries: { id: number; text: string }[];
+  entries: { id: number; kind: MemoryKind; text: string; next?: string; reason: string }[];
 }
 
 export type ItemDto =
@@ -464,6 +464,8 @@ export interface MemoryDto {
   project: string | null;
   projectName: string | null;
   text: string;
+  /** Unfinished work, only on the current session summary or one awaiting review. */
+  next?: string;
   state: 'active' | 'pending' | 'archived';
   origin: 'user' | 'learned' | 'agent';
   confidence: number;
@@ -920,7 +922,7 @@ export type Action =
   | { type: 'worktreePublish'; bay: BayId; message?: string }
   /** Start a session that hasn't had a message over in a worktree of its own; returns the new bay. */
   | { type: 'startInWorktree'; bay: BayId }
-  | { type: 'handoffDismiss'; bay: BayId }
+  | { type: 'handoffDismiss'; bay: BayId; complete?: boolean }
   | { type: 'reply'; bay: BayId; index: number; reply: Reply }
   | { type: 'forgetMemories'; bay: BayId; index: number }
   | { type: 'closeCanvas'; bay: BayId; instance: string }
@@ -934,7 +936,7 @@ export type Action =
   | { type: 'openPath'; path: string }
   | { type: 'revealPath'; path: string }
   | { type: 'openInVsCode'; path: string; line?: number }
-  | { type: 'resumeSession'; id: string }
+  | { type: 'resumeSession'; id: string; handoff?: boolean }
   | { type: 'renameSession'; id: string; name: string }
   | { type: 'pinSession'; id: string; pinned: boolean }
   | { type: 'deleteSession'; id: string }
@@ -956,7 +958,7 @@ export type Action =
   | { type: 'memoryPurge'; id: number }
   | { type: 'memoryAccept'; id: number }
   | { type: 'memoryDismiss'; id: number }
-  | { type: 'memoryAcceptAll' }
+  | { type: 'memoryAcceptAll'; ids: number[] }
   | { type: 'memoryClearAll' }
   | { type: 'memoryExport'; path: string; markdown: boolean }
   | { type: 'memoryImport'; path: string }

@@ -480,7 +480,7 @@ function WorkLog({ bay, turn, agent, now, cwd }: { bay: number; turn: AgentTurn;
 
 function RecallChip({ item }: { item: RecallItem }) {
   const [open, setOpen] = useState(false);
-  const notes = useUi((s) => item.entries.filter((e) => s.memory.memories.find((m) => m.id === e.id)?.kind === 'note').length);
+  const notes = item.entries.filter((e) => e.kind === 'note').length;
   const others = item.entries.length - notes;
   const what = [notes ? plural(notes, 'note') : null, others ? plural(others, 'memory', 'memories') : null].filter(Boolean).join(' and ');
   return (
@@ -502,12 +502,18 @@ function RecallList({ item }: { item: RecallItem }) {
       {item.entries.map((e) => {
         const m = memories.find((x) => x.id === e.id);
         const live = m && m.state !== 'archived';
-        const note = m?.kind === 'note';
+        const note = e.kind === 'note';
+        const edited = live && (m.text !== e.text || m.next !== e.next);
         return (
           <li key={e.id} className={live ? undefined : 'gone'}>
             <Icon name={note ? 'bookmark' : 'lightbulb'} />
-            <span className="recall-text selectable">{live ? m.text : e.text}</span>
-            {!live && <span className="recall-status">{m?.archivedReason ?? 'No longer saved'}</span>}
+            <span className="recall-copy">
+              <span className="recall-reason">{e.reason}</span>
+              <span className="recall-text selectable">{e.text}</span>
+              {e.next && <span className="recall-text selectable">Next step: {e.next}</span>}
+              {edited && <button type="button" className="link-btn" onClick={() => revealMemory(e.id)}>Edited since · Show current version</button>}
+              {!live && <span className="recall-status">{m?.archivedReason ?? 'No longer saved'}</span>}
+            </span>
             <span className="recall-actions">
               {m && (
                 <button type="button" className="icon-btn sm" data-tip="Show in Memory" aria-label="Show in Memory" onClick={() => revealMemory(e.id)}>
@@ -523,7 +529,7 @@ function RecallList({ item }: { item: RecallItem }) {
                 <button
                   type="button"
                   className={`icon-btn sm${m.pinned ? ' active' : ''}`}
-                  data-tip={m.pinned ? 'Unpin' : 'Pin: always give agents this'}
+                  data-tip={m.pinned ? 'Unpin' : note ? 'Pin to the top of Notes' : 'Pin: always give agents this'}
                   aria-label={m.pinned ? 'Unpin' : 'Pin'}
                   aria-pressed={m.pinned}
                   onClick={() => void act({ type: 'memoryPin', id: e.id, pinned: !m.pinned })}
@@ -531,7 +537,7 @@ function RecallList({ item }: { item: RecallItem }) {
                   <Icon name={m.pinned ? 'pinned' : 'pin'} />
                 </button>
               )}
-              {live && !note && (
+              {live && !note && !edited && (
                 <button
                   type="button"
                   className="icon-btn sm"
@@ -871,10 +877,20 @@ function HandoffCard({ bayId, handoff }: { bayId: number; handoff: HandoffDto })
           </span>
           <button
             type="button"
+            className="btn sm ghost"
+            data-tip="Remove this from Next up and keep the session summary"
+            onClick={() => void act({ type: 'handoffDismiss', bay: bayId, complete: true })}
+          >
+            Clear next step
+          </button>
+          <button
+            type="button"
             className="btn sm"
             data-tip="Put this in the message box"
             onClick={() => {
-              fillDraft(bayId, next);
+              const draft = useUi.getState().drafts[bayId];
+              if (draft === next || draft?.startsWith(`${next}\n\n`)) focusComposer(bayId);
+              else fillDraft(bayId, next);
               dismiss();
             }}
           >
@@ -1111,14 +1127,14 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
   }, []);
 
   useEffect(() => {
-    const sent = (e: Event) => {
+    const latest = (e: Event) => {
       if ((e as CustomEvent).detail !== bay.id) return;
       stick.current = true;
       setAway(false);
       requestAnimationFrame(toBottom);
     };
-    window.addEventListener('gs-sent', sent);
-    return () => window.removeEventListener('gs-sent', sent);
+    window.addEventListener('gs-chat-latest', latest);
+    return () => window.removeEventListener('gs-chat-latest', latest);
   }, [bay.id]);
 
   useLayoutEffect(() => {

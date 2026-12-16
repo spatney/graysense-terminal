@@ -93,9 +93,15 @@ describe('the Memory page', () => {
     expect(screen.getByRole('tab', { name: 'Review 2' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Accept all' }));
-    expect(act).toHaveBeenCalledWith({ type: 'memoryAccept', id: 3 });
-    expect(act).toHaveBeenCalledWith({ type: 'memoryAccept', id: 4 });
-    expect(act).not.toHaveBeenCalledWith({ type: 'memoryAccept', id: 5 });
+    expect(act).toHaveBeenCalledWith({ type: 'memoryAcceptAll', ids: [3, 4] });
+  });
+
+  it('shows the proposed next step but leaves rules and deletions out of bulk review', () => {
+    show([memory(1, { kind: 'episode', state: 'pending', next: 'Verify dark mode' }), memory(2, { kind: 'rule', state: 'pending' }), memory(3, { proposal: '' })], { tab: 'review' });
+    expect(screen.getByText('Verify dark mode')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept all' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1 suggestion' }));
+    expect(act).toHaveBeenCalledWith({ type: 'memoryAcceptAll', ids: [1] });
   });
 
   it('moves between tabs, and keeps the one you were on', () => {
