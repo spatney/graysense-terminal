@@ -3,6 +3,11 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.11.1 — 2026-12-16
+
+- **The Graysense icon now matches the sidebar** in the Windows title bar, taskbar,
+  shortcuts, notifications and installer. The browser favicon and About page use it too.
+
 ## 0.11.0 — 2026-12-15
 
 - **Next up** brings waiting questions and approvals, mission reviews, memory suggestions,

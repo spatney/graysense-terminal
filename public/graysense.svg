@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.5 -1.5 27 27" stroke="#aab5ff" color="#f1f2f5">
+  <rect x="-1.5" y="-1.5" width="27" height="27" rx="6" fill="#111216" stroke="none"/>
+  <!-- The app uses just this group, inheriting stroke and color from the active theme. -->
+  <g id="mark" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 3.5h-9a8.5 8.5 0 0 0 0 17h6.5a4 4 0 0 0 4-4V12H17" stroke-width="3.2"/>
+    <path d="m8.5 9 3 3-3 3m5 0H16" stroke="currentColor" stroke-width="1.9"/>
+  </g>
+</svg>

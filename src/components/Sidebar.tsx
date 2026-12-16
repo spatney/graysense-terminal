@@ -11,7 +11,7 @@ import { nextWaiting } from '../lib/waiting';
 import { AccountButton, PerfLine } from './AccountMenu';
 import { folderSubmenu } from './folders';
 import { SessionList } from './SessionList';
-import { Icon, type MenuItem, showMenu } from './ui';
+import { BrandMark, Icon, type MenuItem, showMenu } from './ui';
 
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 420;
@@ -55,15 +55,6 @@ const PAGES: { id: PageId; icon: string; label: string; tip?: string; keys?: str
   { id: 'memory', icon: 'lightbulb-sparkle', label: 'Memory', keys: 'Ctrl+Shift+M' },
   { id: 'customize', icon: 'extensions', label: 'Customize', tip: 'MCP servers, plugins, prompts, agents and skills' },
 ];
-
-function BrandMark() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M20 3.5h-9a8.5 8.5 0 0 0 0 17h6.5a4 4 0 0 0 4-4V12H17" stroke="var(--accent)" strokeWidth="3.2" />
-      <path d="m8.5 9 3 3-3 3m5 0H16" stroke="currentColor" strokeWidth="1.9" />
-    </svg>
-  );
-}
 
 function TerminalButton({ rail = false }: { rail?: boolean }) {
   return (

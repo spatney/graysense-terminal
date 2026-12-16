@@ -180,7 +180,7 @@ $packArgs = @(
     'pack', '--packId', 'Graysense', '--packVersion', $Version, '--packDir', $app, '--mainExe', 'graysense.exe',
     '--packTitle', 'Graysense', '--packAuthors', 'Sachin Patney', '--outputDir', $OutDir, '--runtime', 'win-x64',
     '--icon', (Join-Path $root 'assets\graysense.ico'),
-    '--splashImage', (Join-Path $root 'assets\installer-splash.png'), '--splashProgressColor', '#7C8CFF',
+    '--splashImage', (Join-Path $root 'assets\installer-splash.png'), '--splashProgressColor', '#aab5ff',
     '--shortcuts', 'StartMenuRoot',
     # Installs Microsoft Edge WebView2 first on the rare Windows that lacks it.
     '--framework', 'webview2'

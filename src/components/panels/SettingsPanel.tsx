@@ -9,7 +9,7 @@ import { needsReview } from '../../lib/notes';
 import type { AppDto, MemoryDto, ModelDto, Settings, TerminalShell, ThemeId, UpdateStatus } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { PageHead } from '../PageHead';
-import { Icon, Seg, Toggle, copyText } from '../ui';
+import { BrandMark, Icon, Seg, Toggle, copyText } from '../ui';
 import { SyncCard, SyncPointer } from './SyncCard';
 
 // ------------------------------------------------------------------ plumbing
@@ -658,7 +658,7 @@ function About({ app, update, auto }: { app: AppDto; update: UpdateStatus | null
   return (
     <>
       <div className="set-about">
-        <img className="set-about-logo" src="/logo-128.png" alt="" width={44} height={44} draggable={false} />
+        <BrandMark className="set-about-logo" />
         <div className="set-about-text">
           <div className="set-about-title">
             <span className="set-about-name">Graysense</span>

@@ -348,6 +348,10 @@ npm run typecheck
 cd src-tauri; cargo test    # core tests
 ```
 
+`public/graysense.svg` is the source for the themed in-app mark and the desktop icon. After
+editing it, run `pwsh scripts\render-assets.ps1` from the repository root on Windows and commit
+the regenerated files in `assets`, `public` and `src-tauri/icons` together.
+
 `GRAYSENSE_CONFIG_DIR` points the app at another profile (settings, memory, workspace), handy for
 trying things without touching your own. `GRAYSENSE_LOG=debug` turns up logging
 (`%APPDATA%\Graysense\graysense.log`). `GRAYSENSE_SYNC_REMOTE` points sync at a folder of bare
