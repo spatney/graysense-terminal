@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { applyUpdate, fillDraft, focusComposer, focusTerminal, holdApp, type MemoryTab, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
+import { applyUpdate, focusComposer, focusTerminal, holdApp, type MemoryTab, moveDraft, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
 import { closePaneSplit, type CustomizeTab, isCustomizeTab, openBesideSplit, ownedShell, type PageId, pageOf } from './bays';
 import { plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
@@ -420,7 +420,7 @@ export async function newSession(prompt?: string, incognito = false) {
 
 export async function newAgentIn() {
   const dir = await pickFolder('Open an agent in a folder', useUi.getState().app?.defaultDir);
-  if (dir) await newAgent(dir);
+  if (dir) return newAgent(dir);
 }
 
 /** A new agent working in `dir` (`worktree`: in a worktree of its own, made from `dir`'s repository), ready to type to. */
@@ -446,21 +446,17 @@ export async function newAgentInWorktreeOf() {
 export async function startInWorktree(bay: BayId) {
   const next = await act<BayId>({ type: 'startInWorktree', bay });
   if (next == null) return;
-  const draft = next === bay ? '' : (useUi.getState().drafts[bay] ?? '');
-  if (!draft.trim()) return focusComposer(next);
-  useUi.setState((s) => {
-    const drafts = { ...s.drafts };
-    delete drafts[bay];
-    return { drafts };
-  });
-  fillDraft(next, draft);
+  moveDraft(bay, next);
+  focusComposer(next);
 }
 
-/**
- * Move an agent to another folder (`dir`, or one the user picks). A session that hasn't started
- * yet starts there instead of in a new session folder.
- */
-export async function changeFolder(bay: BayId, dir?: string) {
+/** Move an agent to another folder, or start one there from the home screen. */
+export async function changeFolder(bay: BayId | null, dir?: string) {
+  if (bay == null) {
+    const next = await (dir ? newAgent(dir) : newAgentIn());
+    if (next != null) moveDraft(0, next);
+    return;
+  }
   const s = useUi.getState();
   const b = s.bays.find((x) => x.id === bay);
   const target = dir ?? (await pickFolder('Move this session to a folder', b && !b.agent?.deferred ? b.cwd : s.app?.defaultDir));

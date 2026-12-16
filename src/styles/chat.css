@@ -32,12 +32,14 @@
 }
 
 .chat {
+  --chat-inset: clamp(12px, 4cqi, 28px);
   position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  container: chat / inline-size;
+  overflow-y: auto;
+  container: chat / size;
 }
 
 .chat-scroll {
@@ -45,6 +47,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable both-edges;
   scroll-behavior: auto;
 }
 
@@ -52,7 +55,7 @@
 .chat-pane {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: min(64px, 25cqh);
   display: flex;
   flex-direction: column;
 }
@@ -60,14 +63,8 @@
 .chat-feed {
   display: flex;
   flex-direction: column;
-  gap: var(--space-9);
-  padding: 32px 24px 36px;
-}
-
-@container chat (max-width: 520px) {
-  .chat-feed {
-    padding: 20px 14px 24px;
-  }
+  gap: var(--space-8);
+  padding: 26px max(8px, var(--chat-inset) - 10px) 32px;
 }
 
 .chat-earlier {
@@ -79,15 +76,15 @@
   left: 50%;
   bottom: 14px;
   z-index: 4;
-  transform: translateX(-50%);
+  translate: -50% 0;
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  height: 28px;
+  height: 30px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--elev);
+  border-radius: var(--radius-md);
+  background: var(--float);
   color: var(--text-dim);
   font-size: var(--fs-4);
   font-weight: 600;
@@ -98,7 +95,7 @@
 
 .jump-latest:hover {
   color: var(--text);
-  background: var(--elev-2);
+  background: var(--elev-3);
 }
 
 /* Quote a selection in your reply. */
@@ -111,8 +108,8 @@
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--elev);
+  border-radius: var(--radius-md);
+  background: var(--float);
   color: var(--text-dim);
   font-size: var(--fs-4);
   font-weight: 600;
@@ -123,7 +120,7 @@
 
 .quote-btn:hover {
   color: var(--text);
-  background: var(--elev-2);
+  background: var(--elev-3);
 }
 /* ------------------------------------------------------------------ turns */
 
@@ -149,7 +146,7 @@
 
 .user-msg {
   position: relative;
-  max-width: min(78%, 600px);
+  max-width: min(84%, 620px);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -157,14 +154,15 @@
 }
 
 .user-bubble {
-  padding: 10px 16px;
+  max-width: 100%;
+  padding: 11px 16px;
   white-space: pre-wrap;
   word-break: break-word;
   font-size: var(--chat-text);
   line-height: 1.6;
   color: var(--text);
   background: var(--user-bubble);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   user-select: text;
 }
 
@@ -200,6 +198,7 @@
 .user-files {
   display: flex;
   flex-wrap: wrap;
+  max-width: 100%;
   justify-content: flex-end;
   gap: 5px;
 }
@@ -207,6 +206,7 @@
 .user-images {
   display: flex;
   flex-wrap: wrap;
+  max-width: 100%;
   justify-content: flex-end;
   gap: var(--space-3);
 }
@@ -457,7 +457,7 @@
 
 .worktree-tag {
   padding: 1px 7px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-xs);
   background: var(--elev-2);
   font-size: var(--fs-3);
 }
@@ -518,10 +518,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 10px 12px 12px 14px;
-  border: 1px solid var(--border);
+  padding: 14px 16px;
   border-left: 3px solid var(--accent-2);
-  border-radius: var(--radius);
+  border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--elev);
   font-size: var(--fs-6);
   animation: riseIn 0.22s var(--ease-out) both;
@@ -567,7 +566,7 @@
 
 .answer {
   font-size: var(--chat-text);
-  line-height: 1.7;
+  line-height: 1.65;
   color: var(--text);
   min-width: 0;
 }
@@ -608,7 +607,7 @@
   align-items: flex-start;
   gap: 7px;
   padding: 5px 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   color: var(--text-dim);
   font-size: var(--fs-4);
   line-height: 1.45;
@@ -626,7 +625,7 @@
 
 .notice.error {
   align-self: stretch;
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 9px 12px;
   color: var(--text);
   background: var(--danger-soft);
@@ -797,7 +796,7 @@ button.memory-chip:hover {
 .worklog-head {
   align-self: flex-start;
   max-width: 100%;
-  min-height: 30px;
+  min-height: 28px;
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -807,7 +806,8 @@ button.memory-chip:hover {
   border-radius: var(--radius-md);
   background: none;
   color: var(--text-faint);
-  font-size: var(--fs-6);
+  font-size: var(--fs-4);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
   transition:
@@ -821,7 +821,7 @@ button.memory-chip:hover {
 }
 
 .worklog-head > .codicon {
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-faint);
 }
 
@@ -831,7 +831,8 @@ button.memory-chip:hover {
 
 .worklog-title {
   min-width: 0;
-  font-weight: 500;
+  font-size: var(--fs-5);
+  font-weight: 600;
   color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -843,6 +844,10 @@ button.memory-chip:hover {
 
 .worklog.live .worklog-title {
   color: var(--text);
+}
+
+.worklog.live .worklog-wait + .worklog-title {
+  color: var(--warn);
 }
 
 .worklog-count::before {
@@ -888,13 +893,23 @@ button.memory-chip:hover {
   }
 }
 
+@container chat (max-width: 280px) {
+  .worklog-count,
+  .worklog-head .live-time {
+    display: none;
+  }
+
+  .user-msg {
+    max-width: 96%;
+  }
+}
+
 .worklog-body {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 2px 0 2px -8px;
-  padding: 2px 0;
+  margin: 4px 0 0 -8px;
   animation: fadeIn 0.18s ease both;
 }
 
@@ -906,7 +921,7 @@ button.memory-chip:hover {
   top: 12px;
   bottom: 12px;
   width: 1px;
-  background: var(--border-soft);
+  background: var(--border);
 }
 
 .worklog-earlier {
@@ -925,7 +940,7 @@ button.memory-chip:hover {
 }
 
 .worklog-note {
-  padding: 3px 10px 3px 32px;
+  padding: 6px 10px 6px 34px;
   font-size: var(--fs-6);
   line-height: 1.55;
   color: var(--text-dim);
@@ -947,7 +962,7 @@ button.memory-chip:hover {
   align-items: center;
   gap: var(--space-4);
   min-height: 30px;
-  padding: 0 8px 0 8px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -967,7 +982,7 @@ button.memory-chip:hover {
   display: grid;
   place-items: center;
   width: 16px;
-  height: 16px;
+  height: 20px;
   flex: none;
   border-radius: 50%;
   background: var(--bg);
@@ -975,7 +990,7 @@ button.memory-chip:hover {
 }
 
 .step-ico .codicon {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .step.running .step-ico {
@@ -1069,6 +1084,7 @@ button.memory-chip:hover {
 }
 
 .step-row:hover .step-caret,
+.step-row:focus-visible .step-caret,
 .step.open .step-caret {
   opacity: 1;
 }
@@ -1104,7 +1120,6 @@ button.memory-chip:hover {
 .well {
   position: relative;
   min-width: 0;
-  border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--code-surface);
   overflow: hidden;
@@ -1180,7 +1195,7 @@ button.memory-chip:hover {
 /* A unified diff, file by file: a head with the file's path, then its numbered, highlighted lines. */
 .diff-view {
   min-width: 0;
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--code-surface);
   overflow: hidden;
@@ -1194,9 +1209,10 @@ button.memory-chip:hover {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: 30px;
+  min-height: 34px;
   padding: 3px 4px 3px 10px;
   border-bottom: 1px solid var(--border-soft);
+  background: var(--elev);
   font-size: var(--fs-4);
   color: var(--text);
 }
@@ -1366,7 +1382,7 @@ button.memory-chip:hover {
   max-width: 100%;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--elev);
   color: var(--text-dim);
@@ -1407,16 +1423,14 @@ button.file-chip:hover {
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  height: 24px;
+  height: 26px;
   padding: 0 8px 0 6px;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--hover);
   color: var(--text);
   font-size: var(--fs-4);
-  transition:
-    background 0.12s ease,
-    box-shadow 0.12s ease;
+  transition: background 0.12s ease;
 }
 
 .fc-chip:hover:not(:disabled) {
@@ -1462,7 +1476,7 @@ button.file-chip:hover {
 
 .fc-chip.open,
 .fc-chip.open:hover {
-  background: var(--active);
+  background: var(--accent-soft);
 }
 
 .fc-chip.open .codicon {
@@ -1492,24 +1506,32 @@ button.file-chip:hover {
 /* ------------------------------------------------------------------ prompt cards */
 
 .qcard {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--elev);
   overflow: hidden;
   animation: riseIn 0.2s var(--ease-out) both;
 }
 
+.qcard.attention {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--border));
+}
+
 .qcard-head {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 14px 16px 2px;
-  font-size: 13.5px;
+  padding: 12px 16px 4px;
+  font-size: var(--fs-6);
   font-weight: 600;
 }
 
 .qcard-head > .codicon {
-  font-size: 16px;
+  font-size: 17px;
+  color: var(--warn);
+}
+
+.qcard.attention .qcard-head {
   color: var(--warn);
 }
 
@@ -1526,12 +1548,17 @@ button.file-chip:hover {
   flex-direction: column;
   gap: var(--space-4);
   padding: 6px 16px 12px;
-  font-size: 13.5px;
+  font-size: var(--fs-6);
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 
 .qcard-body .md {
-  font-size: 13.5px;
+  font-size: var(--fs-6);
+}
+
+.qcard-body > * {
+  flex-shrink: 0;
 }
 
 .qcard-foot {
@@ -1539,14 +1566,24 @@ button.file-chip:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  padding: 2px 16px 14px;
+  padding: 0 16px 12px;
+}
+
+.qcard-foot > .input {
+  flex: 1;
+  min-width: min(160px, 100%);
+}
+
+.qcard-feedback {
+  display: flex;
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: inherit;
 }
 
 .qcard-foot .input {
-  flex: 1;
-  min-width: 160px;
-  height: 30px;
-  min-height: 30px;
+  padding-block: 0;
+  text-overflow: ellipsis;
 }
 
 .qcard-choices {
@@ -1558,8 +1595,8 @@ button.file-chip:hover {
 .qcard-choice {
   min-height: 32px;
   padding: 5px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   background: var(--elev-2);
   color: var(--text);
   font-size: var(--fs-6);
@@ -1590,16 +1627,29 @@ button.file-chip:hover {
 
 /* Reserve space even when the hints wrap, so focusing the card on mouse-down can't move the button before mouse-up. */
 .qcard-keys {
-  display: flex;
-  visibility: hidden;
-  flex-wrap: wrap;
-  gap: 4px 14px;
+  display: grid;
   padding: 0 16px 12px;
   color: var(--text-faint);
   font-size: var(--fs-3);
 }
 
-.qcard:focus-within .qcard-keys {
+.qcard-jump,
+.qcard-shortcuts {
+  grid-area: 1 / 1;
+}
+
+.qcard-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.qcard-shortcuts,
+.qcard:focus-within .qcard-jump {
+  visibility: hidden;
+}
+
+.qcard:focus-within .qcard-shortcuts {
   visibility: visible;
 }
 
@@ -1644,13 +1694,7 @@ button.file-chip:hover {
 
 .composer-wrap {
   flex: none;
-  padding: 0 24px 20px;
-}
-
-@container chat (max-width: 520px) {
-  .composer-wrap {
-    padding: 0 12px 12px;
-  }
+  padding: 0 var(--chat-inset) min(var(--chat-inset), 20px);
 }
 
 .composer {
@@ -1659,14 +1703,14 @@ button.file-chip:hover {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   background: var(--elev);
   transition: border-color 0.15s ease;
 }
 
 .composer:focus-within {
-  border-color: var(--border-strong);
+  border-color: var(--field-focus);
 }
 
 .composer.dropping {
@@ -1677,9 +1721,9 @@ button.file-chip:hover {
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 58px;
-  max-height: 320px;
-  padding: 16px 20px 6px;
+  min-height: 54px;
+  max-height: max(64px, 32cqh);
+  padding: 14px 16px 8px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -1698,6 +1742,8 @@ button.file-chip:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  max-height: min(144px, 24cqh);
+  overflow-y: auto;
   padding: 12px 14px 0;
 }
 
@@ -1713,11 +1759,11 @@ button.file-chip:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  max-width: 240px;
+  max-width: min(240px, 100%);
   height: 28px;
   padding: 0 4px 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: var(--elev-2);
   font-size: var(--fs-4);
 }
@@ -1738,7 +1784,29 @@ button.file-chip:hover {
 .composer-bar > .icon-btn {
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.composer-bar > .icon-btn:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.composer-bar .bay-crumb {
+  max-width: 42%;
+  height: 32px;
+  padding-inline: 8px;
+  color: var(--text-dim);
+}
+
+.composer-bar .bay-crumb:hover {
+  color: var(--text);
+}
+
+.composer-bar .bay-crumb .codicon-chevron-down {
+  font-size: var(--fs-4);
+  color: var(--text-faint);
 }
 
 /* Prompts waiting for you sit above the message box, so they stay in sight while you scroll. */
@@ -1749,13 +1817,7 @@ button.file-chip:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: 0 24px 10px;
-}
-
-@container chat (max-width: 520px) {
-  .prompt-dock {
-    padding: 0 12px 8px;
-  }
+  padding: 0 var(--chat-inset) 10px;
 }
 
 .prompt-dock > .find-wrap {
@@ -1795,6 +1857,94 @@ button.file-chip:hover {
   max-height: 200px;
 }
 
+/* When panes are stacked, keep the request readable and let the message box scroll into view. */
+@container chat (max-height: 520px) or (max-width: 360px) {
+  .prompt-dock {
+    flex: none;
+    max-height: max(210px, 66%);
+    padding-bottom: 6px;
+    overflow-y: auto;
+  }
+
+  .prompt-dock > .find-wrap {
+    flex: none;
+  }
+
+  .qcard-head {
+    padding: 8px 12px 2px;
+  }
+
+  .prompt-dock .qcard-body {
+    gap: var(--space-3);
+    padding: 4px 12px 8px;
+    max-height: max(100px, 34cqh);
+  }
+
+  .qcard-foot {
+    padding: 0 12px 8px;
+    gap: var(--space-3);
+  }
+
+  .qcard-foot .btn,
+  .qcard-foot .input {
+    height: 28px;
+    min-height: 28px;
+    font-size: var(--fs-4);
+  }
+
+  .qcard-foot .btn {
+    padding-inline: 9px;
+  }
+
+  .qcard-keys {
+    display: none;
+  }
+}
+
+@container chat (max-height: 520px) {
+  .composer-wrap {
+    padding-bottom: 8px;
+  }
+
+  .composer textarea {
+    min-height: 38px;
+    padding: 8px 12px 4px;
+  }
+
+  .composer textarea::placeholder {
+    font-size: var(--fs-5);
+  }
+
+  .composer-bar {
+    padding-block: 2px 6px;
+  }
+}
+
+@container chat (max-height: 340px) {
+  .chat-feed {
+    padding-block: 10px;
+  }
+}
+
+/* A shallow terminal split or a row of the four-way layout. */
+@container chat (max-height: 300px) and (min-width: 680px) {
+  .chat:not(.fresh) .composer:not(:has(.composer-attachments)) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .composer textarea {
+    flex: auto;
+    min-width: 0;
+  }
+
+  .chat:not(.fresh) .composer:not(:has(.composer-attachments)) .composer-bar {
+    flex: none;
+    max-width: 68%;
+    padding: 4px;
+  }
+}
+
 /* Mode, approvals and custom agent: one chip, one menu. */
 .mode-chip {
   display: inline-flex;
@@ -1803,12 +1953,12 @@ button.file-chip:hover {
   gap: var(--space-3);
   min-width: 0;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-dim);
-  font-size: var(--fs-6);
+  font-size: var(--fs-5);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1821,6 +1971,10 @@ button.file-chip:hover {
 
 .mode-chip .codicon {
   font-size: 14px;
+}
+
+.mode-chip > .codicon:first-child {
+  color: var(--accent);
 }
 
 .mode-chip .mode-caret {
@@ -1903,7 +2057,7 @@ button.file-chip:hover {
 }
 
 .mode-item > .mode-check {
-  color: var(--text);
+  color: var(--accent);
   font-size: var(--fs-7);
 }
 
@@ -1930,12 +2084,12 @@ button.file-chip:hover {
   min-width: 0;
   max-width: 220px;
   height: 32px;
-  padding: 0 10px 0 12px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-6);
+  color: var(--text);
+  font-size: var(--fs-5);
   font-weight: 500;
 }
 
@@ -1946,6 +2100,7 @@ button.file-chip:hover {
 
 .model-chip .codicon {
   font-size: 12px;
+  color: var(--text-faint);
 }
 
 .model-chip.open {
@@ -1958,7 +2113,7 @@ button.file-chip:hover {
 .model-ctx {
   flex: none;
   color: var(--text-faint);
-  font-size: var(--fs-5);
+  font-size: var(--fs-4);
   font-weight: 500;
 }
 
@@ -1978,9 +2133,9 @@ button.file-chip:hover {
   align-items: center;
   gap: var(--space-3);
   height: 32px;
-  padding: 0 9px;
+  padding: 0 7px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-faint);
   font-size: var(--fs-4);
@@ -1993,14 +2148,68 @@ button.file-chip:hover {
   color: var(--text-dim);
 }
 
-.usage-btn .ctx-meter {
-  width: 22px;
-  height: 4px;
+.usage-ring {
+  flex: none;
+  color: var(--accent);
+  transform: rotate(-90deg);
+}
+
+.usage-ring.warn {
+  color: var(--warn);
+}
+
+.usage-ring.danger {
+  color: var(--danger);
 }
 
 @container chat (max-width: 480px) {
-  .usage-pct {
+  .usage-pct,
+  .composer-bar .mode-chip + .bay-crumb .ellipsis {
     display: none;
+  }
+}
+
+@container chat (max-width: 360px) {
+  .composer-bar {
+    gap: 0;
+    padding-inline: 6px;
+  }
+
+  .composer-bar :is(.mode-caret, .bay-crumb .codicon-chevron-down, .model-chip .codicon) {
+    display: none;
+  }
+
+  .composer-bar .mode-chip,
+  .composer-bar .bay-crumb {
+    flex: none;
+    gap: var(--space-2);
+    padding-inline: 7px;
+  }
+
+  .composer-bar .bay-crumb .ellipsis {
+    display: none;
+  }
+}
+
+@container chat (max-width: 250px) {
+  .composer-bar,
+  .qcard-feedback {
+    flex-wrap: wrap;
+  }
+
+  .composer-bar > .grow {
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .composer-bar .model-chip {
+    flex: 1;
+  }
+
+  .qcard-foot .btn {
+    width: 100%;
+    height: auto;
+    white-space: normal;
   }
 }
 
@@ -2068,7 +2277,7 @@ button.file-chip:hover {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--float);
   box-shadow: var(--shadow-md);
   animation: popIn 0.12s var(--ease-out) both;
@@ -2105,8 +2314,7 @@ button.file-chip:hover {
   display: flex;
   gap: var(--space-1);
   padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--hover);
 }
 
@@ -2135,11 +2343,9 @@ button.file-chip:hover {
   color: var(--text);
 }
 
-/* The level picked: a step lighter, its bars in the accent; no ring. */
 .mp-level.on {
-  background: var(--float);
+  background: var(--bg);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 /* Rising bars: how much thinking each level buys, at a glance. */
@@ -2253,7 +2459,6 @@ button.file-chip:hover {
   min-height: 0;
   overflow-y: auto;
   padding: 4px;
-  mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 10px), transparent);
 }
 
 .mp-group + .mp-group {
@@ -2283,7 +2488,7 @@ button.file-chip:hover {
 }
 
 .mp-item.hot:not(:disabled) {
-  background: var(--hover);
+  background: var(--active);
 }
 
 .mp-item:disabled {
@@ -2361,12 +2566,13 @@ button.file-chip:hover {
 .send-btn {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   flex: none;
+  margin-left: var(--space-2);
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-md);
   background: var(--accent-strong);
   color: var(--on-accent);
   transition:
@@ -2380,7 +2586,7 @@ button.file-chip:hover {
 }
 
 .send-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-strong) 85%, white);
+  background: var(--accent-hover);
 }
 
 .send-btn:active:not(:disabled) {
@@ -2388,7 +2594,7 @@ button.file-chip:hover {
 }
 
 .send-btn:disabled {
-  background: var(--elev-3);
+  background: var(--active);
   color: var(--text-faint);
   cursor: default;
 }
@@ -2396,6 +2602,10 @@ button.file-chip:hover {
 .send-btn.stop {
   background: var(--text);
   color: var(--bg);
+}
+
+.send-btn.stop:hover:not(:disabled) {
+  background: var(--text-dim);
 }
 
 .composer-hint {
@@ -2409,17 +2619,27 @@ button.file-chip:hover {
 /* The `/` and `@` menus: the same floating surface as the app's other menus. */
 .slash-menu {
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 0;
+  right: 0;
   bottom: calc(100% + 6px);
   z-index: 20;
-  max-width: 540px;
+  max-width: 580px;
+  max-height: min(360px, 48cqh);
+  overflow-y: auto;
   padding: var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--float);
   box-shadow: var(--shadow-md);
   animation: popIn 0.12s var(--ease-out) both;
+}
+
+/* The empty session's composer is near the top, not pinned to the bottom. */
+.hero .slash-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  max-width: none;
+  max-height: min(320px, 36cqh);
 }
 
 .slash-item {
@@ -2446,9 +2666,14 @@ button.file-chip:hover {
   font-weight: 600;
 }
 
-/* What a command takes stays on one line ("auto | <size>"); the description wraps instead. */
+.slash-menu[role='listbox'] .slash-item b {
+  max-width: 52%;
+  flex-shrink: 0;
+}
+
 .slash-item .faint {
-  flex: none;
+  max-width: 36%;
+  flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-3);
   white-space: nowrap;
@@ -2466,15 +2691,20 @@ button.file-chip:hover {
 .slash-source {
   flex: none;
   padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--elev-2);
+  border-radius: var(--radius-xs);
+  background: var(--hover);
   color: var(--text-faint);
   font-size: var(--fs-1);
   font-weight: 600;
 }
 
+.file-mention-menu {
+  display: flex;
+  flex-direction: column;
+}
+
 .file-mention-results {
-  max-height: 260px;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -2489,99 +2719,92 @@ button.file-chip:hover {
   overflow-wrap: anywhere;
 }
 
-/* ------------------------------------------------------------------ hero (empty session) */
+@container chat (max-width: 500px) {
+  .slash-menu[role='listbox'] .slash-item {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
 
-.chat.fresh .chat-scroll {
-  display: none;
+  .slash-menu[role='listbox'] .desc {
+    flex-basis: 100%;
+    order: 1;
+    text-align: left;
+  }
 }
 
-/* A size container, so the greeting can step down in short bays (a grid of several). */
+@container chat (max-height: 420px) {
+  .file-mention-heading:last-child {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ hero (empty session) */
+
 .chat.fresh {
-  container: chat / size;
   justify-content: safe center;
-  overflow-y: auto;
-  padding: 12px 0;
+  padding: 20px 0;
 }
 
 .hero {
-  width: 100%;
-  max-width: var(--chat-measure);
-  margin: 0 auto;
-  padding: 0 24px 26px;
+  flex: none;
+  width: min(720px, 100% - 2 * var(--chat-inset));
+  margin: 0 auto clamp(0px, 8cqh - 28px, 64px);
+}
+
+.hero-heading {
+  margin-bottom: 24px;
+  animation: riseIn 0.2s var(--ease-out) both;
+}
+
+.hero-greeting {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  text-align: center;
-  gap: var(--space-2);
-  animation: riseIn 0.3s var(--ease-out) both;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  color: var(--text-dim);
+  font-size: var(--fs-7);
+  font-weight: 500;
 }
 
-.hero-mark {
-  width: 40px;
-  height: 40px;
-  margin-bottom: 14px;
-}
-
-.hero-mark img {
-  width: 40px;
-  height: 40px;
+.hero-greeting .codicon {
+  color: var(--accent);
+  font-size: 21px;
 }
 
 .hero h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  color: var(--text);
+  font-size: clamp(24px, 5cqi, 36px);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 
-.hero h1 .hero-ask {
-  color: var(--text-dim);
+.hero .composer-wrap {
+  padding: 0;
 }
 
-.hero p {
-  margin: 2px 0 0;
-  color: var(--text-dim);
-  font-size: var(--fs-7);
+.hero .composer textarea {
+  min-height: 84px;
+  padding: 18px 18px 10px;
+  font-size: calc(var(--chat-text) + 1px);
 }
 
-/* Where the session works, under the message box. */
-.hero-where {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  max-width: calc(var(--chat-measure) + 48px);
-  margin: 8px auto 0;
-  padding: 0 30px;
-}
-
-@container chat (max-width: 520px) {
-  .hero-where {
-    padding: 0 18px;
-  }
-}
-
-.hero-where .bay-crumb {
-  max-width: 100%;
-  font-size: var(--fs-5);
+.hero .composer-bar {
+  padding-bottom: 12px;
 }
 
 .hero-overlap {
   display: flex;
   flex-wrap: wrap;
-  flex-basis: 100%;
   align-items: center;
   gap: 8px 10px;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--border));
+  margin-top: 12px;
+  padding: 12px;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--warn) 7%, var(--elev));
-  color: var(--text-dim);
+  background: var(--warn-soft);
+  color: var(--text);
   font-size: var(--fs-5);
   line-height: 1.45;
   text-align: left;
@@ -2598,38 +2821,88 @@ button.file-chip:hover {
 .hero-overlap > .grow {
   flex: 1 1 240px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .hero-overlap > .btn {
-  flex: none;
   margin-left: auto;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
 }
 
-.chat.fresh .composer-wrap {
-  padding-bottom: 0;
+.hero-starts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 40px;
+  margin-top: 32px;
 }
 
-.suggestions {
-  max-width: var(--chat-measure);
-  margin: 22px auto 0;
-  padding: 0 24px;
+.hero-starts > :only-child {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.hero-starts h2 {
+  grid-column: 1 / -1;
+  margin: 0 0 6px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-5);
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.hero-link {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-dim);
+  text-align: left;
+}
+
+.hero-link > .codicon {
+  color: var(--text-faint);
+}
+
+.hero-link small {
+  flex: 0 3 auto;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-4);
+}
+
+.hero-link .codicon-arrow-right {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.hero-link:is(:hover, :focus-visible) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.hero-link:is(:hover, :focus-visible) .codicon {
+  color: var(--accent);
+  opacity: 1;
 }
 
 /* What to do before Copilot can be used, in place of the suggestions. */
 .setup-card {
-  width: min(560px, calc(100% - 48px));
-  margin: 14px auto 0;
-  padding: 16px 18px;
+  margin-top: 24px;
+  padding-top: 20px;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--elev);
+  border-top: 1px solid var(--border);
   color: var(--text-dim);
   font-size: var(--fs-6);
   line-height: 1.5;
@@ -2696,7 +2969,7 @@ button.file-chip:hover {
   width: 100%;
   max-width: var(--chat-measure);
   margin: 8px auto 0;
-  padding: 0 4px 0 20px;
+  padding: 0 4px;
   color: var(--text-faint);
   font-size: var(--fs-4);
   animation: fadeIn 0.3s ease both;
@@ -2718,50 +2991,37 @@ button.file-chip:hover {
   padding-top: 4px;
 }
 
-.suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-6);
-  transition:
-    border-color 0.12s ease,
-    color 0.12s ease,
-    background 0.12s ease;
-}
-
-.suggestion:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--hover);
-}
-
-.suggestion .codicon {
-  font-size: 14px;
-  color: var(--text-faint);
-}
-
-@container chat (max-width: 560px) {
-  .hero h1 {
-    font-size: 24px;
+@container chat (max-width: 540px) {
+  .hero-starts {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @container chat (max-height: 620px) {
-  .hero-mark {
-    width: 32px;
-    height: 32px;
-    margin-bottom: 8px;
+  .hero-heading {
+    margin-bottom: 16px;
   }
 
-  .hero-mark img {
-    width: 32px;
-    height: 32px;
+  .hero h1 {
+    font-size: 26px;
+  }
+
+  .hero .composer textarea {
+    min-height: 64px;
+  }
+
+  .hero-starts {
+    margin-top: 20px;
+  }
+
+  .hero-link {
+    height: 34px;
+  }
+}
+
+@container chat (max-height: 500px) {
+  .hero-greeting:has(.codicon-copilot) {
+    display: none;
   }
 
   .hero h1 {
@@ -2769,24 +3029,8 @@ button.file-chip:hover {
   }
 }
 
-@container chat (max-height: 500px) {
-  .hero-mark,
-  .hero p {
-    display: none;
-  }
-
-  .hero {
-    padding-bottom: 14px;
-  }
-
-  .suggestions {
-    margin-top: 12px;
-  }
-}
-
 @container chat (max-height: 380px) {
-  .suggestions,
-  .hero-where > .bay-crumb {
+  .hero-starts {
     display: none;
   }
 }
@@ -2911,15 +3155,15 @@ button.file-chip:hover {
 
 /* An answer: room to read. */
 .answer .md p {
-  margin: 0.75em 0;
+  margin: 0.7em 0;
 }
 
 .answer .md h1,
 .answer .md h2,
 .answer .md h3,
 .answer .md h4 {
-  margin: 1.5em 0 0.5em;
-  letter-spacing: -0.005em;
+  margin: 1.25em 0 0.45em;
+  letter-spacing: -0.015em;
 }
 
 .answer .md h3 {
@@ -2939,6 +3183,7 @@ button.file-chip:hover {
 .answer .md blockquote {
   padding-left: 14px;
   border-left-width: 2px;
+  border-left-color: var(--accent);
 }
 
 /* Tables in an answer read as rows, not boxes. */
@@ -2965,27 +3210,40 @@ button.file-chip:hover {
 }
 
 .codeblock {
-  margin: 1em 0;
-  border: 1px solid var(--border-soft);
-  border-radius: 12px;
+  margin: 0.85em 0;
+  border-radius: var(--radius);
   background: var(--code-surface);
   overflow: hidden;
+}
+
+.answer .md > :first-child {
+  margin-top: 0;
+}
+
+.answer .md > :last-child {
+  margin-bottom: 0;
 }
 
 .codeblock-head {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: 34px;
-  padding: 0 6px 0 14px;
-  color: var(--text-faint);
+  height: 36px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-dim);
   font-size: var(--fs-4);
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.codeblock-head .icon-btn[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .codeblock pre {
   margin: 0;
-  padding: 0 14px 14px;
+  padding: 12px 16px;
   max-height: 440px;
   overflow: auto;
   font-family: var(--font-mono);
@@ -3083,8 +3341,8 @@ button.file-chip:hover {
   min-width: 280px;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border-soft);
-  background: color-mix(in srgb, var(--elev) 40%, var(--bg));
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--chrome) 60%, var(--bg));
   animation: fadeIn 0.16s ease both;
 }
 
@@ -3107,43 +3365,53 @@ button.file-chip:hover {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: 36px;
+  height: 42px;
   flex: none;
-  padding: 0 4px 0 6px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .dock-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  height: 26px;
+  height: 100%;
   max-width: 180px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-faint);
-  font-size: var(--fs-4);
+  color: var(--text-dim);
+  font-size: var(--fs-5);
   font-weight: 600;
   white-space: nowrap;
   flex: none;
 }
 
 .dock-tab:hover {
-  background: var(--hover);
-  color: var(--text-dim);
-}
-
-.dock-tab.on {
-  background: var(--active);
   color: var(--text);
 }
 
+.dock-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.dock-tab.on {
+  color: var(--accent);
+}
+
+.dock-tab.on::after {
+  content: '';
+  position: absolute;
+  inset: auto 6px 0;
+  height: 2px;
+  background: currentColor;
+}
+
 .dock-tab .codicon {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .dock-tab .ellipsis {
@@ -3294,7 +3562,6 @@ button.file-chip:hover {
 
 .cv-metric {
   padding: 10px 12px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--elev);
 }
@@ -3328,7 +3595,6 @@ button.file-chip:hover {
 .cv-chart {
   margin-bottom: 12px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--elev);
 }
@@ -3368,6 +3634,10 @@ button.file-chip:hover {
 
 .files-crumbs button {
   padding: 2px 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 0;
   border-radius: var(--radius-xs);
   background: none;
@@ -3384,10 +3654,10 @@ button.file-chip:hover {
   align-items: center;
   gap: var(--space-4);
   width: 100%;
-  min-height: 28px;
+  min-height: 32px;
   padding: 3px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text);
   text-align: left;
@@ -3403,7 +3673,7 @@ button.file-chip:hover {
 }
 
 .file-row .codicon {
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-dim);
 }
 
@@ -3466,7 +3736,7 @@ button.file-chip:hover {
   min-height: 0;
   position: relative;
   background: var(--code-bg);
-  padding: 6px 4px 4px 10px;
+  padding: 10px 6px 6px 14px;
 }
 
 .term-host {
@@ -3486,8 +3756,8 @@ button.file-chip:hover {
   max-width: calc(100% - 44px);
   padding: 5px 5px 5px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border-strong));
-  border-radius: var(--radius-pill);
-  background: var(--elev);
+  border-radius: var(--radius);
+  background: var(--float);
   box-shadow: var(--shadow-md);
   font-size: var(--fs-5);
   animation: riseIn 0.2s var(--ease-out) both;
@@ -3506,14 +3776,17 @@ button.file-chip:hover {
   position: absolute;
   left: 50%;
   bottom: 16px;
-  transform: translateX(-50%);
+  translate: -50% 0;
   display: flex;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
   align-items: center;
   gap: var(--space-5);
   padding: 8px 8px 8px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--elev);
+  border-radius: var(--radius);
+  background: var(--float);
   box-shadow: var(--shadow-md);
   font-size: var(--fs-5);
   animation: riseIn 0.2s var(--ease-out) both;
@@ -3527,7 +3800,8 @@ button.file-chip:hover {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2);
+  max-width: calc(100% - 24px);
+  padding: var(--space-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--float);
@@ -3536,8 +3810,8 @@ button.file-chip:hover {
 
 .term-find .input {
   width: 200px;
-  height: 26px;
-  min-height: 26px;
+  height: 28px;
+  min-height: 28px;
 }
 
 .chat-find .find-count {
@@ -3580,7 +3854,7 @@ button.file-chip:hover {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  background: var(--text-dim);
+  background: var(--accent);
   transition: width 0.4s var(--ease-out);
 }
 

@@ -46,6 +46,20 @@ describe('the command bar', () => {
     expect(newSession).toHaveBeenCalled();
     expect(recentCommands()).toEqual(['new', 'term']);
   });
+
+  it('switches search modes without losing the query or keyboard focus', () => {
+    useUi.setState({ app: { focused: null } as AppDto, bays: [], transcripts: {} });
+    openOverlay({ kind: 'search' });
+    render(<Overlays />);
+    fireEvent.change(bar(), { target: { value: '@ new' } });
+    expect(screen.getByRole('button', { name: 'Sessions', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Commands' }));
+    expect(document.activeElement).toBe(bar());
+    expect(bar()).toHaveProperty('value', '> new');
+    expect(titles()).toContain('New session');
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(bar()).toHaveProperty('value', 'new');
+  });
 });
 
 describe('the workspaces dialog', () => {

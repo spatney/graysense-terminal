@@ -134,6 +134,21 @@ describe('composer file completion', () => {
   });
 });
 
+describe('composer command completion', () => {
+  it('tracks the selected command from the message box and dismisses the list when focus leaves', () => {
+    render(<Composer bay={bay} />);
+    const input = type('/');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    const command = screen.getByRole('option', { selected: true });
+    expect(command.textContent).toContain('/new');
+    expect(input.getAttribute('aria-activedescendant')).toBe(command.id);
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(input.value).toBe('/');
+    expect(newSession).not.toHaveBeenCalled();
+  });
+});
+
 describe('composer steering', () => {
   it('steers a working agent with Enter and queues with Ctrl+Enter', async () => {
     render(<Composer bay={bay} />);

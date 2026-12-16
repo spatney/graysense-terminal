@@ -1,12 +1,11 @@
-/* Settings: categories, each one or more quiet headings, each above a card of rows. A row is a
+/* Settings: categories, each one or more quiet headings, each above a list of rows. A row is a
    setting's name and a line on what it does, with its control at the end, or under the text when
    the control is wide (folders, themes) or the page is too narrow for both. (pages.css lays out the
    page.) */
 
 .set-panel {
-  --set-desc: color-mix(in srgb, var(--text-dim) 55%, var(--text-faint));
-  --set-divider: color-mix(in srgb, var(--border) 70%, transparent);
-  --set-inner-radius: calc(var(--radius) - 1px);
+  --set-desc: var(--text-dim);
+  --set-divider: var(--border-soft);
 }
 
 /* ------------------------------------------------------------------ search */
@@ -23,17 +22,17 @@
 /* ------------------------------------------------------------------ sections and rows */
 
 .set-section + .set-section {
-  margin-top: 24px;
+  margin-top: 28px;
 }
 
 .set-section-title {
-  margin: 0 0 8px 4px;
+  margin: 0 0 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-5);
 }
 
 .set-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--elev);
+  border-top: 1px solid var(--border);
 }
 
 .set-row {
@@ -41,9 +40,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 12px 24px;
   min-height: 48px;
-  padding: 12px;
+  padding: 15px 0;
 }
 
 .set-row + .set-row {
@@ -55,25 +54,26 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 3px;
 }
 
 .set-row-label {
   color: var(--text);
-  font-size: var(--fs-6);
-  font-weight: 500;
+  font-size: var(--fs-7);
+  font-weight: 600;
   line-height: 1.35;
 }
 
 .set-row-desc {
   color: var(--set-desc);
-  font-size: var(--fs-4);
-  line-height: 1.4;
+  font-size: var(--fs-5);
+  line-height: 1.5;
   text-wrap: pretty;
 }
 
 .set-row-control {
   flex: none;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -108,23 +108,9 @@ label.set-row.disabled .set-row-text {
   transition: background 0.12s ease;
 }
 
-.set-row-link:hover {
-  background: var(--hover);
-}
-
 .set-row-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
-}
-
-.set-row-link:first-child {
-  border-top-left-radius: var(--set-inner-radius);
-  border-top-right-radius: var(--set-inner-radius);
-}
-
-.set-row-link:last-child {
-  border-bottom-left-radius: var(--set-inner-radius);
-  border-bottom-right-radius: var(--set-inner-radius);
 }
 
 .set-row-chevron {
@@ -134,8 +120,12 @@ label.set-row.disabled .set-row-text {
     transform 0.16s var(--ease-out);
 }
 
+.set-row-link:hover .set-row-label,
 .set-row-link:hover .set-row-chevron {
-  color: var(--text-dim);
+  color: var(--accent);
+}
+
+.set-row-link:hover .set-row-chevron {
   transform: translateX(2px);
 }
 
@@ -198,19 +188,20 @@ label.set-row.disabled .set-row-text {
 .set-themes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .set-theme {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: 35% minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 2px 12px;
   min-width: 0;
-  padding: 4px 4px 8px;
-  border: 1px solid var(--border);
+  padding: 8px;
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: transparent;
-  color: var(--text-dim);
+  background: var(--elev);
+  color: var(--text);
   text-align: left;
   transition:
     border-color 0.12s ease,
@@ -226,7 +217,7 @@ label.set-row.disabled .set-row-text {
 
 .set-theme.on {
   border-color: var(--accent);
-  color: var(--text);
+  background: var(--accent-soft);
 }
 
 .set-theme:focus-visible {
@@ -234,56 +225,43 @@ label.set-row.disabled .set-row-text {
   outline-offset: 2px;
 }
 
-/* A miniature window: rail, a surface with two lines of text, and the accent. */
+/* The preview uses the actual theme, independent of the surrounding settings page. */
 .set-theme-preview {
   position: relative;
-  display: block;
-  height: 52px;
-  margin-bottom: 6px;
+  grid-row: 1 / -1;
+  height: 58px;
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--sw-bg);
-}
-
-.set-theme-preview::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sw-ink) 10%, transparent);
-  pointer-events: none;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .set-tp-rail {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 11px;
-  background: color-mix(in srgb, var(--sw-bg), var(--sw-ink) 4%);
-  border-right: 1px solid color-mix(in srgb, var(--sw-ink) 7%, transparent);
+  width: 23%;
+  background: var(--chrome);
+  border-right: 1px solid var(--border);
 }
 
 .set-tp-rail::before {
   content: '';
   position: absolute;
-  top: 6px;
-  left: 3px;
-  width: 4px;
+  top: 8px;
+  left: 18%;
+  width: 64%;
   height: 4px;
   border-radius: 1.5px;
-  background: var(--sw-accent);
+  background: var(--accent);
 }
 
 .set-tp-card {
   position: absolute;
-  inset: 8px 8px 8px 18px;
+  inset: 8px 8% 8px 31%;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--space-2);
-  padding: 0 8px;
-  border-radius: 4px;
-  background: var(--sw-surface);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sw-ink) 9%, transparent);
+  gap: 5px;
 }
 
 .set-tp-line {
@@ -291,21 +269,31 @@ label.set-row.disabled .set-row-text {
   width: 72%;
   height: 3px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--sw-ink) 30%, transparent);
+  background: var(--text-dim);
 }
 
 .set-tp-line.short {
   width: 48%;
-  background: color-mix(in srgb, var(--sw-ink) 16%, transparent);
+  background: var(--text-faint);
 }
 
 .set-tp-accent {
   display: block;
-  width: 30%;
-  height: 5px;
-  margin-top: 1px;
-  border-radius: 3px;
-  background: var(--sw-accent);
+  height: 12px;
+  margin-top: 3px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--elev);
+}
+
+.set-tp-accent::after {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: 2px 2px 0 auto;
+  border-radius: 1px;
+  background: var(--accent-strong);
 }
 
 .set-theme-check {
@@ -318,9 +306,8 @@ label.set-row.disabled .set-row-text {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-strong);
   color: var(--on-accent);
-  box-shadow: var(--shadow-sm);
   animation: set-pop 0.2s var(--ease-out) both;
 }
 
@@ -329,20 +316,35 @@ label.set-row.disabled .set-row-text {
 }
 
 .set-theme-name {
-  padding: 0 4px;
-  font-size: var(--fs-5);
+  align-self: end;
+  font-size: var(--fs-6);
   font-weight: 600;
   line-height: 1.3;
 }
 
 .set-theme-note {
-  padding: 0 4px;
   overflow: hidden;
-  color: var(--text-faint);
-  font-size: var(--fs-2);
+  color: var(--text-dim);
+  font-size: var(--fs-4);
   line-height: 1.35;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+@container page (max-width: 560px) {
+  .set-theme {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .set-theme-note {
+    max-width: 100%;
+  }
+
+  .set-theme-name {
+    align-self: start;
+  }
 }
 
 @keyframes set-pop {
@@ -361,11 +363,11 @@ label.set-row.disabled .set-row-text {
 .set-stepper {
   display: inline-flex;
   align-items: stretch;
-  height: 28px;
+  height: 32px;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--elev-2);
+  background: var(--elev);
   transition: border-color 0.12s ease;
 }
 
@@ -376,7 +378,7 @@ label.set-row.disabled .set-row-text {
 .set-step {
   display: grid;
   place-items: center;
-  width: 24px;
+  width: 28px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -462,7 +464,7 @@ label.set-row.disabled .set-row-text {
   padding: 0 3px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg);
+  background: var(--elev);
 }
 
 /* The start of a long path gives way to an ellipsis (right-to-left box, left-to-right text), so its
@@ -503,7 +505,7 @@ label.set-row.disabled .set-row-text {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: 16px 12px;
+  padding: 16px 0;
 }
 
 .set-about-logo {
@@ -536,8 +538,8 @@ label.set-row.disabled .set-row-text {
 
 .set-about-version {
   padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  background: var(--elev);
+  border-radius: var(--radius-xs);
   color: var(--text-dim);
   font-family: var(--font-mono);
   font-size: var(--fs-2);
@@ -554,7 +556,7 @@ label.set-row.disabled .set-row-text {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: 12px;
+  padding: 16px 0;
   border-top: 1px solid var(--set-divider);
 }
 
@@ -664,9 +666,8 @@ label.set-row.disabled .set-row-text {
 
 /* "What's new": the next version's release notes, folded away. */
 .set-notes {
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg);
+  background: var(--elev);
 }
 
 .set-notes-head {

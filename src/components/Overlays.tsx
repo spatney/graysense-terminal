@@ -521,12 +521,12 @@ export function rankCommands(all: Command[], q: string, recent: string[]): Comma
 
 type Entry = { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'hit'; h: SearchHit };
 
-const PLACEHOLDER = {
-  all: 'Search, or type > for commands, @ for sessions, # for files',
-  commands: 'Type a command',
-  sessions: 'Go to a session',
-  files: 'Find a file from your sessions',
-};
+const SEARCH_MODES = [
+  { mode: 'all', label: 'All', prefix: '' },
+  { mode: 'sessions', label: 'Sessions', prefix: '@' },
+  { mode: 'files', label: 'Files', prefix: '#' },
+  { mode: 'commands', label: 'Commands', prefix: '>' },
+] as const;
 
 /**
  * One bar for everything (Ctrl+K): open sessions, notes, past sessions, files and commands. `>`
@@ -543,6 +543,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const memories = useUi((s) => s.memory.memories);
   const commands = useCommands();
   const [recent] = useState(recentCommands);
+  const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => used('bar'), []);
 
@@ -624,6 +625,11 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const { hot, setHot, onKeyDown } = useListKeys(entries.length, (i, e) => run(i, e));
   useEffect(() => scrollHot(list.current), [hot]);
   const current = entries[hot];
+  const updateQuery = (value: string) => {
+    setQuery(value);
+    setHot(0);
+    if (list.current) list.current.scrollTop = 0;
+  };
 
   const row = (en: Entry, i: number) => {
     const cls = `finder-item ${i === hot ? 'hot' : ''}`;
@@ -684,8 +690,25 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
     <Modal onClose={onClose} className="finder" width={660}>
       <div className="finder-input">
         <Icon name={mode === 'commands' ? 'terminal-cmd' : mode === 'sessions' ? 'list-flat' : mode === 'files' ? 'file' : 'search'} />
-        <input autoFocus value={query} placeholder={PLACEHOLDER[mode]} aria-label="Search or run a command" onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
+        <input ref={input} autoFocus value={query} placeholder="Search sessions, notes, files and commands" aria-label="Search or run a command" onChange={(e) => updateQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
         {status?.building && mode !== 'commands' && <span className="spinner sm" data-tip="Updating the index" />}
+      </div>
+      <div className="finder-modes" role="group" aria-label="Search in">
+        {SEARCH_MODES.map((m) => (
+          <button
+            key={m.mode}
+            type="button"
+            aria-pressed={mode === m.mode}
+            aria-label={m.label}
+            onClick={() => {
+              updateQuery(m.prefix ? `${m.prefix} ${q}` : q);
+              input.current?.focus();
+            }}
+          >
+            {m.label}
+            {m.prefix && <Kbd keys={[m.prefix]} />}
+          </button>
+        ))}
       </div>
       <div className="finder-list" ref={list}>
         {entries.length === 0 && <div className="finder-empty">{empty}</div>}
@@ -697,9 +720,11 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
         ))}
       </div>
       <div className="finder-foot">
-        <span>
-          <Kbd keys={['↵']} /> {current?.kind === 'command' ? (current.c.group === 'Tabs' ? 'Go' : 'Run') : 'Open'}
-        </span>
+        {current && (
+          <span>
+            <Kbd keys={['↵']} /> {current.kind === 'command' ? (current.c.group === 'Tabs' ? 'Go' : 'Run') : 'Open'}
+          </span>
+        )}
         {current?.kind === 'note' && (
           <span>
             <Kbd keys={['Ctrl', '↵']} /> Ask Copilot
@@ -717,7 +742,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
         )}
         <span className="grow" />
         <span>
-          <Kbd keys={['>']} /> commands <Kbd keys={['@']} /> sessions <Kbd keys={['#']} /> files
+          <Kbd keys={['Esc']} /> Close
         </span>
       </div>
     </Modal>

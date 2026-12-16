@@ -9,61 +9,70 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container: sidebar / inline-size;
   background: var(--chrome);
-  border-right: 1px solid var(--border-soft);
+  border-right: 1px solid var(--border);
 }
 
 .sb-top {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  height: 48px;
+  height: var(--header-height);
   flex: none;
-  padding: 0 8px 0 10px;
+  padding: 0 12px 0 18px;
 }
 
 /* The app's mark: just a name, not a button. */
 .sb-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-5);
   min-width: 0;
-  height: 32px;
-  padding: 0 6px;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: var(--fs-8);
+  font-size: var(--fs-9);
   font-weight: 600;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   cursor: default;
 }
 
-.sb-brand img {
-  width: 22px;
-  height: 22px;
-}
-
 .sb-top .icon-btn {
   margin-left: auto;
+  color: var(--text-faint);
 }
 
 .sb-nav {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-1);
   flex: none;
-  padding: 2px 8px 6px;
+  padding: 4px 10px 10px;
+}
+
+.sb-nav::after {
+  content: '';
+  height: 1px;
+  margin: 10px 8px 0;
+  background: var(--border-soft);
 }
 
 /* New session, and the other ways to start (⌄). */
+.sb-start {
+  display: flex;
+  gap: var(--space-3);
+  margin: 0 2px 10px;
+}
+
 .sb-new {
   display: flex;
-  align-items: stretch;
+  flex: 1;
+  min-width: 0;
   height: 36px;
-  margin-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--elev);
+  border-radius: var(--radius-md);
+  background: var(--accent-strong);
+  color: var(--on-accent);
   overflow: hidden;
 }
 
@@ -72,56 +81,82 @@
   align-items: center;
   border: 0;
   background: none;
-  color: var(--text);
 }
 
 .sb-new > button:hover {
-  background: var(--hover);
+  background: var(--accent-hover);
+}
+
+.sb-new > button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -3px;
+  border-radius: inherit;
 }
 
 .sb-new-main {
   flex: 1;
   min-width: 0;
-  gap: 9px;
+  gap: var(--space-4);
   padding: 0 10px;
   font-size: var(--fs-6);
-  font-weight: 500;
-}
-
-.sb-new-main > span:not(.kbd) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.sb-new-main .kbd {
-  margin-left: auto;
-}
-
-/* Shortcuts show while you point at their row (or it has the keyboard), not all the time. */
-.sb-new-main .kbd,
-.sb-end > .kbd {
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.sb-new-main:is(:hover, :focus-visible) .kbd,
-.sb-item:is(:hover, :focus-visible) .sb-end > .kbd {
-  opacity: 1;
+  font-weight: 600;
 }
 
 .sb-new-more {
+  position: relative;
   justify-content: center;
-  width: 32px;
-  border-left: 1px solid var(--border) !important;
-  color: var(--text-dim) !important;
+  width: 34px;
+  flex: none;
+  padding: 0;
+}
+
+.sb-new-more::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 18px;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.23;
+}
+
+.sb-new-more .codicon {
+  font-size: 14px;
+}
+
+.sb-terminal {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--elev-2);
+  color: var(--text);
+}
+
+.sb-terminal:hover:not(:disabled) {
+  background: var(--elev-3);
+}
+
+@container sidebar (max-width: 228px) {
+  .sb-start {
+    margin-inline: 0;
+  }
+
+  .sb-new-main {
+    padding: 0 0 0 7px;
+    gap: var(--space-2);
+    font-size: var(--fs-5);
+  }
+
+  .sb-new-more {
+    width: 26px;
+  }
 }
 
 .sb-item {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
-  height: 32px;
+  gap: var(--space-6);
+  height: 34px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-md);
@@ -137,12 +172,13 @@
 }
 
 .sb-item.on {
-  background: var(--active);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .sb-item > .codicon {
-  font-size: 16px;
+  font-size: 17px;
 }
 
 .sb-end {
@@ -154,24 +190,16 @@
   font-size: var(--fs-3);
 }
 
-.sidebar .kbd > kbd {
-  height: 18px;
-  min-width: 18px;
-  padding: 0 4px;
-  border-bottom-width: 1px;
-  font-size: 10px;
-}
-
 /* Something needs you: an approval, an answer. */
 .sb-alert {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
   flex: none;
-  height: 32px;
-  margin: 0 8px 4px;
+  height: 34px;
+  margin: 0 10px 4px;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--warn-soft);
   color: var(--warn);
@@ -181,7 +209,12 @@
 }
 
 .sb-alert:hover {
-  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.sb-alert .codicon-arrow-right {
+  margin-left: auto;
+  font-size: 14px;
 }
 
 /* ------------------------------------------------------------------ sessions */
@@ -191,7 +224,8 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 8px 12px;
+  padding: 0 10px 12px;
+  scroll-padding-top: 36px;
 }
 
 /* Section headers stay put while their rows scroll under them. */
@@ -201,24 +235,27 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 34px;
-  padding: 10px 4px 0 10px;
+  gap: var(--space-4);
+  height: 36px;
+  padding: 6px 4px 2px 10px;
   background: var(--chrome);
   color: var(--text-faint);
-  font-size: var(--fs-3);
+  font-size: var(--fs-4);
   font-weight: 600;
 }
 
-.sb-sec-btn {
-  width: 22px;
-  height: 22px;
-  opacity: 0;
+.sb-row + .sb-sec {
+  margin-top: 6px;
 }
 
-.sb-sec:hover .sb-sec-btn,
-.sb-sec-btn:focus-visible {
-  opacity: 1;
+.sb-open-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-sec-btn {
+  margin-left: auto;
+  color: var(--text-faint);
 }
 
 .sb-row {
@@ -227,13 +264,13 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  height: 32px;
-  padding: 0 4px 0 10px;
+  height: 34px;
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: var(--radius-md);
   background: none;
   color: var(--text-dim);
-  font-size: var(--fs-6);
+  font-size: var(--fs-5);
   text-align: left;
   cursor: pointer;
 }
@@ -249,8 +286,12 @@
 }
 
 .sb-row.on {
-  background: var(--active);
+  background: var(--accent-soft);
   color: var(--text);
+}
+
+.sb-row.on .sb-title {
+  font-weight: 600;
 }
 
 .sb-row:focus-visible {
@@ -259,19 +300,20 @@
 }
 
 /* Side by side: the other sessions on screen. */
-.sb-row.shown::before {
+.sb-row.shown::before,
+.sb-row.on::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
   border-radius: 2px;
   background: var(--border-strong);
 }
 
-.sb-row.on.shown::before {
-  background: var(--text-dim);
+.sb-row.on::before {
+  background: var(--accent);
 }
 
 /* A mission or files dragged over it go to this session. */
@@ -294,12 +336,12 @@
 .sb-row .dot {
   width: 7px;
   height: 7px;
-  margin: 0 1px;
+  margin: 0 4px;
 }
 
 .sb-row > .codicon {
   flex: none;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-faint);
 }
 
@@ -316,7 +358,7 @@
   max-width: 46%;
   overflow: hidden;
   color: var(--text-faint);
-  font-size: var(--fs-3);
+  font-size: var(--fs-4);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -355,6 +397,7 @@
   align-items: center;
   gap: 1px;
   flex: none;
+  margin-right: -4px;
 }
 
 .sb-actions .icon-btn {
@@ -411,7 +454,7 @@
 
 .sb-none {
   margin: 0;
-  padding: 14px 10px 6px;
+  padding: 2px 10px 6px;
   color: var(--text-faint);
   font-size: var(--fs-5);
   line-height: 1.5;
@@ -473,17 +516,24 @@
   flex-direction: column;
   gap: var(--space-1);
   flex: none;
-  padding: 6px 8px 8px;
+  padding: 8px 12px 8px 10px;
   border-top: 1px solid var(--border-soft);
+}
+
+.sb-account-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .sb-account {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -496,22 +546,16 @@
   background: var(--hover);
 }
 
-.sb-account > .codicon {
-  flex: none;
-  color: var(--text-faint);
-  font-size: 13px;
-}
-
 .avatar {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: var(--elev-3);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: var(--fs-2);
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -559,6 +603,13 @@
 
 .sb-who small.warn {
   color: var(--warn);
+}
+
+@container sidebar (max-width: 250px) {
+  .sb-account .sb-who small {
+    white-space: normal;
+    line-height: 1.1;
+  }
 }
 
 /* Settings › Appearance › System stats. */
@@ -628,7 +679,7 @@
   margin: 0 4px 6px;
   padding: 10px;
   border-radius: var(--radius-md);
-  background: var(--elev-2);
+  background: var(--hover);
   color: var(--text-dim);
   font-size: var(--fs-4);
 }
@@ -677,7 +728,7 @@
 .sidebar.rail {
   align-items: center;
   gap: var(--space-1);
-  padding: 8px 0;
+  padding: 6px 0;
 }
 
 .sidebar.rail .sb-icon {
@@ -700,9 +751,19 @@
   color: var(--text);
 }
 
-.sidebar.rail .sb-icon.on {
-  background: var(--active);
-  color: var(--text);
+.sidebar.rail .sb-icon:is(.on, .active) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sidebar.rail .sb-create {
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+.sidebar.rail .sb-create:hover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .sidebar.rail .sb-icon .codicon {
@@ -719,11 +780,6 @@
   flex: none;
   width: 38px;
   height: 38px;
-}
-
-.sidebar.rail .sb-logo img {
-  width: 22px;
-  height: 22px;
 }
 
 .sidebar.rail .sb-icon .count {
@@ -750,8 +806,9 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
   min-height: 0;
-  padding: 2px 0;
+  padding: 4px 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -765,8 +822,8 @@
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
-  background: var(--elev-2);
+  border-radius: var(--radius-md);
+  background: var(--elev);
   color: var(--text-dim);
   font-size: var(--fs-4);
   font-weight: 700;
@@ -777,9 +834,12 @@
 }
 
 .sb-initial.on {
-  background: var(--active);
-  color: var(--text);
-  outline: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sb-initial.on:not(:focus-visible) {
+  outline: 1px solid var(--accent);
 }
 
 /* A mission or files dragged over it go to this session. */
@@ -805,6 +865,27 @@
 
 .sidebar.rail .sb-spacer {
   flex: 1;
+}
+
+@media (max-height: 550px) {
+  .sidebar.rail .sb-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .sidebar.rail .sb-logo,
+  .sidebar.rail hr {
+    display: none;
+  }
+
+  .sidebar.rail {
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .sb-initials {
+    flex: none;
+  }
 }
 
 /* A narrow window: the whole sidebar, over the sessions for a moment. */

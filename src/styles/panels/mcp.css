@@ -7,7 +7,7 @@
   align-items: flex-start;
   gap: var(--space-3);
   margin: 0;
-  font-size: var(--fs-3);
+  font-size: var(--fs-4);
   line-height: 1.45;
   color: var(--text-faint);
 }
@@ -72,7 +72,6 @@
 
 .mcp-server.open {
   margin: 4px 0 6px;
-  border-color: var(--border);
   background: var(--elev);
 }
 
@@ -95,16 +94,16 @@
 
 /* Wide: the server whose details show beside the list. */
 .mcp-server.sel > .mcp-row {
-  background: var(--active);
+  background: var(--accent-soft);
 }
 
 .mcp-hit {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: var(--space-5);
   flex: 1;
   min-width: 0;
-  padding: 6px 0 6px 4px;
+  padding: 10px 0 10px 8px;
   border: 0;
   border-radius: inherit;
   background: none;
@@ -141,6 +140,7 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  gap: 2px;
 }
 
 .mcp-title {
@@ -162,8 +162,8 @@
 .mcp-kind {
   flex: none;
   padding: 0 5px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  background: var(--hover);
+  border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 15px;
@@ -191,7 +191,7 @@
 .mcp-switch {
   display: inline-flex;
   flex: none;
-  margin-top: 7px;
+  margin-top: 10px;
 }
 
 /* ------------------------------------------------------------------ details */

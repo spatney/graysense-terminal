@@ -56,7 +56,9 @@ export function AccountButton({ compact = false }: { compact?: boolean }) {
   const close = useCallback(() => setAnchor(null), []);
   if (!app) return null;
   const login = app.account?.login;
+  const name = login ?? 'Copilot';
   const line = accountLine(app);
+  const detail = line.text === name ? null : line.text;
   const pip = wants(app, sync, update);
   return (
     <>
@@ -66,18 +68,15 @@ export function AccountButton({ compact = false }: { compact?: boolean }) {
         aria-label="Account and Graysense"
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
-        data-tip={compact && !anchor ? `${login ?? 'Copilot'} · ${line.text}` : undefined}
+        data-tip={anchor ? undefined : detail ? `${name} · ${detail}` : name}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
         <Avatar login={login} pip={pip} />
         {!compact && (
-          <>
-            <span className="sb-who">
-              <b>{login ?? 'Copilot'}</b>
-              <small className={line.warn ? 'warn' : undefined}>{line.text}</small>
-            </span>
-            <Icon name="chevron-up" />
-          </>
+          <span className="sb-who">
+            <b>{name}</b>
+            {detail && <small className={line.warn ? 'warn' : undefined}>{detail}</small>}
+          </span>
         )}
       </button>
       {anchor && <AccountMenu anchor={anchor} onClose={close} />}

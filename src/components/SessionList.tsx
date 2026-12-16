@@ -350,11 +350,16 @@ const OpenRow = memo(function OpenRow({ bay: b, session: s, rowKey, on, shown, f
               <Icon name="pinned" />
             </span>
           )}
-          {!!a?.pending && <span className="count">{a.pending}</span>}
+          {a && a.pending > 1 && <span className="count" data-tip={`${a.pending} requests waiting`}>{a.pending}</span>}
         </>
       }
       meta={openMeta(b)}
-      actions={<RowButton icon="close" tip="Close" onClick={() => void closeBay(b.id)} />}
+      actions={
+        <>
+          {!focused && !shown && <RowButton icon="split-horizontal" tip="Open to the side" onClick={() => void openBeside(b.id)} />}
+          <RowButton icon="close" tip="Close" onClick={() => void closeBay(b.id)} />
+        </>
+      }
       menuOpen={menuOpen}
       renaming={renaming}
       onOpen={open}
@@ -369,6 +374,7 @@ const OpenRow = memo(function OpenRow({ bay: b, session: s, rowKey, on, shown, f
       ctx={ctx}
       extra={{
         'data-open-index': index,
+        'aria-current': on || undefined,
         ...(shell ? {} : { 'data-bay-drop-row': b.id }),
         onPointerDown: (e: React.PointerEvent) => ctx.startDrag(e, b.id),
       }}
@@ -580,11 +586,14 @@ export function SessionList() {
     if (en.kind === 'head') {
       return (
         <div key={en.key} className="sb-sec">
-          <span className="grow">{en.label}</span>
+          <span>{en.label}</span>
           {en.key === 'h:open' && (
-            <button type="button" className="icon-btn sm sb-sec-btn" aria-label="All agents" data-tip="All agents" data-keys="Ctrl+Shift+O" onClick={() => openOverlay({ kind: 'agents' })}>
-              <Icon name="organization" />
-            </button>
+            <>
+              <span className="sb-open-count">{open.length}</span>
+              <button type="button" className="icon-btn sm sb-sec-btn" aria-label="All agents" data-tip="All agents" data-keys="Ctrl+Shift+O" onClick={() => openOverlay({ kind: 'agents' })}>
+                <Icon name="organization" />
+              </button>
+            </>
           )}
         </div>
       );
@@ -630,7 +639,10 @@ export function SessionList() {
   return (
     <div ref={listRef} className="sb-list" role="list" aria-label="Sessions" aria-busy={loading} onKeyDown={navigate}>
       {nothing ? (
-        <p className="sb-none">Your conversations show up here, including ones started in the Copilot CLI.</p>
+        <>
+          <div className="sb-sec">Sessions</div>
+          <p className="sb-none">Your conversations will appear here, including sessions from Copilot CLI.</p>
+        </>
       ) : (
         <>
           {rows}

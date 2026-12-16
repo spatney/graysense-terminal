@@ -3,6 +3,22 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.10.0 — 2026-12-15
+
+Graysense has a flatter, cleaner look across all four themes, from the sidebar and conversations
+to Missions, Memory, Customize and Settings.
+
+- **Start in a project.** Pick a recent folder on the home screen or choose one from the
+  message box. Your draft goes with you without being sent. Suggested prompts also keep
+  anything you've already typed.
+- **Fewer trips through menus.** Open a terminal beside **New session**, go to Settings from
+  the gear beside your account, or hover over an open session and choose **Open to the side**.
+- **Narrow a search without retyping.** In **Ctrl+K**, switch between **All**, **Sessions**,
+  **Files** and **Commands**. The `@`, `#` and `>` shortcuts still work.
+- **More room in small panes.** Approval requests keep the command and its controls readable,
+  and the `/` and `@` menus scroll to the item you select with the keyboard.
+- **Terminals fit when they open**, even with Windows animations turned off.
+
 ## 0.9.4 — 2026-12-14
 
 - **Task summaries now read like replies.** When Copilot sends its final answer as a task summary,

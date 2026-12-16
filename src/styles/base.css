@@ -21,6 +21,7 @@ body {
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  accent-color: var(--accent-strong);
   user-select: none;
 }
 
@@ -34,6 +35,11 @@ button {
 
 button {
   cursor: pointer;
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
 }
 
 a {
@@ -64,7 +70,7 @@ code {
 
 :focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 /* Text boxes inside a framed composer: the frame shows focus. */
@@ -123,9 +129,9 @@ code {
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--elev-2);
   color: var(--text);
@@ -135,37 +141,29 @@ code {
   transition:
     background 0.12s ease,
     border-color 0.12s ease,
-    color 0.12s ease,
-    transform 0.08s ease;
+    color 0.12s ease;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--elev-3);
-}
-
-.btn:active {
-  transform: translateY(0.5px);
 }
 
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
-  transform: none;
 }
 
 .btn.primary {
   background: var(--accent-strong);
-  border-color: transparent;
   color: var(--on-accent);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-strong) 88%, white);
+  background: var(--accent-hover);
 }
 
 .btn.ghost {
   background: transparent;
-  border-color: transparent;
   color: var(--text-dim);
 }
 
@@ -176,17 +174,16 @@ code {
 
 .btn.danger {
   background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
   color: var(--danger);
 }
 
 .btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 
 .btn.sm {
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   font-size: var(--fs-4);
   border-radius: var(--radius-sm);
 }
@@ -204,8 +201,8 @@ code {
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
   padding: 0;
   border: 0;
@@ -259,11 +256,12 @@ code {
 .textarea,
 .select {
   width: 100%;
+  min-width: 0;
   min-height: 32px;
   padding: 6px 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--elev-2);
+  background: var(--bg);
   color: var(--text);
   font-size: var(--fs-6);
   user-select: text;
@@ -280,8 +278,7 @@ code {
 .input:focus,
 .textarea:focus,
 .select:focus {
-  border-color: var(--accent);
-  background: var(--elev);
+  border-color: var(--focus-ring);
 }
 
 .textarea {
@@ -323,21 +320,21 @@ code {
 }
 
 .search-field > .input {
-  padding-left: 30px;
-  height: 30px;
-  min-height: 30px;
+  padding-left: 32px;
+  height: 34px;
+  background: var(--elev);
 }
 
 /* Switch. */
 .toggle {
   position: relative;
-  width: 32px;
-  height: 18px;
+  width: 34px;
+  height: 20px;
   flex: none;
   padding: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background: var(--elev-3);
+  background: color-mix(in srgb, var(--text) 17%, transparent);
   transition:
     background 0.16s ease,
     border-color 0.16s ease;
@@ -348,8 +345,8 @@ code {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--text-dim);
   transition:
@@ -359,12 +356,11 @@ code {
 
 .toggle.on {
   background: var(--accent-strong);
-  border-color: transparent;
 }
 
 .toggle.on::after {
   transform: translateX(14px);
-  background: #fff;
+  background: var(--on-accent);
 }
 
 .toggle:disabled {
@@ -375,18 +371,17 @@ code {
 /* Segmented control. */
 .seg {
   display: inline-flex;
-  padding: 2px;
+  padding: 3px;
   gap: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--elev-2);
+  border-radius: var(--radius);
+  background: var(--hover);
 }
 
 .seg > button {
   height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
   font-size: var(--fs-4);
@@ -404,13 +399,8 @@ code {
 }
 
 .seg > button.on {
-  background: var(--elev);
+  background: var(--bg);
   color: var(--text);
-  box-shadow: var(--shadow-sm);
-}
-
-[data-theme='paper'] .seg > button.on {
-  background: #fff;
 }
 
 /* ------------------------------------------------------------------ small parts */
@@ -422,8 +412,8 @@ code {
   max-width: 100%;
   height: 24px;
   padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border: 0;
+  border-radius: var(--radius-sm);
   background: var(--elev-2);
   color: var(--text-dim);
   font-size: var(--fs-4);
@@ -450,9 +440,7 @@ button.chip:hover {
   background: var(--elev-3);
   color: var(--text-dim);
   font-size: var(--fs-1);
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -510,18 +498,17 @@ button.badge:hover {
   height: 20px;
   padding: 0 5px;
   border: 1px solid var(--border-strong);
-  border-bottom-width: 2px;
   border-radius: var(--radius-xs);
-  background: var(--elev-2);
+  background: transparent;
   color: var(--text-dim);
   font-family: var(--font-ui);
   font-size: var(--fs-2);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* Small labels over a group: sentence case, like the sidebar's "Open" and "Today". */
 .section-label {
-  font-size: var(--fs-3);
+  font-size: var(--fs-4);
   font-weight: 600;
   color: var(--text-faint);
 }
@@ -610,7 +597,7 @@ button.badge:hover {
 
 @keyframes breathe {
   50% {
-    opacity: 0.35;
+    opacity: 0.65;
   }
 }
 
@@ -628,7 +615,8 @@ button.badge:hover {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Even a short transition delays xterm's first cell measurement. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -735,25 +723,26 @@ button.badge:hover {
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  padding: 28px 18px;
+  padding: 40px 18px;
   text-align: center;
   color: var(--text-dim);
 }
 
 .empty > .codicon {
   font-size: 26px;
-  color: var(--text-faint);
+  color: var(--accent);
 }
 
 .empty h4 {
-  margin: 2px 0 0;
-  font-size: var(--fs-6);
+  margin: 4px 0 0;
+  font-size: var(--fs-8);
+  font-weight: 600;
   color: var(--text);
 }
 
 .empty p {
   margin: 0;
-  max-width: 280px;
+  max-width: 340px;
   font-size: var(--fs-5);
   line-height: 1.5;
 }
@@ -765,7 +754,7 @@ button.badge:hover {
   max-width: 320px;
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--tip-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tip-bg);
   color: var(--tip-text);
   font-size: var(--fs-4);
@@ -802,9 +791,9 @@ button.badge:hover {
   max-width: 360px;
   max-height: 70vh;
   overflow: auto;
-  padding: var(--space-2);
+  padding: 5px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--float);
   box-shadow: var(--shadow-md);
   animation: popIn 0.12s var(--ease-out) both;
@@ -813,9 +802,9 @@ button.badge:hover {
 .menu-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-5);
   width: 100%;
-  min-height: 32px;
+  min-height: 33px;
   padding: var(--space-2) var(--space-5);
   border: 0;
   border-radius: var(--radius-md);
@@ -827,7 +816,7 @@ button.badge:hover {
 
 .menu-item:hover,
 .menu-item.hot {
-  background: var(--hover);
+  background: var(--active);
 }
 
 .menu-item .codicon {

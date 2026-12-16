@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, startInWorktree, toggleDrawer } from './api';
+import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -41,6 +41,27 @@ describe('learning per project', () => {
     await setProjectLearning('c:\\code\\app', true);
     expect(sent()).toEqual([{ type: 'setSettings', changes: { 'memory.no_learn_projects': ['c:\\client'] } }]);
     expect(useUi.getState().toasts).toEqual([]);
+  });
+});
+
+describe('choosing a folder on the home screen', () => {
+  afterEach(() => useUi.setState({ drafts: {}, focusTick: {} }));
+
+  it('carries the draft into the new session without sending it', async () => {
+    useUi.setState({ drafts: { 0: 'review the import' }, focusTick: {} });
+    vi.mocked(invoke).mockResolvedValueOnce(7);
+    await changeFolder(null, 'C:\\work');
+    expect(sent()).toEqual([{ type: 'newAgent', dir: 'C:\\work', worktree: false }]);
+    expect(useUi.getState()).toMatchObject({ drafts: { 7: 'review the import' }, focusTick: { 7: 1 } });
+    expect(useUi.getState().drafts[0]).toBeUndefined();
+  });
+
+  it('keeps the draft at home if the folder cannot be opened', async () => {
+    useUi.setState({ drafts: { 0: 'review the import' } });
+    vi.mocked(invoke).mockRejectedValueOnce('Folder unavailable');
+    await changeFolder(null, 'C:\\missing');
+    expect(useUi.getState().drafts).toEqual({ 0: 'review the import' });
+    expect(useUi.getState().toasts.map((t) => t.text)).toEqual(['Folder unavailable']);
   });
 });
 

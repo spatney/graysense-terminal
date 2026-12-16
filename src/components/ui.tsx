@@ -503,9 +503,11 @@ export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, va
   const fit = () => {
     const el = ref.current;
     if (!el) return;
+    // Measure without a scrollbar, then let the browser handle shorter CSS limits in split panes.
+    el.style.overflowY = 'hidden';
     el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, max)}px`;
+    el.style.overflowY = '';
   };
   useLayoutEffect(fit, [ref, value, max]);
   useEffect(() => {

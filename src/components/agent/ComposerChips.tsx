@@ -122,13 +122,15 @@ export function UsageButton({ bay, agent }: { bay: BayDto; agent: AgentDto }) {
         className={`usage-btn${anchor ? ' open' : ''}`}
         data-tip={anchor ? undefined : `Context ${pct}% full · ${human(used)} of ${human(limit)} tokens`}
         aria-label="Usage"
+        aria-description={`Context ${pct}% full`}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
-        <span className={`ctx-meter ${level}`}>
-          <i style={{ width: `${Math.max(4, pct)}%` }} />
-        </span>
+        <svg className={`usage-ring ${level}`} width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden>
+          <circle cx="8" cy="8" r="6" stroke="var(--border-strong)" />
+          <circle cx="8" cy="8" r="6" stroke="currentColor" pathLength="100" strokeDasharray={`${pct} 100`} />
+        </svg>
         <span className="usage-pct">{pct}%</span>
       </button>
       {anchor && <UsagePopover anchor={anchor} bay={bay} agent={agent} pct={pct} level={level} onClose={close} />}

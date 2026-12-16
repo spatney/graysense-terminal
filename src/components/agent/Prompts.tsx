@@ -39,14 +39,19 @@ function promptKeys(bay: number, keys: Keys) {
 function KeyHints({ hints }: { hints: [string, string][] }) {
   return (
     <div className="qcard-keys" aria-hidden>
-      {hints.map(([k, what]) => (
-        <span key={k}>
-          <Kbd keys={[k]} /> {what}
-        </span>
-      ))}
-      <span>
-        <Kbd keys={['Esc']} /> Back to your message
+      <span className="qcard-jump">
+        <Kbd keys={['Ctrl', 'Shift', 'A']} /> Focus the next request
       </span>
+      <div className="qcard-shortcuts">
+        {hints.map(([k, what]) => (
+          <span key={k}>
+            <Kbd keys={[k]} /> {what}
+          </span>
+        ))}
+        <span>
+          <Kbd keys={['Esc']} /> Back to your message
+        </span>
+      </div>
     </div>
   );
 }
@@ -120,19 +125,22 @@ function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: Per
             Allow for session
           </button>
         )}
-        <input
-          ref={why}
-          className="input"
-          placeholder="Or tell Copilot what to do instead…"
-          value={feedback}
-          onChange={(e) => setFeedback(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) void decide('reject');
-          }}
-        />
-        <button type="button" className="btn danger" disabled={busy} onClick={() => void decide('reject')}>
-          {feedback.trim() ? 'Deny and tell' : 'Deny'}
-        </button>
+        <div className="qcard-feedback">
+          <input
+            ref={why}
+            className="input"
+            aria-label="Feedback for Copilot"
+            placeholder="Or tell Copilot what to do instead…"
+            value={feedback}
+            onChange={(e) => setFeedback(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) void decide('reject');
+            }}
+          />
+          <button type="button" className="btn danger" disabled={busy} onClick={() => void decide('reject')}>
+            {feedback.trim() ? 'Deny and tell' : 'Deny'}
+          </button>
+        </div>
       </div>
       <KeyHints hints={[['Y', 'Allow'], ...(p.canSession ? [['A', 'Allow for session'] as [string, string]] : []), ['N', 'Deny, or say why']]} />
     </div>

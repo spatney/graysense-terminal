@@ -11,7 +11,7 @@
 }
 
 .app.boot {
-  display: grid;
+  grid-template-columns: 1fr;
   place-items: center;
 }
 
@@ -65,7 +65,7 @@
 }
 
 .list-row.on {
-  background: var(--active);
+  background: var(--accent-soft);
 }
 
 .list-row .row-actions {
@@ -118,7 +118,7 @@
 
 .bays.split {
   gap: 1px;
-  background: var(--border);
+  background: var(--border-strong);
 }
 
 .bays.hidden {
@@ -150,7 +150,7 @@
   z-index: 2;
   align-self: end;
   height: var(--drawer-h);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
   background: var(--code-bg);
 }
 
@@ -192,7 +192,7 @@
   max-width: 85%;
   padding: 10px 18px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--elev);
   color: var(--accent);
   font-weight: 600;
@@ -215,16 +215,17 @@ body.dragging-row * {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 48px;
+  height: var(--header-height);
   flex: none;
   min-width: 0;
-  padding: 0 10px 0 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .sess-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-4);
   flex: 0 1 auto;
   min-width: 0;
   max-width: 50%;
@@ -234,8 +235,9 @@ body.dragging-row * {
   border-radius: var(--radius-md);
   background: none;
   color: var(--text);
-  font-size: var(--fs-7);
+  font-size: var(--fs-8);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .sess-title:hover {
@@ -249,7 +251,8 @@ body.dragging-row * {
 }
 
 .sess-title > .sess-kind {
-  font-size: var(--fs-7);
+  font-size: var(--fs-9);
+  color: var(--accent);
 }
 
 .sess-title-input {
@@ -266,7 +269,7 @@ body.dragging-row * {
 }
 
 .sess-head .bay-crumb {
-  height: 26px;
+  height: 30px;
   flex: 0 1 auto;
 }
 
@@ -278,13 +281,30 @@ body.dragging-row * {
   margin-left: auto;
 }
 
-.sess-actions .icon-btn {
+.sess-actions .icon-btn.sm {
   position: relative;
+  display: inline-flex;
+  justify-content: center;
+  gap: var(--space-3);
+  width: auto;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: var(--radius-md);
+}
+
+.sess-actions .icon-btn.sm .codicon {
+  font-size: 16px;
+}
+
+.sess-tool-label {
+  font-size: var(--fs-5);
+  font-weight: 500;
 }
 
 .sess-actions .icon-btn.on {
-  background: var(--active);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* Canvases and apps waiting in the files panel. */
@@ -299,20 +319,25 @@ body.dragging-row * {
 
 /* Side by side: the pane you're not in reads quieter. */
 .bays.split .sess-head {
-  height: 42px;
-  border-bottom: 1px solid transparent;
+  height: 44px;
+  padding-inline: 10px;
 }
 
-.bays.split .bay.focused > .sess-head,
-.bays.split .bay.focused .sess-head {
-  border-bottom-color: var(--border-soft);
+.bays.split .bay.focused > .sess-head {
+  border-bottom-color: var(--accent);
 }
 
 .bays.split .bay:not(.focused) .sess-title {
   color: var(--text-dim);
 }
 
-/* A narrow pane keeps its name and tools; where it works gives way first. */
+/* Drop the tool labels, then the folder, before cutting into the session name. */
+@container pane (max-width: 760px) {
+  .sess-tool-label {
+    display: none;
+  }
+}
+
 @container pane (max-width: 560px) {
   .sess-head > .bay-crumb,
   .sess-head > .badge {
@@ -321,20 +346,52 @@ body.dragging-row * {
 
   .sess-title {
     max-width: none;
+    font-size: var(--fs-7);
+  }
+}
+
+@container pane (max-width: 420px) {
+  .sess-head,
+  .bays.split .sess-head {
+    gap: 0;
+    padding-inline: 4px;
+  }
+
+  .sess-actions {
+    gap: 0;
+  }
+
+  .sess-actions .icon-btn.sm {
+    min-width: 24px;
+    padding-inline: 4px;
+  }
+}
+
+@container pane (max-width: 260px) {
+  .bays.split .sess-head {
+    flex-direction: column;
+    align-items: stretch;
+    height: 66px;
+    padding: 2px 4px;
+  }
+
+  .sess-actions {
+    margin: 0;
+    justify-content: space-around;
   }
 }
 
 .bay-crumb {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
   padding: 2px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text-faint);
-  font-size: var(--fs-4);
+  font-size: var(--fs-5);
 }
 
 .bay-crumb:hover {
@@ -343,7 +400,7 @@ body.dragging-row * {
 }
 
 .bay-crumb .codicon {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* ------------------------------------------------------------------ terminal drawer */
@@ -352,10 +409,12 @@ body.dragging-row * {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 34px;
+  height: 36px;
   flex: none;
   min-width: 0;
-  padding: 0 8px 0 10px;
+  padding: 0 10px 0 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-soft);
   color: var(--text-dim);
   font-size: var(--fs-5);
 }
@@ -364,22 +423,33 @@ body.dragging-row * {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  flex: none;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  background: var(--active);
+  height: 100%;
+  margin-right: var(--space-4);
+  border-bottom: 2px solid var(--accent);
   color: var(--text);
   font-size: var(--fs-4);
   font-weight: 600;
 }
 
 .drawer-tab .codicon {
-  font-size: 13px;
+  font-size: 14px;
+  color: var(--accent);
 }
 
 .drawer-head .bay-crumb {
   flex: 0 1 auto;
+}
+
+@container pane (max-width: 360px) {
+  .drawer-head .bay-crumb {
+    display: none;
+  }
+
+  .drawer-tab {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
 }
 
 /* ------------------------------------------------------------------ pages */
@@ -465,7 +535,7 @@ body.dragging-row * {
   gap: var(--space-4);
   padding: 10px 18px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--elev);
   color: var(--accent);
   font-weight: 600;
@@ -482,20 +552,6 @@ body.dragging-row * {
 .bay-drop.no > div {
   border-color: var(--border-strong);
   color: var(--text-dim);
-}
-
-/* ------------------------------------------------------------------ welcome */
-
-.welcome {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  padding: 40px 24px 80px;
-  overflow: auto;
-  background: var(--bg);
 }
 
 /* ------------------------------------------------------------------ overlays */
@@ -519,8 +575,8 @@ body.dragging-row * {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  background: var(--elev);
+  border-radius: var(--radius-xl);
+  background: var(--bg);
   box-shadow: var(--shadow-lg);
   animation: popIn 0.16s var(--ease-out) both;
 }
@@ -612,7 +668,7 @@ body.dragging-row * {
 
 .agents-row:hover,
 .agents-row:focus-within {
-  background: var(--elev-2);
+  background: var(--hover);
 }
 
 .agents-main {
@@ -883,6 +939,7 @@ body.dragging-row * {
   font-family: var(--font-display);
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .modal-body p {
@@ -915,16 +972,17 @@ body.dragging-row * {
   gap: var(--space-6);
   height: 56px;
   padding: 0 18px;
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border);
 }
 
 .finder-input .codicon {
-  font-size: 17px;
-  color: var(--text-faint);
+  font-size: 18px;
+  color: var(--accent);
 }
 
 .finder-input input {
   flex: 1;
+  min-width: 0;
   height: 100%;
   border: 0;
   background: transparent;
@@ -937,6 +995,36 @@ body.dragging-row * {
   color: var(--text-faint);
 }
 
+.finder-modes {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 10px 14px 4px;
+}
+
+.finder-modes button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--fs-5);
+}
+
+.finder-modes button:hover {
+  background: var(--hover);
+}
+
+.finder-modes button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
 .finder-list {
   flex: 1;
   min-height: 0;
@@ -945,7 +1033,7 @@ body.dragging-row * {
 }
 
 .finder-group {
-  padding: var(--space-6) var(--space-5) var(--space-2);
+  padding: var(--space-6) var(--space-5) var(--space-3);
 }
 
 .finder-item {
@@ -953,18 +1041,17 @@ body.dragging-row * {
   align-items: center;
   gap: 11px;
   width: 100%;
-  min-height: 42px;
-  padding: var(--space-3) var(--space-5);
+  min-height: 40px;
+  padding: var(--space-4) var(--space-5);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
   text-align: left;
 }
 
-/* The row you're on: neutral, like a hovered row; the accent stays for actions. */
 .finder-item.hot {
-  background: var(--active);
+  background: var(--accent-soft);
 }
 
 .finder-item > .codicon {
@@ -973,7 +1060,7 @@ body.dragging-row * {
 }
 
 .finder-item.hot > .codicon {
-  color: var(--text);
+  color: var(--accent);
 }
 
 .finder-item-main {
@@ -985,7 +1072,7 @@ body.dragging-row * {
 }
 
 .finder-item-title {
-  font-size: 13.5px;
+  font-size: var(--fs-6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1016,13 +1103,15 @@ body.dragging-row * {
   display: flex;
   align-items: center;
   gap: 14px;
-  height: 38px;
+  min-height: 40px;
   padding: 0 var(--space-7);
   border-top: 1px solid var(--border-soft);
+  background: var(--elev);
   color: var(--text-faint);
   font-size: var(--fs-3);
 }
 
+.finder-modes .kbd > kbd,
 .finder-foot .kbd > kbd {
   height: 18px;
   min-width: 18px;
@@ -1054,12 +1143,24 @@ body.dragging-row * {
   border-bottom: 1px solid var(--border-soft);
 }
 
+@media (max-width: 720px) {
+  .shortcuts {
+    grid-template-columns: 1fr;
+  }
+
+  .finder-foot {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-block: 8px;
+  }
+}
+
 /* ------------------------------------------------------------------ toasts */
 
 /* Top right, under the header's tools: clear of the message box and its send button. */
 .toasts {
   position: fixed;
-  top: 56px;
+  top: calc(var(--header-height) + 8px);
   right: 16px;
   z-index: 950;
   display: flex;
@@ -1077,7 +1178,7 @@ body.dragging-row * {
   max-width: calc(100vw - 32px);
   padding: 11px var(--space-5) 11px 13px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--float);
   box-shadow: var(--shadow-md);
   pointer-events: auto;

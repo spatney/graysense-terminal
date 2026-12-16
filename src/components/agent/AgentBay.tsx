@@ -133,9 +133,11 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
         )}
         <button type="button" className={`icon-btn sm${drawerOpen ? ' on' : ''}`} data-tip={drawerOpen ? 'Hide the terminal' : 'Terminal in this folder'} data-keys="Ctrl+J" aria-label="Terminal" aria-pressed={drawerOpen} onClick={() => void toggleDrawer(bay.id)}>
           <Icon name="terminal" />
+          <span className="sess-tool-label">Terminal</span>
         </button>
         <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
           <Icon name="layout-sidebar-right" />
+          <span className="sess-tool-label">Files</span>
           {extras > 0 && !dockOpen && <span className="count sess-count">{extras}</span>}
         </button>
         <button type="button" className="icon-btn sm" data-tip="More" aria-label="More" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, true)}>

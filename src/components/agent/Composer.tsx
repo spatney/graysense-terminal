@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setMode } from '../../lib/api';
 import { contextLabel, effortLabel, human } from '../../lib/format';
 import { chipName, splitLines } from '../../lib/lines';
@@ -18,7 +18,7 @@ import { ModelPicker, useModelChoice } from './ModelPicker';
 const NO_MODELS: ModelDto[] = [];
 
 /** What an empty message box invites (the greeting above it asks the question). */
-export const START_HINT = 'Ask Copilot to build, fix or explain anything';
+export const START_HINT = 'Describe a task or type @ to include files';
 
 const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
@@ -49,7 +49,7 @@ function pastedImages(data: DataTransfer): File[] {
  * The message box. With a bay it talks to that agent; without one (the home screen) sending
  * starts a new session with the message.
  */
-export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; autoFocus?: boolean; placeholder?: string }) {
+export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto | null; autoFocus?: boolean; placeholder?: string; folder?: ReactNode }) {
   const id = bay?.id ?? 0;
   const agent = bay?.agent ?? null;
   const text = useUi((s) => s.drafts[id] ?? '');
@@ -72,7 +72,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [fileHot, setFileHot] = useState(0);
   const [completion, setCompletion] = useState<{ key: string; entries: DirEntry[]; error: string | null } | null>(null);
-  const fileMenu = useRef<HTMLDivElement>(null);
+  const completionList = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
   // On the home screen a pasted image starts a session; pastes made while it opens join it.
   const homeSession = useRef<Promise<BayId | undefined> | null>(null);
@@ -104,10 +104,6 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
     };
   }, [directory, prefix, queryKey]);
 
-  useEffect(() => {
-    fileMenu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [fileHot, results]);
-
   // Focus when asked (a new tick, or one from before it mounted), or on mount with `autoFocus`;
   // not again when a hidden bay is shown.
   const handledTick = useRef(autoFocus ? -1 : 0);
@@ -120,7 +116,11 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
   const busy = !!agent?.status.busy;
   const prompts = useUi((s) => s.app?.prompts);
   const slash = useMemo(() => slashItems(text, SLASH, agent?.agents ?? [], agent?.skills ?? [], prompts ?? []), [text, agent?.agents, agent?.skills, prompts]);
+  const slashOpen = focused && !fileOpen && slash.length > 0;
   useEffect(() => setHot(0), [slash.length]);
+  useEffect(() => {
+    completionList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [fileHot, results, hot, slashOpen]);
 
   const set = (v: string) => setDraft(id, v);
 
@@ -472,13 +472,14 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
         {fileOpen && (
           <div className="slash-menu file-mention-menu">
             <div className="file-mention-heading ellipsis" title={directory}>{directory}</div>
-            <div ref={fileMenu} className="file-mention-results" id={`file-mentions-${id}`} role="listbox" aria-label="File paths">
+            <div ref={completionList} className="file-mention-results" id={`file-mentions-${id}`} role="listbox" aria-label="File paths">
               {files.map((entry, i) => (
                 <button
                   key={entry.path}
                   id={`file-mention-${id}-${i}`}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={i === fileHot}
                   className={`slash-item ${i === fileHot ? 'hot' : ''}`}
                   onPointerMove={() => setFileHot(i)}
@@ -498,12 +499,16 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
             <div className="file-mention-heading">Up/Down to choose · Tab/Enter to select · Esc to dismiss</div>
           </div>
         )}
-        {slash.length > 0 && (
-          <div className="slash-menu" role="listbox">
+        {slashOpen && (
+          <div ref={completionList} id={`commands-${id}`} className="slash-menu" role="listbox" aria-label="Commands">
             {slash.map((c, i) => (
               <button
                 key={`${c.source ?? ''}/${c.name}`}
+                id={`command-${id}-${i}`}
                 type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === hot}
                 className={`slash-item ${i === hot ? 'hot' : ''}`}
                 onPointerMove={() => setHot(i)}
                 onMouseDown={(e) => e.preventDefault()}
@@ -512,9 +517,9 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
                   ref.current?.focus();
                 }}
               >
-                <b>/{c.name}</b>
-                {c.args && <span className="faint">{c.args}</span>}
-                <span className="desc">{c.desc}</span>
+                <b className="ellipsis">/{c.name}</b>
+                {c.args && <span className="faint ellipsis">{c.args}</span>}
+                <span className="desc ellipsis" data-tip={c.desc}>{c.desc}</span>
                 {c.source && <span className="slash-source">{c.source}</span>}
               </button>
             ))}
@@ -550,9 +555,9 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
           role="combobox"
           aria-label="Message"
           aria-autocomplete="list"
-          aria-expanded={fileOpen}
-          aria-controls={fileOpen ? `file-mentions-${id}` : undefined}
-          aria-activedescendant={fileOpen && files[fileHot] ? `file-mention-${id}-${fileHot}` : undefined}
+          aria-expanded={fileOpen || slashOpen}
+          aria-controls={fileOpen ? `file-mentions-${id}` : slashOpen ? `commands-${id}` : undefined}
+          aria-activedescendant={fileOpen && files[fileHot] ? `file-mention-${id}-${fileHot}` : slashOpen && slash[hot] ? `command-${id}-${hot}` : undefined}
           onFocus={() => {
             setFocused(true);
             setDismissed(null);
@@ -578,6 +583,7 @@ export function Composer({ bay, autoFocus, placeholder }: { bay: BayDto | null; 
             <Icon name="add" />
           </button>
           {bay && agent && <ModeChip bay={bay} agent={agent} />}
+          {folder}
           <span className="grow" />
           <button
             type="button"

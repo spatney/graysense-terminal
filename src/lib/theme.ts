@@ -2,11 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import type { ITheme } from '@xterm/xterm';
 import type { ThemeId } from './types';
 
-export const THEMES: { id: ThemeId; name: string; note: string; swatch: [string, string, string] }[] = [
-  { id: 'graphite', name: 'Graphite', note: 'Neutral greys, blue-violet', swatch: ['#0e0f13', '#14161b', '#7c8cff'] },
-  { id: 'carbon', name: 'Carbon', note: 'Near-black, electric cyan', swatch: ['#08090b', '#0f1013', '#3fc6ff'] },
-  { id: 'slate', name: 'Slate', note: 'Blue-grey, azure and mint', swatch: ['#0b0e14', '#12161f', '#35a3ea'] },
-  { id: 'paper', name: 'Paper', note: 'Light', swatch: ['#f1f2f5', '#ffffff', '#4f5bd5'] },
+export const THEMES: { id: ThemeId; name: string; note: string }[] = [
+  { id: 'graphite', name: 'Graphite', note: 'Charcoal and periwinkle' },
+  { id: 'carbon', name: 'Carbon', note: 'Near-black and cyan' },
+  { id: 'slate', name: 'Slate', note: 'Blue-grey and azure' },
+  { id: 'paper', name: 'Paper', note: 'White and indigo' },
 ];
 
 export function cssVar(name: string): string {

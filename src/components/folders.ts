@@ -19,14 +19,13 @@ function parentOf(dir: string): string | null {
 }
 
 /** The recent folders, newest first, as menu rows (name, then where it is), leaving out `except`. */
-export function recentFolderItems(open: (dir: string) => void, except?: string | null): MenuItem[] {
-  const s = useUi.getState();
-  return (s.settings?.recent_dirs ?? [])
+export function recentFolderItems(dirs: string[], home: string | undefined, open: (dir: string) => void, except?: string | null) {
+  return dirs
     .filter((d) => !except || pathKey(d) !== pathKey(except))
     .slice(0, SHOWN)
     .map((dir) => {
       const parent = parentOf(dir);
-      return { label: baseName(dir), detail: parent ? shortPath(parent, s.app?.home) : undefined, tip: dir, icon: 'folder', onSelect: () => open(dir) };
+      return { label: baseName(dir), detail: parent ? shortPath(parent, home) : undefined, tip: dir, icon: 'folder', onSelect: () => open(dir) };
     });
 }
 
@@ -35,7 +34,8 @@ export function recentFolderItems(open: (dir: string) => void, except?: string |
  * just `label…`, which goes straight to the folder picker.
  */
 export function folderSubmenu(label: string, icon: string, open: (dir: string) => void, choose: () => void, except?: string | null): MenuItem {
-  const recent = recentFolderItems(open, except);
+  const { settings, app } = useUi.getState();
+  const recent = recentFolderItems(settings?.recent_dirs ?? [], app?.home, open, except);
   if (!recent.length) return { label: `${label}…`, icon, onSelect: choose };
   return { label, icon, submenu: [...recent, { sep: true }, { label: 'Choose a folder…', icon: 'folder-opened', onSelect: choose }] };
 }

@@ -302,6 +302,17 @@ export function setDraft(bay: BayId, text: string) {
   useUi.setState((s) => ({ drafts: { ...s.drafts, [bay]: text } }));
 }
 
+/** Carry the message being written into the session that replaces this one. */
+export function moveDraft(from: BayId, to: BayId) {
+  useUi.setState((s) => {
+    const text = s.drafts[from];
+    if (from === to || !text?.trim()) return s;
+    const drafts = { ...s.drafts, [to]: mergeDraft(text, s.drafts[to]) };
+    delete drafts[from];
+    return { drafts };
+  });
+}
+
 export function focusComposer(bay: BayId) {
   useUi.setState((s) => ({ focusTick: { ...s.focusTick, [bay]: (s.focusTick[bay] ?? 0) + 1 } }));
 }

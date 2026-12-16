@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { act, exportMemory, forgetLearned, importMemory, openLink, pickFolder, restartToUpdate, setProjectLearning, setSide } from '../../lib/api';
 import { agoLong, baseName, effortLabel, hostName, modelLabel, plural } from '../../lib/format';
 import { openOverlay, type SettingsCat, toast, useUi } from '../../lib/store';
@@ -105,18 +105,6 @@ function programOf(command: string): string {
 }
 
 const multiplier = (n: number) => `${Number(n.toFixed(2))}×`;
-
-function isLight(hex: string): boolean {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return false;
-  const n = parseInt(m[1], 16);
-  return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) > 140;
-}
-
-/** A theme's swatch as the colours its preview card paints with. */
-function swatchStyle([bg, surface, accent]: [string, string, string]): CSSProperties {
-  return { '--sw-bg': bg, '--sw-surface': surface, '--sw-accent': accent, '--sw-ink': isLight(bg) ? '#000' : '#fff' } as CSSProperties;
-}
 
 // ------------------------------------------------------------------ rows, sections and search
 
@@ -314,7 +302,7 @@ function ThemePicker({ value }: { value: ThemeId }) {
             className={`set-theme ${on ? 'on' : ''}`}
             onClick={() => pick(i)}
           >
-            <span className="set-theme-preview" style={swatchStyle(t.swatch)} aria-hidden>
+            <span className="set-theme-preview" data-theme={t.id} aria-hidden>
               <span className="set-tp-rail" />
               <span className="set-tp-card">
                 <span className="set-tp-line" />

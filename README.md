@@ -5,7 +5,7 @@ A futuristic workbench for **GitHub Copilot agents**: a Rust core on the
 interface (Tauri + React). Run agents and terminals side by side, keep the context you'll need
 later, and let Copilot set everything up for you.
 
-![Graysense](docs/images/hero.png)
+![Two Graysense sessions side by side, one showing a reply and the other waiting for approval](docs/images/hero.png)
 
 ## Install
 
@@ -183,8 +183,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   requests left, and a menu with updates, GitHub sync, memory, settings, shortcuts and what's new.
   Ctrl+Shift+B shrinks it to a rail of icons (it does so by itself in a narrow window, and opens
   over the sessions when you need it); drag its edge to resize it.
-- Every new session gets its own folder, named after your first message, in a sessions folder you
-  choose (`~\Graysense\Sessions` by default).
+- **Start in a project** from the home screen: pick a recent folder or use the folder menu in
+  the message box. Your draft goes with you without being sent. Otherwise, new sessions get
+  their own folders named after your first message (`~\Graysense\Sessions` by default).
 - **Move a session to another folder** at any time: click the folder beside its title (or on its
   home screen) and choose **Change folder**, type `/cd <folder>` (`/cd` alone picks one), or use
   the command bar. The agent's commands, file lookups, permissions, project instructions and
@@ -196,8 +197,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   hadn't read yet are sent again.
 - **One command bar** (Ctrl+K): open sessions, notes, session names and conversations, the contents
   of every file in your sessions folder (with highlighted snippets and line numbers) and commands.
-  Type `>` for commands only (Ctrl+Shift+P opens it so, with the ones you ran lately first), `@`
-  for sessions (Ctrl+Shift+H opens it so), or `#` for files. Commands cover the session you're in
+  Switch between **All**, **Sessions**, **Files** and **Commands** without retyping your search,
+  or start with `@` for sessions (Ctrl+Shift+H), `#` for files or `>` for commands (Ctrl+Shift+P).
+  The commands you ran lately come first. Commands cover the session you're in
   too: stop it, switch its mode, approve all, rename, fork, attach files, copy the last answer or
   show its files and changes.
 - Each session's header has its name (click it for the session's menu), where it works, and its
@@ -226,8 +228,8 @@ back; **Settings > Agents** shows the account Copilot works as.
   conversation (drag its edge to make it taller), and hides it again; it keeps running meanwhile,
   and closes with its session. A command that fails there offers **Fix with Copilot**, which goes
   straight to that session. Pop it out to make it a terminal of its own.
-- Terminals of their own (Ctrl+Shift+T, or **New terminal** in the ⌄ beside New session) are listed
-  with the open sessions.
+- The **New terminal** button beside **New session** (Ctrl+Shift+T) opens a standalone terminal
+  in the list of open sessions.
 - **Recent folders** are a hover away: in the ⌄ beside New session, **New agent in folder ›** and
   **New terminal in folder ›** list the folders you've worked in lately, with **Choose a folder…**
   for any other.
@@ -270,7 +272,7 @@ back; **Settings > Agents** shows the account Copilot works as.
 - Everything you can configure, agents can configure for you: *"switch to the light theme"*,
   *"make new sessions go in D:\Work"*, *"add the GitHub MCP server"*. Appearance changes apply
   right away; anything else shows the exact change and asks first.
-- Or do it yourself in **Settings** (Ctrl+, or the account menu): Appearance, Agents, Terminal,
+- Or do it yourself in **Settings** (Ctrl+, or the gear beside your account): Appearance, Agents, Terminal,
   Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
 **Look and feel**
