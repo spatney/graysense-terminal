@@ -18,22 +18,22 @@ export function applyTheme(theme: ThemeId) {
 }
 
 const DARK_ANSI = {
-  black: '#20232d',
-  red: '#ff818e',
-  green: '#6ed6a7',
-  yellow: '#f6c276',
-  blue: '#89a6ff',
-  magenta: '#c4a0ff',
-  cyan: '#64cddd',
-  white: '#d4daea',
-  brightBlack: '#8993aa',
-  brightRed: '#ffa0a9',
-  brightGreen: '#96eac4',
-  brightYellow: '#ffdc99',
-  brightBlue: '#afc3ff',
-  brightMagenta: '#dec0ff',
-  brightCyan: '#91e8f2',
-  brightWhite: '#f5f7ff',
+  black: '#1d2125',
+  red: '#ff8085',
+  green: '#6cdaa6',
+  yellow: '#f9c376',
+  blue: '#80afff',
+  magenta: '#d4a0ee',
+  cyan: '#55cde5',
+  white: '#d2dadf',
+  brightBlack: '#8e9ba6',
+  brightRed: '#ffa2a3',
+  brightGreen: '#96ebbf',
+  brightYellow: '#ffdc96',
+  brightBlue: '#a9ceff',
+  brightMagenta: '#e8baff',
+  brightCyan: '#86edfa',
+  brightWhite: '#f5f8fa',
 };
 
 const LIGHT_ANSI = {

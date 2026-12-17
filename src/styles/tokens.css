@@ -1,51 +1,51 @@
 /* Chrome, canvas, controls. Keep the native window and terminal colours in hex (theme.ts). */
 
-/* Graphite: deep ink, periwinkle controls and a cooler reading surface. */
+/* Graphite: Carbon's near-black chrome, charcoal surfaces and crisp cyan controls. */
 :root,
 [data-theme='graphite'] {
-  --bg: #16181f;
-  --chrome: #111216;
-  --elev: #1e212b;
-  --elev-2: #272b36;
-  --elev-3: #303543;
-  --border: #333744;
-  --border-soft: #282c37;
-  --border-strong: #484f61;
-  --text: #f1f3fa;
-  --text-dim: #c1c7d8;
-  --text-faint: #a1a9bd;
+  --bg: #0c0e10;
+  --chrome: #050608;
+  --elev: #15181b;
+  --elev-2: #1d2125;
+  --elev-3: #262b30;
+  --border: #292e33;
+  --border-soft: #1f2327;
+  --border-strong: #3b434a;
+  --text: #edf1f4;
+  --text-dim: #b7bfc7;
+  --text-faint: #96a0aa;
 
-  --accent: #aab5ff;
-  --accent-2: #cbadff;
-  --accent-strong: #a5b1ff;
-  --on-accent: #141732;
-  --accent-soft: rgb(153 169 255 / 14%);
-  --selection: #384571;
-  --user-bubble: #282e45;
-  --composer-bg: var(--elev);
+  --accent: #68d8ff;
+  --accent-2: #74e1d0;
+  --accent-strong: #58cffa;
+  --on-accent: #03171f;
+  --accent-soft: rgb(88 207 250 / 13%);
+  --selection: #164758;
+  --user-bubble: #16272f;
+  --composer-bg: #181c20;
 
-  --ok: #70debc;
-  --warn: #fbc379;
-  --danger: #ff939c;
+  --ok: #6cdaa6;
+  --warn: #f9c376;
+  --danger: #ff8c8e;
 
-  --code-bg: #101117;
-  --code-surface: #101219;
-  --code-text: #e1e6f4;
-  --code-inline-bg: #2a2e3d;
-  --code-inline-text: #d6dfff;
-  --syn-comment: #909ab2;
-  --syn-key: #c2abff;
-  --syn-str: #87deba;
-  --syn-num: #ffbd87;
-  --syn-fn: #93bcff;
-  --syn-attr: #f3a6c5;
-  --syn-type: #79d5e6;
-  --syn-punct: #a7b0c7;
+  --code-bg: #07090b;
+  --code-surface: #131619;
+  --code-text: #e1e8ec;
+  --code-inline-bg: #20252a;
+  --code-inline-text: #d6e9f2;
+  --syn-comment: #8e9ba6;
+  --syn-key: #75d7ff;
+  --syn-str: #94dfb8;
+  --syn-num: #ffbc83;
+  --syn-fn: #9bbcff;
+  --syn-attr: #efadbf;
+  --syn-type: #73dece;
+  --syn-punct: #a4afb8;
 
   /* Only surfaces that float over the workspace cast a shadow. */
-  --shadow-md: 0 6px 18px rgb(3 5 13 / 28%);
-  --shadow-lg: 0 16px 48px rgb(3 5 13 / 36%);
-  --scrim: rgb(5 7 14 / 62%);
+  --shadow-md: 0 6px 18px rgb(0 0 0 / 28%);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 36%);
+  --scrim: rgb(0 0 0 / 62%);
   --float: var(--elev-2);
   --tip-bg: var(--elev-3);
   --tip-border: var(--border-strong);

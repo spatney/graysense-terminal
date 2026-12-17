@@ -294,8 +294,9 @@ back; **Settings > Agents** shows the account Copilot works as.
   Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
 **Look and feel**
-- **Graphite** (dark) and **Paper** (light) carry through the title bar, conversations, code and
-  terminal. Choose a preview in **Settings > Appearance** or type `> theme` in **Ctrl+K**.
+- **Graphite** pairs a near-black workspace with cyan controls. **Paper** uses light surfaces
+  and indigo accents. Both extend to the title bar, conversations, code and terminal.
+  Choose a preview in **Settings > Appearance** or type `> theme` in **Ctrl+K**.
   Carbon and Slate users move to Graphite automatically.
 - Zoom the interface (Ctrl+= / Ctrl+-), set the size of text in conversations (**Settings >
   Appearance > Chat text**: Compact, Default or Large), run commands from the keyboard

@@ -3,6 +3,13 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.12.1 — 2026-12-16
+
+- **Graphite brings back Carbon’s near-black background and cyan accents.** The sidebar,
+  conversation and message box now use distinct shades of charcoal. Code highlighting and
+  terminal colors match the new palette. If you use Graphite, the change is automatic.
+  Paper is unchanged.
+
 ## 0.12.0 — 2026-12-16
 
 - **Two themes: Graphite and Paper.** Preview the new dark and light palettes in **Settings >
