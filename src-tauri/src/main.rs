@@ -139,6 +139,10 @@ fn open_main_window(app: &tauri::AppHandle, focused: Arc<AtomicBool>) -> tauri::
         _ => builder,
     };
     let window = builder.build()?;
+    #[cfg(windows)]
+    if let Err(e) = win::set_taskbar_icon(&window) {
+        tracing::warn!("Couldn't set the taskbar icon: {e}");
+    }
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Focused(f) = event {
             focused.store(*f, Ordering::Relaxed);

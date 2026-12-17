@@ -23,9 +23,8 @@ import { installKeyClock } from './lib/focus';
 import { focusComposer, useUi } from './lib/store';
 import { listen } from '@tauri-apps/api/event';
 
-// Paint the last theme straight away, before the core's settings arrive.
-const saved = localStorage.getItem('gs-theme');
-if (saved) document.documentElement.dataset.theme = saved;
+// Paper is the only light theme. Older dark themes start on the default Graphite palette.
+if (localStorage.getItem('gs-theme') === 'paper') document.documentElement.dataset.theme = 'paper';
 
 // The page is the app: no browser context menu, no reload or zoom keys.
 window.addEventListener('contextmenu', (e) => {

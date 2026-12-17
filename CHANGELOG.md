@@ -3,6 +3,17 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.12.0 — 2026-12-16
+
+- **Two themes: Graphite and Paper.** Preview the new dark and light palettes in **Settings >
+  Appearance** or type `> theme` in **Ctrl+K**. They carry through the title bar, conversations,
+  code and terminal. If you used Carbon or Slate, Graysense switches to Graphite.
+- **A quieter sidebar.** Copilot CLI sessions stay out of the history by default unless you
+  open or pin them. You can still find them with **Ctrl+K**, or turn on **Settings > Appearance >
+  Show CLI sessions in the sidebar** to see them all.
+- **Windows taskbar icon.** Fixed a blank document icon that could appear instead of the
+  Graysense mark after an update.
+
 ## 0.11.1 — 2026-12-16
 
 - **The Graysense icon now matches the sidebar** in the Windows title bar, taskbar,

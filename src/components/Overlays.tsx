@@ -841,7 +841,7 @@ function useCommands(): Command[] {
     { id: 'p-skills', label: 'Show custom agents and skills', icon: 'sparkle', group: 'Go', run: () => void showCustomize('skills') },
     { id: 'p-settings', label: 'Open settings', icon: 'settings-gear', group: 'Go', keys: ['Ctrl', ','], run: () => void setSide('settings') },
     { id: 'p-toggle', label: 'Show or hide the sidebar', icon: 'layout-sidebar-left', group: 'View', keys: ['Ctrl', 'Shift', 'B'], run: () => toggleSidebar() },
-    ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),
+    ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name} (${t.mode.toLowerCase()})`, icon: 'symbol-color', group: 'View', run: () => void changeSettings({ theme: t.id }) })),
     ...(['grid', 'columns', 'rows'] as const).map((l) => ({ id: `layout-${l}`, label: `Side by side: ${{ grid: 'Arrange automatically', columns: 'Columns', rows: 'Rows' }[l]}`, icon: { grid: 'layout', columns: 'split-horizontal', rows: 'split-vertical' }[l], group: 'View', run: () => void setLayout(l) })),
     { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', group: 'View', keys: ['Ctrl', '='], run: () => zoomBy(0.1) },
     { id: 'zoom-out', label: 'Zoom out', icon: 'zoom-out', group: 'View', keys: ['Ctrl', '-'], run: () => zoomBy(-0.1) },

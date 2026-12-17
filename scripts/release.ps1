@@ -75,9 +75,9 @@ function Fail([string]$Text) { Write-Host "x $Text" -ForegroundColor Red; exit 1
 
 $cargoVersion = (Select-String -Path src-tauri\Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 $npmVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
-$tauriVersion = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
-if ($npmVersion -ne $cargoVersion -or $tauriVersion -ne $cargoVersion) {
-    Fail "Versions differ: src-tauri\Cargo.toml $cargoVersion, package.json $npmVersion, tauri.conf.json $tauriVersion."
+$tauri = Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json
+if ($npmVersion -ne $cargoVersion -or $tauri.version -ne $cargoVersion) {
+    Fail "Versions differ: src-tauri\Cargo.toml $cargoVersion, package.json $npmVersion, tauri.conf.json $($tauri.version)."
 }
 if (-not $Version) { $Version = $cargoVersion }
 $tag = "v$Version"
@@ -181,7 +181,9 @@ $packArgs = @(
     '--packTitle', 'Graysense', '--packAuthors', 'Sachin Patney', '--outputDir', $OutDir, '--runtime', 'win-x64',
     '--icon', (Join-Path $root 'assets\graysense.ico'),
     '--splashImage', (Join-Path $root 'assets\installer-splash.png'), '--splashProgressColor', '#aab5ff',
-    '--shortcuts', 'StartMenuRoot',
+    # Explorer groups installed windows by this ID. Velopack uses it for both the Start
+    # shortcut and the running app; match Graysense's registered notification icon.
+    '--aumid', $tauri.identifier, '--shortcuts', 'StartMenuRoot',
     # Installs Microsoft Edge WebView2 first on the rare Windows that lacks it.
     '--framework', 'webview2'
 )

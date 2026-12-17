@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeBay, goTo, openBeside } from '../lib/api';
 import { topBays } from '../lib/bays';
 import { useUi } from '../lib/store';
-import type { AppDto, BayDto, PastSessionDto } from '../lib/types';
+import type { AppDto, BayDto, PastSessionDto, Settings } from '../lib/types';
 import { buildEntries, SessionList } from './SessionList';
 
 vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), closePage: vi.fn(), closePane: vi.fn(), focusBay: vi.fn(), goTo: vi.fn(), newShell: vi.fn(), openBeside: vi.fn() }));
@@ -25,6 +25,27 @@ describe('the sidebar’s sessions', () => {
     const bays = [agent(1, 'Fix login', 's1'), terminal(2), terminal(3, 1)];
     const items = [past('s1', 'Fix login', 0), past('s2', 'Release checklist', 3, true), past('s3', 'Sync is slow', 0), past('s4', 'Docs dark mode', 1), past('s5', 'Installer', 4)];
     expect(buildEntries(items, topBays(bays), now).map((e) => e.key)).toEqual(['h:open', 'b:1', 'b:2', 'h:pinned', 's:s2', 'h:Today', 's:s3', 'h:Yesterday', 's:s4', 'h:Previous 7 days', 's:s5']);
+  });
+
+  it('hides CLI history and its date headings, but keeps open and pinned sessions', () => {
+    const cli = { ...past('cli', 'CLI task', 0), external: true };
+    const items = [cli, { ...cli, id: 'open' }, { ...cli, id: 'pin', pinned: true }, past('local', 'Graysense task', 1)];
+    const open = [agent(1, 'Open task', 'open')];
+    expect(buildEntries(items, open, now).map((e) => e.key)).toEqual(['h:open', 'b:1', 'h:pinned', 's:pin', 'h:Yesterday', 's:local']);
+    expect(buildEntries(items, open, now, true).map((e) => e.key)).toEqual(['h:open', 'b:1', 'h:pinned', 's:pin', 'h:Today', 's:cli', 'h:Yesterday', 's:local']);
+  });
+
+  it('switches an all-CLI history between the empty state and the original rows without reloading', () => {
+    const items = [{ ...past('cli', 'CLI task', 0), external: true }];
+    useUi.setState({ bays: [], settings: null, sessions: { loaded: true, items } });
+    render(<SessionList />);
+    expect(screen.getByText('Your conversations will appear here.')).toBeTruthy();
+    act(() => useUi.setState({ settings: { show_cli_sessions: true } as Settings }));
+    expect(screen.getByText('CLI task')).toBeTruthy();
+    expect(screen.getByText('CLI')).toBeTruthy();
+    act(() => useUi.setState({ settings: { show_cli_sessions: false } as Settings }));
+    expect(screen.queryByText('CLI task')).toBeNull();
+    expect(screen.getByText('Your conversations will appear here.')).toBeTruthy();
   });
 
   it('goes to a row on click, opens it to the side on Ctrl+click and closes it on a middle click', () => {

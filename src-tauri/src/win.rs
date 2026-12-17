@@ -1,5 +1,29 @@
 //! Native window polish on Windows 11: a title bar, frame and corners in the theme's colours.
 
+/// Tauri sets only ICON_SMALL. Give Explorer the large icon before it first sees the window.
+#[cfg(windows)]
+pub fn set_taskbar_icon(window: &tauri::WebviewWindow) -> anyhow::Result<()> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ICON_BIG, IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, LoadImageW, SendMessageW, WM_SETICON};
+
+    let hwnd = window.hwnd()?;
+    let resource = tauri::utils::platform::WINDOWS_APP_ICON_RESOURCE_ID as usize as *const u16;
+    // SAFETY: the executable owns this resource. LR_SHARED keeps the icon valid for the
+    // window's lifetime without transferring ownership to us.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        if module.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let icon = LoadImageW(module, resource, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
+        if icon.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        SendMessageW(hwnd.0, WM_SETICON, ICON_BIG as usize, icon as isize);
+    }
+    Ok(())
+}
+
 /// `#rrggbb` → a Win32 COLORREF (0x00bbggrr).
 fn colorref(hex: &str) -> Option<u32> {
     let hex = hex.trim().strip_prefix('#')?;

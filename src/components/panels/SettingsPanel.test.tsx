@@ -1,4 +1,4 @@
-import { act as settle, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act as settle, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from '../../lib/api';
 import { useUi } from '../../lib/store';
@@ -15,6 +15,7 @@ const settings = {
   show_reasoning: true,
   smooth_streaming: true,
   show_tips: true,
+  show_cli_sessions: false,
   performance_hud: false,
   desktop_notifications: true,
   default_model: null,
@@ -73,6 +74,28 @@ describe('the Settings page', () => {
     show({ settingsCat: 'advanced' });
     expect(heading()).toBe('Advanced');
     expect(screen.getByRole('button', { name: 'Advanced' }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('switches between the two theme previews with either pair of arrow keys', () => {
+    show();
+    const picker = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+    expect(picker.getAllByRole('radio')).toHaveLength(2);
+    const dark = picker.getByRole('radio', { name: 'Graphite Dark', checked: true });
+    const light = picker.getByRole('radio', { name: 'Paper Light', checked: false });
+    for (const key of ['ArrowDown', 'ArrowRight']) {
+      fireEvent.keyDown(dark, { key });
+      expect(document.activeElement).toBe(light);
+      expect(act).toHaveBeenLastCalledWith({ type: 'setSettings', changes: { theme: 'paper' } });
+    }
+  });
+
+  it('lets you opt into CLI threads from Appearance or a settings search', () => {
+    show();
+    const name = 'Show CLI sessions in the sidebar';
+    expect(screen.getByRole('switch', { name, checked: false })).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search settings' }), { target: { value: 'CLI threads' } });
+    fireEvent.click(screen.getByRole('switch', { name }));
+    expect(act).toHaveBeenCalledWith({ type: 'setSettings', changes: { show_cli_sessions: true } });
   });
 
   it('goes to the category a link asks for, even the one it’s on, while searching', async () => {

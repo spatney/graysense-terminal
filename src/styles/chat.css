@@ -1775,7 +1775,7 @@ button.file-chip:hover {
   flex-direction: column;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
-  background: var(--elev);
+  background: var(--composer-bg);
   transition: border-color 0.15s ease;
 }
 

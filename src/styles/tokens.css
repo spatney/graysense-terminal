@@ -1,46 +1,51 @@
 /* Chrome, canvas, controls. Keep the native window and terminal colours in hex (theme.ts). */
 
+/* Graphite: deep ink, periwinkle controls and a cooler reading surface. */
 :root,
 [data-theme='graphite'] {
-  --bg: #18191d;
+  --bg: #16181f;
   --chrome: #111216;
-  --elev: #212227;
-  --elev-2: #28292f;
-  --elev-3: #313239;
-  --border: #34353d;
-  --border-soft: #2b2c32;
-  --border-strong: #464852;
-  --text: #f1f2f5;
-  --text-dim: #bcbec9;
-  --text-faint: #9b9eae;
+  --elev: #1e212b;
+  --elev-2: #272b36;
+  --elev-3: #303543;
+  --border: #333744;
+  --border-soft: #282c37;
+  --border-strong: #484f61;
+  --text: #f1f3fa;
+  --text-dim: #c1c7d8;
+  --text-faint: #a1a9bd;
 
   --accent: #aab5ff;
-  --accent-2: #c4aaff;
-  --accent-strong: #9eacff;
-  --on-accent: #111634;
+  --accent-2: #cbadff;
+  --accent-strong: #a5b1ff;
+  --on-accent: #141732;
+  --accent-soft: rgb(153 169 255 / 14%);
+  --selection: #384571;
+  --user-bubble: #282e45;
+  --composer-bg: var(--elev);
 
-  --ok: #67dbad;
-  --warn: #f6c16a;
-  --danger: #ff8d89;
+  --ok: #70debc;
+  --warn: #fbc379;
+  --danger: #ff939c;
 
-  --code-bg: #141519;
-  --code-surface: #121317;
-  --code-text: #dfe1ea;
-  --code-inline-bg: #2b2c33;
-  --code-inline-text: #e4e5f1;
-  --syn-comment: #8c91a1;
-  --syn-key: #a3b4ff;
-  --syn-str: #8fd6a8;
-  --syn-num: #e3a97a;
-  --syn-fn: #79c4d6;
-  --syn-attr: #c6a5f5;
-  --syn-type: #63c9cf;
-  --syn-punct: #9ca2ae;
+  --code-bg: #101117;
+  --code-surface: #101219;
+  --code-text: #e1e6f4;
+  --code-inline-bg: #2a2e3d;
+  --code-inline-text: #d6dfff;
+  --syn-comment: #909ab2;
+  --syn-key: #c2abff;
+  --syn-str: #87deba;
+  --syn-num: #ffbd87;
+  --syn-fn: #93bcff;
+  --syn-attr: #f3a6c5;
+  --syn-type: #79d5e6;
+  --syn-punct: #a7b0c7;
 
   /* Only surfaces that float over the workspace cast a shadow. */
-  --shadow-md: 0 4px 14px rgb(0 0 0 / 20%);
-  --shadow-lg: 0 10px 32px rgb(0 0 0 / 28%);
-  --scrim: rgb(7 8 11 / 60%);
+  --shadow-md: 0 6px 18px rgb(3 5 13 / 28%);
+  --shadow-lg: 0 16px 48px rgb(3 5 13 / 36%);
+  --scrim: rgb(5 7 14 / 62%);
   --float: var(--elev-2);
   --tip-bg: var(--elev-3);
   --tip-border: var(--border-strong);
@@ -49,101 +54,60 @@
   color-scheme: dark;
 }
 
-/* Carbon: near-black for OLED panels and dark rooms, with an electric cyan. */
-[data-theme='carbon'] {
-  --bg: #0a0b0d;
-  --chrome: #040507;
-  --elev: #141619;
-  --elev-2: #1a1d21;
-  --elev-3: #23272c;
-  --border: #272b30;
-  --border-soft: #1c1f23;
-  --border-strong: #393e45;
-  --text: #f2f4f6;
-  --text-dim: #afb6be;
-  --text-faint: #9199a3;
-  --accent: #65d7ff;
-  --accent-2: #6ee7cb;
-  --accent-strong: #56cffa;
-  --on-accent: #02131d;
-  --code-bg: #060709;
-  --code-surface: #111316;
-  --code-inline-bg: #1d2024;
-  --syn-key: #5fc8ff;
-}
-
-/* Slate: blue-grey, Fabricator's family, with azure and mint. */
-[data-theme='slate'] {
-  --bg: #131b27;
-  --chrome: #0e1520;
-  --elev: #1b2635;
-  --elev-2: #222f40;
-  --elev-3: #2c394b;
-  --border: #303e50;
-  --border-soft: #253143;
-  --border-strong: #46576d;
-  --text: #f0f4fc;
-  --text-dim: #b8c6d9;
-  --text-faint: #9eafc6;
-  --accent: #83c7ff;
-  --accent-2: #71dbc6;
-  --accent-strong: #78bfff;
-  --on-accent: #0c1e31;
-  --code-bg: #101722;
-  --code-surface: #0e1621;
-  --code-inline-bg: #243144;
-  --syn-key: #8bc7ff;
-}
-
-/* Paper: white canvas, cool grey controls. */
+/* Paper: porcelain canvas, white input surfaces and indigo ink. */
 [data-theme='paper'] {
-  --bg: #ffffff;
-  --chrome: #f4f5f8;
-  --elev: #f7f8fa;
-  --elev-2: #eef0f5;
-  --elev-3: #e5e8ef;
-  --border: #dde0e8;
-  --border-soft: #e9ebf1;
-  --border-strong: #c5cad6;
-  --text: #191c26;
-  --text-dim: #454b5b;
-  --text-faint: #606677;
-  --accent: #484fc0;
-  --accent-2: #7747bb;
-  --accent-strong: #4e55cd;
+  --bg: #fcfcfe;
+  --chrome: #f0f2f8;
+  --elev: #f4f5fa;
+  --elev-2: #ebedf5;
+  --elev-3: #e3e6f0;
+  --border: #d9deea;
+  --border-soft: #e6e9f1;
+  --border-strong: #bfc6d9;
+  --text: #191d30;
+  --text-dim: #424a61;
+  --text-faint: #596076;
+
+  --accent: #4345ba;
+  --accent-2: #7342ad;
+  --accent-strong: #504cce;
   --on-accent: #ffffff;
-  /* Darker than the dark themes': they pass AA on Paper's grey surfaces too. */
-  --ok: #0c704c;
-  --warn: #865509;
-  --danger: #b52929;
+  --accent-soft: rgb(78 75 207 / 10%);
+  --selection: #d7dfff;
+  --user-bubble: #e9ecff;
+  --composer-bg: #ffffff;
+
+  --ok: #096953;
+  --warn: #84500d;
+  --danger: #b02846;
+
   --code-bg: #ffffff;
-  --code-surface: #f5f6fa;
-  --code-text: #1f2328;
-  --code-inline-bg: #eceef2;
-  --code-inline-text: #1f2733;
-  --syn-comment: #626b77;
-  --syn-key: #4351c9;
-  --syn-str: #116329;
-  --syn-num: #953800;
-  --syn-fn: #0b6e70;
-  --syn-attr: #8250df;
-  --syn-type: #0e7490;
-  --syn-punct: #57606a;
-  --shadow-md: 0 4px 14px rgb(16 24 40 / 9%);
-  --shadow-lg: 0 10px 32px rgb(16 24 40 / 13%);
-  --scrim: rgb(20 24 33 / 24%);
+  --code-surface: #f1f3fa;
+  --code-text: #1a2030;
+  --code-inline-bg: #eaedf7;
+  --code-inline-text: #303865;
+  --syn-comment: #616b83;
+  --syn-key: #7039af;
+  --syn-str: #126347;
+  --syn-num: #994313;
+  --syn-fn: #234fbb;
+  --syn-attr: #a82c60;
+  --syn-type: #006976;
+  --syn-punct: #535d73;
+
+  --shadow-md: 0 6px 18px rgb(26 35 72 / 9%);
+  --shadow-lg: 0 16px 48px rgb(26 35 72 / 15%);
+  --scrim: rgb(23 29 54 / 24%);
   --float: #ffffff;
   /* Tooltips stay dark on the light window. */
-  --tip-bg: #24272e;
-  --tip-border: #24272e;
-  --tip-text: #f4f5f7;
+  --tip-bg: #272b36;
+  --tip-border: #272b36;
+  --tip-text: #f1f3fa;
   color-scheme: light;
 }
 
 :root {
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --accent-hover: color-mix(in srgb, var(--accent-strong) 84%, var(--text));
-  --user-bubble: color-mix(in srgb, var(--accent) 11%, var(--bg));
   --focus-ring: var(--accent);
   --field-focus: color-mix(in srgb, var(--accent) 65%, var(--border-strong));
   --ok-soft: color-mix(in srgb, var(--ok) 10%, transparent);

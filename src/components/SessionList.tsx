@@ -83,7 +83,7 @@ function confirmDelete(id: string, title: string) {
 }
 
 /** Open sessions and terminals first, then pinned sessions, then the rest by date. Each session shows up once. */
-export function buildEntries(items: PastSessionDto[], open: BayDto[], now: Date): Entry[] {
+export function buildEntries(items: PastSessionDto[], open: BayDto[], now: Date, showCliSessions = false): Entry[] {
   const byId = new Map(items.map((s) => [s.id, s]));
   const openBays = new Set(open.map((b) => b.id));
   const openIds = new Set<string>();
@@ -97,7 +97,12 @@ export function buildEntries(items: PastSessionDto[], open: BayDto[], now: Date)
       out.push({ kind: 'open', key: `b:${bay.id}`, bay, session });
     }
   }
-  const past = items.filter((s) => !openIds.has(s.id) && !(s.openBay != null && openBays.has(s.openBay))).sort((a, b) => b.modifiedTs - a.modifiedTs);
+  const past = items
+    .filter((s) => {
+      if (s.external && !s.pinned && !showCliSessions) return false;
+      return !openIds.has(s.id) && (s.openBay == null || !openBays.has(s.openBay));
+    })
+    .sort((a, b) => b.modifiedTs - a.modifiedTs);
   const pinned = past.filter((s) => s.pinned);
   if (pinned.length) {
     out.push({ kind: 'head', key: 'h:pinned', label: 'Pinned' });
@@ -476,6 +481,7 @@ function Skeleton() {
 export function SessionList() {
   const tick = useTick(30_000);
   const sessions = useUi((s) => s.sessions);
+  const showCliSessions = useUi((s) => s.settings?.show_cli_sessions);
   const bays = useUi((s) => s.bays);
   const focused = useUi((s) => s.app?.focused ?? null);
   const split = useUi((s) => s.app?.split);
@@ -494,7 +500,7 @@ export function SessionList() {
   const open = useMemo(() => topBays(bays), [bays]);
   const day = new Date().toDateString();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const entries = useMemo(() => buildEntries(sessions.items, open, new Date()), [sessions.items, open, day]);
+  const entries = useMemo(() => buildEntries(sessions.items, open, new Date(), showCliSessions), [sessions.items, open, day, showCliSessions]);
   // The sessions on screen beside the one in front.
   const shownIds = useMemo(() => (split && focused != null && split.includes(focused) && !maximized ? new Set(split) : null), [split, focused, maximized]);
   // A long history draws a page at a time, adding more as the list nears its end.
@@ -635,13 +641,13 @@ export function SessionList() {
   };
 
   const loading = !sessions.loaded;
-  const nothing = !loading && sessions.items.length === 0 && open.length === 0;
+  const nothing = !loading && entries.length === 0;
   return (
     <div ref={listRef} className="sb-list" role="list" aria-label="Sessions" aria-busy={loading} onKeyDown={navigate}>
       {nothing ? (
         <>
           <div className="sb-sec">Sessions</div>
-          <p className="sb-none">Your conversations will appear here, including sessions from Copilot CLI.</p>
+          <p className="sb-none">Your conversations will appear here.</p>
         </>
       ) : (
         <>

@@ -741,7 +741,7 @@ export interface ToastDto {
   action: [string, any] | null;
 }
 
-export type ThemeId = 'graphite' | 'carbon' | 'slate' | 'paper';
+export type ThemeId = 'graphite' | 'paper';
 export type PanelId = 'missions' | 'sessions' | 'memory' | 'mcp' | 'plugins' | 'prompts' | 'skills' | 'settings';
 export type LayoutId = 'grid' | 'focus' | 'columns' | 'rows';
 export type ChatText = 'compact' | 'default' | 'large';
@@ -756,6 +756,7 @@ export interface Settings {
   /** The sidebar shows as a narrow rail of icons. */
   sidebar_collapsed: boolean;
   sidebar_width: number;
+  show_cli_sessions: boolean;
   show_reasoning: boolean;
   smooth_streaming: boolean;
   /** Size of the text in conversations. */

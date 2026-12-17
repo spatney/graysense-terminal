@@ -263,9 +263,9 @@ function GroupView({ id, title, rows, words }: { id?: string; title?: string; ro
 
 // ------------------------------------------------------------------ controls
 
-const THEME_KEYS: Partial<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 };
+const THEME_KEYS: Partial<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 };
 
-/** Theme cards, 2 × 2, each a miniature of the window in that theme's colours. */
+/** Each miniature uses its own palette, not the one selected for Settings. */
 function ThemePicker({ value }: { value: ThemeId }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const at = THEMES.findIndex((t) => t.id === value);
@@ -279,7 +279,7 @@ function ThemePicker({ value }: { value: ThemeId }) {
     const n = THEMES.length;
     const step = THEME_KEYS[e.key];
     let next: number | null = null;
-    if (step !== undefined) next = (((Math.max(at, 0) + step) % n) + n) % n;
+    if (step !== undefined) next = (Math.max(at, 0) + step + n) % n;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = n - 1;
     if (next === null) return;
@@ -298,26 +298,32 @@ function ThemePicker({ value }: { value: ThemeId }) {
             }}
             type="button"
             role="radio"
+            aria-label={`${t.name} ${t.mode}`}
             aria-checked={on}
             tabIndex={on || (at < 0 && i === 0) ? 0 : -1}
             className={`set-theme ${on ? 'on' : ''}`}
             onClick={() => pick(i)}
           >
             <span className="set-theme-preview" data-theme={t.id} aria-hidden>
-              <span className="set-tp-rail" />
-              <span className="set-tp-card">
+              <span className="set-tp-rail">
+                <BrandMark />
+                <span className="set-tp-new" />
                 <span className="set-tp-line" />
-                <span className="set-tp-line short" />
-                <span className="set-tp-accent" />
+                <span className="set-tp-line" />
               </span>
-              {on && (
-                <span className="set-theme-check">
-                  <Icon name="check" />
+              <span className="set-tp-chat">
+                <span className="set-tp-bubble" />
+                <span className="set-tp-line" />
+                <span className="set-tp-line" />
+                <span className="set-tp-composer">
+                  <Icon name="add" />
+                  <Icon name="arrow-up" />
                 </span>
-              )}
+              </span>
             </span>
             <span className="set-theme-name">{t.name}</span>
-            <span className="set-theme-note">{t.note}</span>
+            <span className="set-theme-mode">{t.mode}</span>
+            {on && <span className="set-theme-check"><Icon name="check" /></span>}
           </button>
         );
       })}
@@ -913,7 +919,6 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             {
               id: 'theme',
               label: 'Theme',
-              desc: 'Paper is light; the others are dark.',
               keywords: `colour color dark light mode ${THEMES.map((t) => t.name).join(' ')}`,
               below: <ThemePicker value={settings.theme} />,
             },
@@ -974,6 +979,13 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
               desc: "Now and then, a tip under the message box about something you haven't used yet. At most one new tip a day.",
               keywords: 'hints help learn shortcuts',
               toggle: { on: settings.show_tips, onChange: (on) => void change({ show_tips: on }) },
+            },
+            {
+              id: 'cli-sessions',
+              label: 'Show CLI sessions in the sidebar',
+              desc: 'Include conversations started in the Copilot CLI. Open and pinned sessions always appear.',
+              keywords: 'history threads external',
+              toggle: { on: settings.show_cli_sessions, onChange: (on) => void change({ show_cli_sessions: on }) },
             },
             {
               id: 'stats',

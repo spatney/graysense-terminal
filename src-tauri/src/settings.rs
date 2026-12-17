@@ -7,14 +7,13 @@ use serde_json::{Map, Value, json};
 /// Color themes (the CSS has a matching `[data-theme]` palette for each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeId {
+    #[serde(alias = "Carbon", alias = "Slate")]
     Graphite,
-    Carbon,
-    Slate,
     Paper,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 4] = [ThemeId::Graphite, ThemeId::Carbon, ThemeId::Slate, ThemeId::Paper];
+    pub const ALL: [Self; 2] = [Self::Graphite, Self::Paper];
 }
 
 /// `%APPDATA%\Graysense` (created on first use). `GRAYSENSE_CONFIG_DIR` points Graysense at
@@ -80,6 +79,7 @@ pub struct Settings {
     /// The sidebar shows as a narrow rail of icons.
     pub sidebar_collapsed: bool,
     pub sidebar_width: f32,
+    pub show_cli_sessions: bool,
     pub layout: LayoutMode,
     pub recent_dirs: Vec<String>,
     pub default_model: Option<String>,
@@ -172,6 +172,7 @@ impl Default for Settings {
             side_panel: None,
             sidebar_collapsed: false,
             sidebar_width: 264.0,
+            show_cli_sessions: false,
             layout: LayoutMode::Auto,
             recent_dirs: Vec::new(),
             default_model: None,
@@ -248,12 +249,13 @@ impl Settings {
             out.insert(key.to_owned(), json!({ "value": value, "accepts": accepts, "description": about, "asks_user": !SAFE_KEYS.contains(&key) }));
         };
         let model_choice = json!({ "one_of": models, "or": "null for the default" });
-        add("theme", json!(theme_key(self.theme)), json!(["graphite", "carbon", "slate", "paper"]), "Color theme. Paper is light; the others are dark.");
+        add("theme", json!(theme_key(self.theme)), json!(ThemeId::ALL.map(theme_key)), "Color theme: Graphite (dark) or Paper (light).");
         add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminals, in points.");
         add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How sessions shown side by side are arranged.");
         add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which page shows in the main area in place of the sessions (hidden: none). mcp, plugins, prompts and skills (custom agents and skills) are the tabs of the Customize page; customize opens it. sessions shows the sessions list in the sidebar.");
         add("sidebar_collapsed", json!(self.sidebar_collapsed), json!("boolean"), "Shrink the sidebar (the sessions list) to a narrow rail of icons.");
         add("sidebar_width", json!(self.sidebar_width), json!("number from 200 to 420"), "Sidebar width, in points.");
+        add("show_cli_sessions", json!(self.show_cli_sessions), json!("boolean"), "Include Copilot CLI sessions in the sidebar history. Open and pinned sessions always appear.");
         add("show_reasoning", json!(self.show_reasoning), json!("boolean"), "Show agents' reasoning in transcripts.");
         add("smooth_streaming", json!(self.smooth_streaming), json!("boolean"), "Reveal agents' answers smoothly as they stream in, instead of a chunk at a time.");
         add("chat_text", json!(self.chat_text), json!(CHAT_TEXT), "Size of the text in conversations (answers, the user's messages and the message box): compact is 14px, default 15px, large 16px.");
@@ -353,6 +355,7 @@ impl Settings {
                 },
                 "sidebar_collapsed" => next.sidebar_collapsed = flag()?,
                 "sidebar_width" => next.sidebar_width = number(200.0, 420.0)?,
+                "show_cli_sessions" => next.show_cli_sessions = flag()?,
                 "show_reasoning" => next.show_reasoning = flag()?,
                 "smooth_streaming" => next.smooth_streaming = flag()?,
                 "chat_text" => next.chat_text = Some(text()?.to_ascii_lowercase()).filter(|t| CHAT_TEXT.contains(&t.as_str())).ok_or_else(bad)?,
@@ -433,7 +436,7 @@ pub const CONTEXT_TIERS: [&str; 2] = ["default", "long_context"];
 pub const CHAT_TEXT: [&str; 3] = ["compact", "default", "large"];
 
 /// Settings an agent may change without asking: appearance and layout only.
-pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "sidebar_collapsed", "sidebar_width", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
+pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "sidebar_collapsed", "sidebar_width", "show_cli_sessions", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
 
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
@@ -463,15 +466,17 @@ const PANELS: [&str; 10] = ["missions", "sessions", "memory", "customize", "mcp"
 fn theme_key(t: ThemeId) -> &'static str {
     match t {
         ThemeId::Graphite => "graphite",
-        ThemeId::Carbon => "carbon",
-        ThemeId::Slate => "slate",
         ThemeId::Paper => "paper",
     }
 }
 
 fn parse_theme(s: &str) -> Option<ThemeId> {
-    let s = s.trim().to_ascii_lowercase();
-    ThemeId::ALL.into_iter().find(|t| theme_key(*t) == s || (s == "light" && *t == ThemeId::Paper) || (s == "dark" && *t == ThemeId::Graphite))
+    match s.trim().to_ascii_lowercase().as_str() {
+        // Synced preferences from older versions can still name either retired dark theme.
+        "dark" | "carbon" | "slate" => Some(ThemeId::Graphite),
+        "light" => Some(ThemeId::Paper),
+        key => ThemeId::ALL.into_iter().find(|t| theme_key(*t) == key),
+    }
 }
 
 pub fn layout_key(l: LayoutMode) -> &'static str {
@@ -775,6 +780,29 @@ mod tests {
         assert_eq!(settings.describe(&[])["chat_text"]["asks_user"], false);
         // Like zoom, it suits one PC's screen.
         assert!(!settings.synced_values().contains_key("chat_text"));
+    }
+
+    #[test]
+    fn retired_dark_themes_load_without_resetting_preferences_and_sync_as_graphite() {
+        for name in ["Carbon", "Slate"] {
+            let mut settings: Settings = serde_json::from_value(json!({ "theme": name, "sidebar_width": 305 })).unwrap();
+            assert_eq!((settings.theme, settings.sidebar_width), (ThemeId::Graphite, 305.0));
+            settings.apply_patch(json!({ "theme": "light" }).as_object().unwrap(), &[]).unwrap();
+            assert_eq!(settings.theme, ThemeId::Paper);
+            settings.apply_synced(&BTreeMap::from([("theme".into(), json!(name.to_lowercase()))]), &[]);
+            assert_eq!(settings.synced_values()["theme"], "graphite");
+            assert_eq!(settings.describe(&[])["theme"]["accepts"], json!(["graphite", "paper"]));
+        }
+    }
+
+    #[test]
+    fn cli_history_in_the_sidebar_is_opt_in_and_remembered_on_this_pc() {
+        let mut settings: Settings = serde_json::from_value(json!({ "sidebar_width": 300 })).unwrap();
+        assert_eq!(settings.values()["show_cli_sessions"], false);
+        settings.apply_patch(json!({ "show_cli_sessions": true }).as_object().unwrap(), &[]).unwrap();
+        let restored: Settings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+        assert_eq!(restored.values()["show_cli_sessions"], true);
+        assert!(!restored.synced_values().contains_key("show_cli_sessions"));
     }
 
     #[test]

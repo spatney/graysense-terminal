@@ -194,11 +194,13 @@ back; **Settings > Agents** shows the account Copilot works as.
 - **One sidebar** for everything: **New session** (its ⌄ has the other ways to start), **Search**
   (Ctrl+K), the Missions, Memory and Customize pages, what needs you, and your sessions:
   the ones open (sessions and terminals, with what each is doing), pinned ones, then Today /
-  Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. Sessions started in the
-  Copilot CLI are listed too. Drag open ones to reorder them. At its foot, your account: premium
-  requests left, and a menu with updates, GitHub sync, memory, settings, shortcuts and what's new.
+  Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. Drag open ones to
+  reorder them. At its foot, your account: premium requests left, and a menu with updates,
+  GitHub sync, memory, settings, shortcuts and what's new.
   Ctrl+Shift+B shrinks it to a rail of icons (it does so by itself in a narrow window, and opens
   over the sessions when you need it); drag its edge to resize it.
+- **Copilot CLI sessions** stay out of the sidebar by default unless you open or pin them.
+  Find them with **Ctrl+K** or turn on **Settings > Appearance > Show CLI sessions in the sidebar**.
 - **Start in a project** from the home screen: pick a recent folder or use the folder menu in
   the message box. Your draft goes with you without being sent. Otherwise, new sessions get
   their own folders named after your first message (`~\Graysense\Sessions` by default).
@@ -292,13 +294,15 @@ back; **Settings > Agents** shows the account Copilot works as.
   Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
 **Look and feel**
-- Four themes — Graphite, Carbon, Slate and Paper (light) — with the native title bar painted to
-  match, interface zoom (Ctrl+= / Ctrl+-), the size of the text in conversations (**Settings >
-  Appearance > Chat text**: Compact, Default or Large), commands from the keyboard (Ctrl+Shift+P) and
-  every shortcut on one sheet (Ctrl+/).
+- **Graphite** (dark) and **Paper** (light) carry through the title bar, conversations, code and
+  terminal. Choose a preview in **Settings > Appearance** or type `> theme` in **Ctrl+K**.
+  Carbon and Slate users move to Graphite automatically.
+- Zoom the interface (Ctrl+= / Ctrl+-), set the size of text in conversations (**Settings >
+  Appearance > Chat text**: Compact, Default or Large), run commands from the keyboard
+  (Ctrl+Shift+P) and see every shortcut on one sheet (Ctrl+/).
 - One quiet style for everything that opens over your work: dialogs, the command bar, menus,
   tooltips, notifications and the model picker share one surface, with no blur behind dialogs and
-  labels in sentence case. Text meets WCAG AA contrast in all four themes.
+  labels in sentence case. Text meets WCAG AA contrast in both themes.
 - **Summon Graysense from any app** with a key of your choosing (**Settings > Advanced > Summon
   Graysense**, off at first; Ctrl+Alt+Space is suggested). It comes to the front with the keyboard in
   the message box; press it again to send it back.
@@ -351,6 +355,8 @@ cd src-tauri; cargo test    # core tests
 `public/graysense.svg` is the source for the themed in-app mark and the desktop icon. After
 editing it, run `pwsh scripts\render-assets.ps1` from the repository root on Windows and commit
 the regenerated files in `assets`, `public` and `src-tauri/icons` together.
+The Windows taskbar groups the installed app by its AppUserModelID. Velopack uses the Tauri
+`identifier` for the shortcut and running app; keep it aligned with `AUMID` in `notify.rs`.
 
 `GRAYSENSE_CONFIG_DIR` points the app at another profile (settings, memory, workspace), handy for
 trying things without touching your own. `GRAYSENSE_LOG=debug` turns up logging

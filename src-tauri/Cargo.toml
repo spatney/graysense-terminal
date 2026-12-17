@@ -1,6 +1,6 @@
 [package]
 name = "graysense"
-version = "0.11.1"
+version = "0.12.0"
 edition = "2024"
 description = "Graysense - a fast, modern terminal for GitHub Copilot agents, built on the Copilot SDK"
 license = "MIT"
@@ -42,7 +42,7 @@ which = "8"
 # A second launch hands over to the running window instead of starting another Copilot runtime.
 tauri-plugin-single-instance = "2"
 tauri-winrt-notification = "0.8"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-global-shortcut = "2"
