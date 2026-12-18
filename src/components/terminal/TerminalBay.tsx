@@ -12,7 +12,7 @@ import { topBays } from '../../lib/bays';
 import { fillDraft, focusComposer, setDrawer, useUi } from '../../lib/store';
 import { terminalTheme } from '../../lib/theme';
 import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
-import type { BayDto, TerminalEvent, TerminalInfo, TerminalShell } from '../../lib/types';
+import type { BayDto, TerminalEvent, TerminalInfo } from '../../lib/types';
 import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 
@@ -68,6 +68,7 @@ class Session {
   disposed = false;
   /** In a session's drawer: Ctrl+J (show or hide it) goes to the app. */
   drawer = false;
+  onStart: (info: TerminalInfo) => void = () => {};
   onExit: (code: number | null) => void = () => {};
   onTitle: (title: string) => void = () => {};
   /** The shell moved to another folder (shell integration). */
@@ -241,6 +242,7 @@ class Session {
       const info = await invoke<TerminalInfo>('terminal_spawn', { bay: this.bay, cols: this.term.cols, rows: this.term.rows, onEvent: channel });
       if (gen !== this.generation || this.disposed) return;
       if (info.windowsBuild) this.term.options.windowsPty = { backend: 'conpty', buildNumber: info.windowsBuild };
+      this.onStart(info);
       this.running = true;
       void this.send();
     } catch (e) {
@@ -423,7 +425,15 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       cwdTimer = window.setTimeout(() => void act({ type: 'shellCwd', bay: bay.id, dir }), 300);
     };
     s.onCommand = (done) => setFailed(done.exit ? done : null);
-    s.onExit = (code) => setExit({ code });
+    let signingIn = false;
+    s.onStart = ({ shellId, shellName }) => {
+      signingIn = shellId === 'copilot-login';
+      setShellName(shellName);
+    };
+    s.onExit = (code) => {
+      setExit({ code });
+      if (signingIn && code === 0 && useUi.getState().app?.setup?.kind === 'signedOut') void act({ type: 'clientRetry' });
+    };
     s.onTitle = (t) => {
       window.clearTimeout(titleTimer);
       titleTimer = window.setTimeout(() => void act({ type: 'shellTitle', bay: bay.id, title: t }), 300);
@@ -431,9 +441,6 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
     void s.start();
     const ro = new ResizeObserver(() => s.fitNow());
     ro.observe(host.current);
-    void invoke<TerminalShell[]>('terminal_shells')
-      .then((list) => setShellName((list.find((x) => x.id === bay.shell) ?? list[0])?.name ?? null))
-      .catch(() => {});
     return () => {
       ro.disconnect();
       window.clearTimeout(titleTimer);

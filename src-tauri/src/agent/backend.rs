@@ -250,7 +250,7 @@ pub enum ClientState {
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
-    /// "missing" (the Copilot runtime isn't on this PC), "signedOut", or "failed" (anything else).
+    /// "missing" (runtime not found or couldn't be unpacked), "signedOut", or "failed" (anything else).
     pub kind: &'static str,
     /// What Copilot said, for the details.
     pub detail: String,
@@ -2423,7 +2423,7 @@ mod tests {
     }
 
     #[test]
-    fn copilot_that_cannot_start_says_whether_it_is_missing_from_this_pc() {
+    fn copilot_that_cannot_start_distinguishes_a_missing_runtime() {
         let missing = github_copilot_sdk::Error::from(github_copilot_sdk::ErrorKind::BinaryNotFound { name: "copilot-runtime.exe".into(), hint: None });
         assert_eq!(Setup::from_error(&missing).kind, "missing");
         let broken = github_copilot_sdk::Error::with_message(github_copilot_sdk::ErrorKind::Io, "pipe closed");

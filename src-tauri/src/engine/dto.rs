@@ -1443,7 +1443,7 @@ impl From<&ModelInfo> for ModelDto {
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SetupDto {
-    /// "missing" (the Copilot runtime isn't on this PC), "signedOut" or "failed".
+    /// "missing" (runtime not found or couldn't be unpacked), "signedOut" or "failed".
     pub kind: &'static str,
     pub detail: String,
     /// Trying again now.

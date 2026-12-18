@@ -14,8 +14,8 @@ use tauri::State;
 use crate::agent::BayId;
 use crate::engine::actions::Action;
 use crate::engine::dto::{UiUpdate, utf16_ranges};
-use crate::engine::{Core, perf, terminal_id};
-use crate::terminal::{Launch, TerminalEvent, TerminalInfo, TerminalShell, Terminals, shells};
+use crate::engine::{Core, ShellCommand, perf, terminal_id};
+use crate::terminal::{Launch, Shell, TerminalEvent, TerminalInfo, TerminalShell, Terminals, shells};
 
 pub struct CoreState(pub Arc<Mutex<Core>>);
 
@@ -211,6 +211,19 @@ pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals
         (cwd, shell, c.settings.shell.clone(), c.take_shell_command(bay), c.settings.shell_integration)
     };
     let cwd = if cwd.is_dir() { cwd } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")) };
+    let command = match command {
+        // Extract outside the core lock. Run the full CLI directly in the PTY, not the agent
+        // runtime or a command resolved by the user's shell (which might even be WSL).
+        Some(ShellCommand::CopilotLogin) if github_copilot_sdk::HAS_BUNDLED_CLI => {
+            let cli = github_copilot_sdk::install_bundled_cli().ok_or("Couldn't unpack the Copilot CLI. Try signing in again or reinstall Graysense.")?;
+            let shell = Shell::new("copilot-login", "Copilot sign-in", cli, &["login"]);
+            return terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows, command: None }, on_event);
+        }
+        // Development builds only cache the runtime and still use the developer's CLI.
+        Some(ShellCommand::CopilotLogin) => Some("copilot login".into()),
+        Some(ShellCommand::Type(text)) => Some(text),
+        None => None,
+    };
     let mut shell = shells::resolve(shell.as_deref(), custom.as_deref()).ok_or("Graysense couldn't find a shell on this computer.")?;
     if integrated {
         shell = crate::terminal::integration::integrate(shell, std::env::var("PROMPT").ok().as_deref());

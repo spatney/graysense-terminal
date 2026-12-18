@@ -3,6 +3,14 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.12.2 — 2026-12-17
+
+- **Copilot now comes with Graysense.** Fixed “Copilot isn't on this PC yet” on machines
+  where the Copilot CLI worked in a terminal. The installer, portable app and updates now
+  include the runtime Graysense needs.
+- **Sign in without installing a separate CLI.** Graysense uses your existing Copilot sign-in
+  when available. Otherwise, choose **Sign in** and follow the prompts in the terminal.
+
 ## 0.12.1 — 2026-12-16
 
 - **Graphite brings back Carbon’s near-black background and cyan accents.** The sidebar,

@@ -29,6 +29,13 @@ use tauri::Manager;
 use commands::CoreState;
 
 fn main() {
+    // Check the actual release exe, without starting the app or consulting a system CLI.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--check-copilot-bundle") {
+        let runtime = github_copilot_sdk::install_bundled_runtime().is_some_and(|p| p.is_file() && p.with_file_name("runtime.node").is_file());
+        let cli = github_copilot_sdk::install_bundled_cli().is_some_and(|p| p.is_file());
+        std::process::exit(if runtime && cli { 0 } else { 1 });
+    }
+
     // Installer hooks (install, update, uninstall) run and exit here, and an update that was
     // downloaded but not installed yet is applied before the app starts.
     velopack::VelopackApp::build().run();

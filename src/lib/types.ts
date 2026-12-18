@@ -875,6 +875,7 @@ export type Action =
   | { type: 'splitClose'; bay: BayId }
   /** Try Copilot again (the setup card). */
   | { type: 'clientRetry' }
+  | { type: 'clientLogin' }
   /** `worktree`: keep the session's worktree, discard it (and its branch), or (left out) remove it only if nothing was done in it. */
   | { type: 'closeBay'; bay: BayId; worktree?: 'keep' | 'discard' }
   | { type: 'maximizeBay'; bay: BayId }

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, startInWorktree, toggleDrawer } from './api';
+import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, signInToCopilot, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -145,6 +145,18 @@ describe('switching to a saved workspace', () => {
     vi.mocked(invoke).mockResolvedValueOnce(null);
     await openWorkspace('Web');
     expect(sent()).toEqual([{ type: 'workspaceOpen', name: 'Web', replace: false }]);
+    expect(useUi.getState().overlay).toBeNull();
+  });
+});
+
+describe('Copilot sign-in', () => {
+  it('keeps setup open on failure and gets it out of the way of the sign-in terminal on success', async () => {
+    useUi.setState({ overlay: { kind: 'setup' } });
+    vi.mocked(invoke).mockRejectedValueOnce('No terminal.').mockResolvedValueOnce(9);
+    await signInToCopilot();
+    expect(useUi.getState().overlay?.kind).toBe('setup');
+    await signInToCopilot();
+    expect(sent()[1]).toEqual({ type: 'clientLogin' });
     expect(useUi.getState().overlay).toBeNull();
   });
 });

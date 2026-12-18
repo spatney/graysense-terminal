@@ -15,11 +15,10 @@ The installer and app are code-signed. Installed copies update themselves: new v
 in the background and install when you restart or close Graysense (the repository is private, so
 updates sign in with your GitHub CLI login, `gh auth login`).
 
-Needs Windows 10 or 11 (x64) and a GitHub account with Copilot. Graysense runs agents with the
-GitHub Copilot runtime that building it puts on the PC, signed in with the
-[GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot login`). Until Copilot can be used,
-the home screen says what's missing, signs you in from a terminal and tries again when you come
-back; **Settings > Agents** shows the account Copilot works as.
+Needs Windows 10 or 11 (x64) and a GitHub account with Copilot. Graysense includes the Copilot
+runtime and CLI. It uses your existing Copilot sign-in if available. Otherwise choose **Sign in**
+on the home screen and follow the prompts in the terminal. No separate CLI installation or `PATH`
+change is needed. **Settings > Agents** shows the account Copilot works as.
 
 ## Highlights
 
@@ -343,7 +342,10 @@ transcripts as per-item patches). The UI calls one `act` command with typed acti
 
 ## Develop
 
-Needs Node.js 20+, Rust 1.94+ and the Copilot CLI.
+Needs Node.js 20+ and Rust 1.94+. For faster development builds, the SDK caches the runtime on
+the build machine. These builds use the [Copilot CLI](https://github.com/github/copilot-cli)
+on `PATH` for `copilot login`. Use `npm run tauri dev -- --features bundled` to try the
+self-contained build instead.
 
 ```powershell
 npm install
@@ -366,6 +368,11 @@ repositories (`<owner>/<name>.git`) instead of github.com, to try sync (two prof
 without GitHub.
 
 ## Release
+
+`npm run build:desktop` builds the Windows executable with the SDK's pinned Copilot runtime,
+assets and sign-in CLI embedded (`bundled`). Tauri's `--no-bundle` skips only its installer:
+Velopack packages the same executable for installs, portable copies and updates. The release
+script checks that the executable can unpack both artifacts before packaging, even with `-SkipBuild`.
 
 GitHub Actions makes the releases (`.github/workflows/release.yml`):
 

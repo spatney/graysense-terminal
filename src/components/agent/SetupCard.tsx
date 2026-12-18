@@ -1,18 +1,18 @@
 import { useState } from 'react';
-import { act, newShell } from '../../lib/api';
+import { act, signInToCopilot } from '../../lib/api';
 import type { SetupDto } from '../../lib/types';
 import { Icon } from '../ui';
 
 const SAY: Record<SetupDto['kind'], { icon: string; title: string; body: string }> = {
   missing: {
-    icon: 'cloud-download',
-    title: "Copilot isn't on this PC yet",
-    body: "Graysense runs agents with the GitHub Copilot runtime (copilot-runtime.exe), and couldn't find it. Building Graysense on this PC puts it in place, or set COPILOT_CLI_PATH to one. Then try again.",
+    icon: 'warning',
+    title: "Graysense couldn't load the Copilot runtime",
+    body: 'The runtime comes with Graysense. Try again, or check the details below. If the problem continues, reinstall the latest version of Graysense.',
   },
   signedOut: {
     icon: 'account',
     title: 'Sign in to GitHub Copilot',
-    body: 'Copilot needs your GitHub account. Sign in once in a terminal; Graysense notices when you come back to it.',
+    body: 'Graysense will open a terminal to guide you through signing in with your GitHub account.',
   },
   failed: {
     icon: 'error',
@@ -35,7 +35,7 @@ export function SetupCard({ setup }: { setup: SetupDto }) {
       <p>{say.body}</p>
       <div className="setup-actions">
         {signedOut && (
-          <button type="button" className="btn primary" onClick={() => void newShell(null, 'copilot login')}>
+          <button type="button" className="btn primary" onClick={() => void signInToCopilot()}>
             <Icon name="sign-in" /> Sign in
           </button>
         )}
@@ -57,11 +57,6 @@ export function SetupCard({ setup }: { setup: SetupDto }) {
         )}
       </div>
       {details && <pre className="setup-detail selectable">{setup.detail}</pre>}
-      {signedOut && (
-        <p className="faint">
-          Sign-in uses the GitHub Copilot CLI. Don't have it? <code>winget install GitHub.Copilot</code>
-        </p>
-      )}
     </section>
   );
 }

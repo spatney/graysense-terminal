@@ -138,8 +138,7 @@ jobs:
         run: npm ci
 
       - name: Build Graysense
-        # What the release script would build: the web UI, then the release exe.
-        run: npx tauri build --no-bundle -- --locked
+        run: npm run build:desktop
 
       - name: Package, sign and publish
         shell: pwsh

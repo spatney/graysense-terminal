@@ -47,14 +47,19 @@ pub enum BayKind {
     Shell(ShellBay),
 }
 
+/// A terminal's one-time startup request, never saved in a workspace.
+pub enum ShellCommand {
+    Type(String),
+    CopilotLogin,
+}
+
 pub struct ShellBay {
     pub cwd: PathBuf,
     /// The shell it runs (an id from `terminal_shells`), or the default.
     pub shell: Option<String>,
     /// The title the shell set (OSC 0/2), if any.
     pub title: Option<String>,
-    /// A command to run when its shell first starts (taken when it does).
-    pub command: Option<String>,
+    pub command: Option<ShellCommand>,
     /// The session it belongs to: it shows under that session and closes with it. None: a terminal of its own.
     pub owner: Option<BayId>,
 }
@@ -673,7 +678,7 @@ impl Core {
     }
 
     /// The command a terminal bay was opened to run, the first time its shell starts.
-    pub fn take_shell_command(&mut self, id: BayId) -> Option<String> {
+    pub fn take_shell_command(&mut self, id: BayId) -> Option<ShellCommand> {
         self.bays.iter_mut().find(|b| b.id == id).and_then(|b| match &mut b.kind {
             BayKind::Shell(s) => s.command.take(),
             BayKind::Agent(_) => None,
@@ -970,14 +975,13 @@ impl Core {
 
     /// A new terminal in `cwd`, running `command` once its shell is ready. With `owner`, it's that
     /// session's own terminal (one each: the one it has already is returned), and the session stays in front.
-    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>, command: Option<String>, owner: Option<BayId>) -> BayId {
+    pub fn new_shell(&mut self, cwd: PathBuf, shell: Option<String>, command: Option<ShellCommand>, owner: Option<BayId>) -> BayId {
         let owner = owner.filter(|&o| self.agent(o).is_some());
         if let Some(have) = owner.and_then(|o| self.owned_shell(o)) {
             return have;
         }
         let id = self.alloc_bay();
         self.remember_dir(&cwd);
-        let command = command.filter(|c| !c.trim().is_empty());
         let (front, zoomed) = (self.focused, self.maximized);
         self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None, command, owner }) });
         if owner.is_some() {
@@ -1411,7 +1415,7 @@ impl Core {
                     return;
                 }
                 if let Some(v) = self.agent_mut(bay) {
-                    let hint = if error.contains("unavailable") { " Install the GitHub Copilot CLI and sign in with `copilot login`, then open a new session." } else { "" };
+                    let hint = if error.contains("unavailable") { " Check Copilot setup in Settings > Agents, then open a new session." } else { "" };
                     v.notice(Level::Error, format!("Couldn't start the agent: {error}.{hint}"));
                     v.status = Status::Error(error);
                     v.rewind = None;

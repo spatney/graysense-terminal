@@ -487,6 +487,13 @@ export async function newShellIn() {
   if (dir) await newShell(dir);
 }
 
+export async function signInToCopilot() {
+  const bay = await act<BayId>({ type: 'clientLogin' });
+  if (bay == null) return;
+  if (useUi.getState().overlay?.kind === 'setup') openOverlay(null);
+  closePage();
+}
+
 export function openLink(url: string) {
   if (/^https?:\/\//i.test(url)) void openUrl(url);
 }

@@ -1,12 +1,13 @@
 {
   "name": "graysense",
   "private": true,
-  "version": "0.12.1",
+  "version": "0.12.2",
   "type": "module",
   "description": "Graysense - a fast, modern terminal for GitHub Copilot agents",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:desktop": "tauri build --no-bundle --features bundled -- --locked",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "tauri": "tauri"

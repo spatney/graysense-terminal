@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{BayKind, Core, panes};
+use super::{BayKind, Core, ShellCommand, panes};
 use crate::agent::backend::{AppCmd, Change, Cmd, McpCmd, PluginCmd};
 use crate::agent::{BayId, Item, Level, Mode, PermDecision};
 use crate::memory::{Origin, Scope, State as MemoryState};
@@ -34,6 +34,7 @@ pub enum Action {
     SplitClose { bay: BayId },
     /// Try Copilot again (the setup card's Retry).
     ClientRetry,
+    ClientLogin,
     /// `worktree`: what to do with the session's worktree: "keep" it, "discard" it (and its
     /// branch), or (left out) remove it only if nothing was done in it.
     CloseBay { bay: BayId, #[serde(default)] worktree: Option<String> },
@@ -279,6 +280,7 @@ impl Core {
                 let owner = owner.filter(|&o| self.agent(o).is_some());
                 let owner_dir = owner.and_then(|o| self.agent(o)).map(|v| v.cwd.clone()).filter(|d| d.is_dir());
                 let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or(owner_dir).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
+                let command = command.filter(|c| !c.trim().is_empty()).map(ShellCommand::Type);
                 Ok(json!(self.new_shell(dir, shell, command, owner)))
             }
             Action::ShellDetach { bay } => {
@@ -314,6 +316,10 @@ impl Core {
             Action::ClientRetry => {
                 self.retry_setup();
                 ok
+            }
+            Action::ClientLogin => {
+                let dir = dirs::home_dir().unwrap_or_else(|| self.settings.default_dir());
+                Ok(json!(self.new_shell(dir, None, Some(ShellCommand::CopilotLogin), None)))
             }
             Action::FocusBay { bay } => {
                 self.focus(bay);

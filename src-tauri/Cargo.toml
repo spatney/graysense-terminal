@@ -1,6 +1,6 @@
 [package]
 name = "graysense"
-version = "0.12.1"
+version = "0.12.2"
 edition = "2024"
 description = "Graysense - a fast, modern terminal for GitHub Copilot agents, built on the Copilot SDK"
 license = "MIT"
@@ -8,7 +8,7 @@ default-run = "graysense"
 
 [features]
 default = []
-# Embed the Copilot CLI runtime in the binary (portable build, ~150 MB larger).
+# Releases embed the SDK's runtime and sign-in CLI. Development uses the build machine's cache.
 bundled = ["github-copilot-sdk/bundled-cli"]
 
 [build-dependencies]

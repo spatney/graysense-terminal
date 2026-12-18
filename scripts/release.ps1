@@ -7,7 +7,7 @@
     The version comes from src-tauri\Cargo.toml (package.json and tauri.conf.json must match) and
     the release notes from its section in CHANGELOG.md.
 
-      1. npx tauri build --no-bundle: the web UI (vite build) and the release exe.
+      1. npm run build:desktop: the web UI and the release exe with Copilot embedded.
       2. Gets vpk, Velopack's packager. It runs on the .NET runtime; no SDK needed.
       3. Downloads the latest published release, so the new one includes a small delta update.
       4. vpk pack: Graysense-win-Setup.exe, a portable zip, the update packages and the feed
@@ -42,7 +42,7 @@
     Where packages go. It's emptied first.
 
 .PARAMETER SkipBuild
-    Package the existing src-tauri\target\release\graysense.exe.
+    Package the existing src-tauri\target\release\graysense.exe from npm run build:desktop.
 
 .EXAMPLE
     pwsh scripts\release.ps1
@@ -133,11 +133,14 @@ if ($section.Success) {
 if (-not $SkipBuild) {
     Step "Building Graysense $cargoVersion"
     if (-not (Test-Path node_modules)) { npm ci --no-audit --no-fund; if ($LASTEXITCODE) { Fail 'npm ci failed.' } }
-    npx tauri build --no-bundle
-    if ($LASTEXITCODE) { Fail 'tauri build failed.' }
+    npm run build:desktop
+    if ($LASTEXITCODE) { Fail 'Graysense build failed.' }
 }
 $exe = Join-Path $root 'src-tauri\target\release\graysense.exe'
 if (-not (Test-Path $exe)) { Fail "There's no release build at $exe." }
+Step 'Checking the embedded Copilot runtime and CLI'
+$probe = Start-Process -FilePath $exe -ArgumentList '--check-copilot-bundle' -Wait -PassThru
+if ($probe.ExitCode -ne 0) { Fail 'Could not extract the Copilot runtime and CLI. Rebuild with npm run build:desktop and COPILOT_SKIP_CLI_DOWNLOAD unset.' }
 $app = Join-Path $dist 'app'
 Remove-Item $app -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $app | Out-Null
@@ -249,7 +252,7 @@ Download **Graysense-win-Setup.exe** below and run it. Graysense installs for yo
 
 $updates
 
-Needs Windows 10 or 11 (x64) and the [GitHub Copilot CLI](https://github.com/github/copilot-cli), signed in.
+Needs Windows 10 or 11 (x64) and a GitHub account with Copilot. Graysense includes the Copilot runtime and CLI. If you're not already signed in, choose **Sign in** in Graysense.
 "@ | Set-Content $body -Encoding utf8
 gh release edit $tag --repo $repo --notes-file $body | Out-Null
 git fetch --quiet --tags origin
