@@ -111,6 +111,7 @@ fn main() {
             commands::list_dir,
             commands::complete_path,
             commands::save_pasted_image,
+            commands::save_remote_attachment,
             commands::read_text,
             commands::read_image,
             commands::terminal_shells,

@@ -914,7 +914,10 @@ function useCommands(): Command[] {
           .map((m) => ({ id: `mode-${m}`, label: `Mode: ${{ interactive: 'Ask', plan: 'Plan', autopilot: 'Autopilot' }[m]}`, icon: { interactive: 'comment', plan: 'checklist', autopilot: 'rocket' }[m], group: here, keys: ['Shift', 'Tab'], run: () => void setMode(focused.id, m) })),
         { id: 'rename', label: 'Rename…', icon: 'edit', group: here, run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-rename', { detail: focused.id }))) },
         ...(!agent.status.busy ? [{ id: 'compare', label: 'Send to several models…', icon: 'versions', group: here, run: () => setTimeout(() => openOverlay({ kind: 'compare', bay: focused.id, text: useUi.getState().drafts[focused.id] ?? '' })) }] : []),
-        { id: 'attach', label: 'Attach files…', icon: 'attach', group: here, run: () => void pickFiles().then((paths) => paths.length && act({ type: 'attach', bay: focused.id, paths })) },
+        { id: 'attach', label: web ? 'Upload files…' : 'Attach files…', icon: 'attach', group: here, run: () => {
+          if (web) window.dispatchEvent(new CustomEvent('gs-upload', { detail: focused.id }));
+          else void pickFiles().then((paths) => paths.length && act({ type: 'attach', bay: focused.id, paths }));
+        } },
         { id: 'show-files', label: 'Show files', icon: 'files', group: here, run: () => setDock(focused.id, { open: true, tab: 'files' }) },
         ...(agent.usage?.length ? [{ id: 'usage', label: 'Show usage', icon: 'graph', group: here, run: () => setTimeout(() => openOverlay({ kind: 'usage', bay: focused.id })) }] : []),
         { id: 'show-changes', label: 'Show changes', icon: 'diff', group: here, run: () => setDock(focused.id, { open: true, tab: 'changes' }) },

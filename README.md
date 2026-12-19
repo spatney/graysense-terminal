@@ -365,6 +365,19 @@ in Graysense Remote. A new tab needs the private link.
   Remote access dialog is open. Sharing controls, sign-in, approval escalation, sensitive
   integration configuration, native dialogs and app installation stay on the host.
 
+**Attach from the browser.** In a Full app chat, choose **+ > Upload files** or
+**Upload photos** to pick files on your phone or computer. `/attach` without a path
+also opens the device picker. Each non-empty file can be up to 10 MB with a name of
+up to 120 characters. The encrypted relay transfers the selection to Graysense on the
+host. The files appear in the draft on both devices; they aren’t sent to Copilot until
+you send the message. Use **@** or `/attach <path>` for files already on the host.
+The desktop picker is unchanged. One-session and workspace shares do not accept uploads.
+
+The host stores uploads in separate directories under `remote-attachments` in its
+Graysense profile, not in your project. Removing an attachment from the draft doesn’t
+delete the copy. Later uploads clear copies older than 30 days. Update the host to
+0.14.2 or later for general file uploads; older hosts accept supported images only.
+
 **Keep the link and QR code private.** Closing the dialog or disconnecting a client
 doesn't revoke the link. Reconnect with the same link after a network interruption.
 Use **Stop sharing** in the host sidebar, sign out of Remote access on the host or quit
@@ -379,6 +392,8 @@ Graysense to revoke it. Work already started isn't cancelled.
 - A shared **terminal** accepts keystrokes with your full privileges on the host. It mirrors
   the host's screen and recent scrollback. The host controls the terminal size. On a narrow
   screen the view follows your typing, then returns to the left edge for command output.
+  The browser can load [Symbols Nerd Font Mono](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1)
+  from the same site for prompt icons and Powerline symbols ([license](public/nerd-fonts-license.txt)).
 - With **One session** or **Workspace**, a conversation shows recent messages, Markdown and a foldable
   work log. Thinking follows **Show agent reasoning** on the host. Expand tool steps for
   command, output and diff previews. These can contain sensitive information; long previews

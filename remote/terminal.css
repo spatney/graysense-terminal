@@ -1,0 +1,7 @@
+/* Only fetch the icon fallback when a terminal actually displays these symbols. */
+@font-face {
+  font-family: 'Graysense Terminal Symbols';
+  src: local('Symbols Nerd Font Mono'), url('./SymbolsNerdFontMono.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+23FB-23FE, U+2630, U+2665, U+26A1, U+276C-2771, U+2B58, U+E000-F8FF, U+F0000-F1AF0;
+}

@@ -2,13 +2,13 @@ import {
   applyWorktreeSetup, cleanupWorktree, completePath, listDir, pickFiles, pickFolder, pickSave,
   readImage, readText, savePastedImage, search, tryAct, worktreeDetails, worktreeList, worktreeReview, worktreeSetup,
 } from '../../lib/api';
-import { invoke } from '../../lib/platform';
+import { invoke, native } from '../../lib/platform';
 import { openOverlay, SETTINGS_CATS, setDock, setDraft, setDrawer, setMemoryTab, useUi } from '../../lib/store';
 import type { Action, BayDto, McpDto, TranscriptPatch } from '../../lib/types';
 import { randomId } from '../pairing';
-import { record, type Source } from '../relay';
+import { type PeerView, record, type Source } from '../relay';
 import { shareable } from '../source';
-import { base64, fromBase64, isSharedOverlay, type AppCall, type SharedUi, type Ui, type UiChange } from './protocol';
+import { base64, fromBase64, isSharedOverlay, type AppCall, type SharedUi, type Ui, type UiChange, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 import { hostTerminals } from './terminals';
 
 const unavailable = 'That view has changed or is private. Check the host.';
@@ -98,7 +98,7 @@ function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof ho
   const sessions = visibleRows(s.sessions.items, (p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay)));
   return {
     app: { ...s.app!, split: s.app!.split.filter((id) => visible.has(id)), setup: null, clientError: null },
-    settings: s.settings, bays, terminals: frames, transcripts,
+    settings: s.settings, bays, terminals: frames, transcripts, uploadLimit: UPLOAD_LIMIT,
     sessions: sessions === s.sessions.items ? s.sessions : { ...s.sessions, items: sessions },
     missions: visibleRows(s.missions, (m) => !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
     memory: s.memory, plugins: s.plugins, mcp: cleanMcp(s.mcp, visible), sync: s.sync, update: s.update,
@@ -241,8 +241,48 @@ async function query({ name, args }: Extract<AppCall, { kind: 'query' }>, hidden
   }
 }
 
+type Upload = Extract<AppCall, { kind: 'upload' }>;
+type PartialFile = Omit<Upload, 'kind' | 'bytes'> & { data: Uint8Array };
+
+/** At most one bounded, in-memory file per peer. Only complete files reach the disk. */
+function receiveFile(pending: WeakMap<PeerView, PartialFile>, peer: PeerView, part: Upload) {
+  const { id, bay, sessionId, name, size, offset, bytes } = part;
+  const invalid = 'Invalid attachment. Choose a file up to 10 MB.';
+  if (!native || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || typeof name !== 'string' || !name.trim() ||
+      name.length > 120 || /[/\\:\x00-\x1f]/.test(name) || !Number.isSafeInteger(size) || size <= 0 || size > UPLOAD_LIMIT ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset >= size || typeof bytes !== 'string') throw new Error(invalid);
+  if (bay === null) {
+    if (sessionId !== null || useUi.getState().bays.length) throw new Error(unavailable);
+  } else {
+    const agent = publicBay(bay).agent;
+    if (!agent || agent.sessionId !== sessionId) throw new Error(unavailable);
+  }
+  const length = Math.min(UPLOAD_PART, size - offset);
+  if (bytes.length !== Math.ceil(length / 3) * 4) throw new Error(invalid);
+  let chunk: Uint8Array;
+  try {
+    chunk = fromBase64(bytes);
+  } catch {
+    throw new Error(invalid);
+  }
+  if (chunk.length !== length) throw new Error(invalid);
+  const file = offset === 0 ? { id, bay, sessionId, name, size, offset, data: new Uint8Array(size) } : pending.get(peer);
+  if (!file || file.id !== id || file.bay !== bay || file.sessionId !== sessionId || file.name !== name || file.size !== size || file.offset !== offset) {
+    throw new Error('Upload interrupted. Choose the file again.');
+  }
+  file.data.set(chunk, offset);
+  file.offset += length;
+  if (file.offset < size) {
+    pending.set(peer, file);
+    return;
+  }
+  pending.delete(peer);
+  return native.invoke<string>('save_remote_attachment', file.data, { headers: { 'x-graysense-name': base64(new TextEncoder().encode(name)) } });
+}
+
 export function appSource(onPause?: (paused: boolean) => void): Source {
   const terminals = hostTerminals();
+  let uploads = new WeakMap<PeerView, PartialFile>();
   const hidden = new Set<string>();
   // Keep the same transcript reference between core patches: typing in a
   // composer or terminal shouldn't serialize the whole history every frame.
@@ -263,6 +303,7 @@ export function appSource(onPause?: (paused: boolean) => void): Source {
     if (next !== suspended) {
       epoch = randomId();
       cache = undefined;
+      uploads = new WeakMap();
       suspended = next;
       onPause?.(next);
     }
@@ -275,7 +316,7 @@ export function appSource(onPause?: (paused: boolean) => void): Source {
         changed();
       });
       const stop = terminals.watch(changed);
-      return () => { off(); stop(); };
+      return () => { off(); stop(); uploads = new WeakMap(); };
     },
     open: () => ({
       screen() {
@@ -286,6 +327,10 @@ export function appSource(onPause?: (paused: boolean) => void): Source {
         if (suspended || !record(input) || input.type !== 'app' || input.epoch !== epoch || !record(input.call)) throw new Error(unavailable);
         const call = input.call as AppCall;
         switch (call.kind) {
+          case 'upload': return receiveFile(uploads, this, call);
+          case 'cancelUpload':
+            if (uploads.get(this)?.id === call.id) uploads.delete(this);
+            return;
           case 'action': return runAction(call, hidden);
           case 'ui':
             if (!Array.isArray(call.changes)) throw new Error(unavailable);

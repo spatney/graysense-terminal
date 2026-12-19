@@ -20,6 +20,19 @@
   display: none;
 }
 
+.remote-upload {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 2px 4px 2px 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-5);
+  font-variant-numeric: tabular-nums;
+}
+
 .web-desktop .md-table table {
   min-width: 100%;
   width: max-content;
@@ -31,6 +44,26 @@
 }
 
 @media (max-width: 760px), (pointer: coarse) {
+  .remote-upload .icon-btn.sm {
+    width: 36px;
+    height: 36px;
+  }
+
+  .web-desktop .attach-image .img-thumb-remove {
+    opacity: 1;
+    width: 26px;
+    height: 26px;
+  }
+
+  .web-desktop .attach-chip {
+    height: 34px;
+  }
+
+  .web-desktop .attach-chip .icon-btn.sm {
+    width: 32px;
+    height: 32px;
+  }
+
   .web-desktop .remote-keys {
     display: flex;
   }

@@ -162,17 +162,35 @@ pub fn complete_path(directory: String, prefix: String) -> Result<Vec<crate::uti
     crate::util::complete_path(Path::new(&directory), &prefix)
 }
 
+fn attachment_bytes<'a>(request: &'a tauri::ipc::Request<'_>) -> Result<std::borrow::Cow<'a, [u8]>, String> {
+    Ok(match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.into(),
+        // Without the IPC protocol (its postMessage fallback), bytes arrive as a JSON array.
+        tauri::ipc::InvokeBody::Json(value) => <Vec<u8> as serde::Deserialize>::deserialize(value).map_err(|_| "Invalid attachment data.")?.into(),
+    })
+}
+
 /// Keep an image pasted into a message box (the request body is its bytes); returns its path, to
 /// attach.
 #[tauri::command(async)]
 pub fn save_pasted_image(request: tauri::ipc::Request<'_>) -> Result<String, String> {
-    let bytes: std::borrow::Cow<[u8]> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.into(),
-        // Without the IPC protocol (its postMessage fallback), bytes arrive as a JSON array.
-        tauri::ipc::InvokeBody::Json(value) => <Vec<u8> as serde::Deserialize>::deserialize(value).map_err(|_| "That isn't an image.")?.into(),
-    };
+    let bytes = attachment_bytes(&request)?;
     let dir = crate::settings::config_dir().join("pasted-images");
     crate::util::save_pasted_image(&dir, &bytes).map(|p| p.display().to_string())
+}
+
+/// Only the file name crosses IPC, never a destination chosen by the browser.
+#[tauri::command(async)]
+pub fn save_remote_attachment(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    use base64::Engine;
+    let name = request.headers().get("x-graysense-name")
+        .filter(|h| h.len() <= 1024)
+        .and_then(|h| base64::engine::general_purpose::STANDARD.decode(h.as_bytes()).ok())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .ok_or("Invalid attachment name.")?;
+    let bytes = attachment_bytes(&request)?;
+    let dir = crate::settings::config_dir().join("remote-attachments");
+    crate::util::save_remote_attachment(&dir, &name, &bytes).map(|p| p.display().to_string())
 }
 
 /// The start of a text file, for a preview (`None` for binaries).

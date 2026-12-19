@@ -95,7 +95,7 @@ class Session {
     const light = document.documentElement.dataset.theme === 'paper';
     this.term = new Terminal({
       allowProposedApi: true,
-      fontFamily: FONT,
+      fontFamily: native ? FONT : `'Graysense Terminal Symbols', ${FONT}`,
       fontSize,
       lineHeight: 1.2,
       cursorBlink: blink,

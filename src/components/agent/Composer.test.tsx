@@ -7,6 +7,8 @@ import type { BayDto, DirEntry } from '../../lib/types';
 import { showMenu } from '../ui';
 import { Composer } from './Composer';
 
+const browser = vi.hoisted(() => ({ web: false, upload: vi.fn() }));
+vi.mock('../../lib/platform', () => ({ get web() { return browser.web; }, uploadAttachment: browser.upload }));
 vi.mock('../../lib/api', () => ({
   act: vi.fn(),
   changeFolder: vi.fn(),
@@ -50,6 +52,7 @@ function type(text: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  browser.web = false;
   vi.mocked(act).mockResolvedValue(null);
   vi.mocked(completePath).mockResolvedValue([]);
   vi.mocked(newSession).mockResolvedValue(2);
@@ -257,5 +260,32 @@ describe('composer attach on the home screen', () => {
     await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'attach', bay: 2, paths: ['C:\\repo\\spec.md'] }));
     expect(newSession).toHaveBeenCalledTimes(1);
     expect(useUi.getState().drafts).toEqual({ 0: '', 2: 'Review this spec' });
+  });
+
+  it('offers device files and photos in the remote composer and waits for the upload before allowing Send', async () => {
+    browser.web = true;
+    let finish!: (path: string) => void;
+    browser.upload.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
+    render(<Composer bay={bay} />);
+    const box = type('Read the spec');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    const items = vi.mocked(showMenu).mock.calls[0][1] as { label?: string; onSelect?: () => void }[];
+    expect(items.some((i) => i.label?.startsWith('Attach'))).toBe(false);
+    const input = screen.getByLabelText<HTMLInputElement>('Upload from this device');
+    const choose = vi.spyOn(input, 'click');
+    items.find((i) => i.label === 'Upload photos…')!.onSelect!();
+    expect(input.accept).toBe('image/*');
+    items.find((i) => i.label === 'Upload files…')!.onSelect!();
+    expect(input.accept).toBe('');
+    expect(choose).toHaveBeenCalledTimes(2);
+    const file = new File(['example'], 'spec.txt');
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(screen.getByText(/Uploading spec.txt/)).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(act).not.toHaveBeenCalled();
+    await reactAct(async () => finish('C:\\uploads\\spec.txt'));
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'attach', bay: 1, paths: ['C:\\uploads\\spec.txt'] });
+    expect(box.value).toBe('Read the spec');
+    expect(pickFiles).not.toHaveBeenCalled();
   });
 });

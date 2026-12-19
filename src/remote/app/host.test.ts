@@ -4,9 +4,12 @@ import { tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
 import type { AppDto, BayDto, Settings } from '../../lib/types';
 import { appSource } from './host';
-import { type AppCall, AppReader, AppWriter } from './protocol';
+import { browserBackend } from './client';
+import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 
+const save = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api', () => ({ tryAct: vi.fn() }));
+vi.mock('../../lib/platform', () => ({ native: { invoke: save }, invoke: vi.fn() }));
 
 const app = { focused: 2, split: [], setup: null } as Partial<AppDto> as AppDto;
 const chat = { id: 2, kind: 'agent', agent: { sessionId: 'chat', incognito: false, canRewind: true } } as BayDto;
@@ -122,5 +125,82 @@ it('keeps small edits exact across long unchanged prefixes, suffixes and emoji',
     const received = reader.decode(JSON.parse(JSON.stringify(delta)), ++revision);
     expect(received.state?.drafts).toEqual(drafts);
   }
+  off();
+});
+
+it('transfers a device file in order, saves once at the size limit and never sends the draft', async () => {
+  const { peer, view, off } = paired();
+  if (!view.state) throw new Error('Expected shared state');
+  const link = browserBackend({ send: (input) => peer.input(input), close: vi.fn() }, view.epoch, vi.fn());
+  link.update(view.state);
+  const path = 'C:\\test\\remote-attachments\\copy\\Résumé.txt';
+  save.mockResolvedValueOnce(path);
+  const bytes = new Uint8Array(UPLOAD_LIMIT);
+  bytes.set([1, 2, 3], UPLOAD_PART - 1);
+  bytes[bytes.length - 1] = 4;
+  const file = new File([bytes], 'Résumé.txt');
+  const progress = vi.fn();
+  const signal = new AbortController().signal;
+  try {
+    await expect(link.backend.upload(2, file, signal, progress)).resolves.toBe(path);
+    expect(save).toHaveBeenCalledTimes(1);
+    const [command, data, options] = save.mock.calls[0];
+    expect(command).toBe('save_remote_attachment');
+    expect(Buffer.from(data).equals(Buffer.from(bytes))).toBe(true);
+    expect(Buffer.from(options.headers['x-graysense-name'], 'base64').toString()).toBe(file.name);
+    expect(progress).toHaveBeenLastCalledWith(bytes.length);
+    await expect(link.backend.upload(2, new File([bytes, 'x'], 'large.bin'), signal, progress)).rejects.toThrow('10 MB');
+    const cancel = new AbortController();
+    await expect(link.backend.upload(2, file, cancel.signal, () => cancel.abort())).rejects.toThrow();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(tryAct).not.toHaveBeenCalled();
+    expect(useUi.getState().drafts[2]).toBe('draft');
+  } finally {
+    link.close();
+    off();
+  }
+}, 15_000);
+
+it('rejects private, oversized, out-of-order and cross-device upload parts and drops them on pause', async () => {
+  const { send, off } = paired();
+  const part = { kind: 'upload', id: 'a'.repeat(32), bay: 2, sessionId: 'chat', name: 'data.txt', size: 1, offset: 0, bytes: 'YQ==' } as const;
+  await expect(send({ ...part, bay: 3, sessionId: 'private' })).rejects.toThrow();
+  await expect(send({ ...part, sessionId: 'old' })).rejects.toThrow();
+  await expect(send({ ...part, size: UPLOAD_LIMIT + 1 })).rejects.toThrow();
+  await expect(send({ ...part, name: '..\\data.txt' })).rejects.toThrow();
+  await expect(send({ kind: 'query', name: 'save_remote_attachment', args: {} })).rejects.toThrow();
+  const source = appSource();
+  const stop = source.watch(vi.fn(), vi.fn());
+  const first = source.open(), second = source.open();
+  const start = { ...part, size: UPLOAD_PART + 1, bytes: base64(new Uint8Array(UPLOAD_PART)) };
+  const last = { ...part, size: start.size, offset: UPLOAD_PART };
+  const put = (peer: typeof first, call: AppCall) => {
+    const view = peer.screen();
+    if (view.kind !== 'app') throw new Error('Expected app');
+    return peer.input({ type: 'app', epoch: view.epoch, call });
+  };
+  await expect(put(first, last)).rejects.toThrow();
+  await put(first, start);
+  await expect(put(second, last)).rejects.toThrow();
+  await expect(put(first, { ...last, name: 'other.txt' })).rejects.toThrow();
+  useUi.setState({ overlay: { kind: 'remote' } });
+  useUi.setState({ overlay: null });
+  await expect(put(first, last)).rejects.toThrow();
+  expect(save).not.toHaveBeenCalled();
+  stop();
+  off();
+});
+
+it('uses the existing image channel on older hosts but never opens their native file picker', async () => {
+  const { view, off } = paired();
+  if (!view.state) throw new Error('Expected shared state');
+  const send = vi.fn().mockResolvedValue('image.png');
+  const link = browserBackend({ send, close: vi.fn() }, view.epoch, vi.fn());
+  link.update({ ...view.state, uploadLimit: undefined });
+  const signal = new AbortController().signal;
+  await expect(link.backend.upload(2, new File(['spec'], 'spec.md'), signal, vi.fn())).rejects.toThrow('Update Graysense');
+  await link.backend.upload(2, new File(['data'], 'shot.png', { type: 'image/png' }), signal, vi.fn());
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ call: { kind: 'query', name: 'save_pasted_image', args: { bytes: 'ZGF0YQ==' } } }));
+  link.close();
   off();
 });

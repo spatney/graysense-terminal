@@ -4,6 +4,7 @@ import { contextLabel, effortLabel, human } from '../../lib/format';
 import { chipName, splitLines } from '../../lib/lines';
 import { isImagePath } from '../../lib/images';
 import { activeMention, completionQuery, insertMention, mentionedFiles } from '../../lib/mentions';
+import { uploadAttachment, web } from '../../lib/platform';
 import { used } from '../../lib/tips';
 import { findAgent, nextPlaceholder, type SlashItem, slashItems } from '../../lib/slash';
 import { TipLine } from './TipLine';
@@ -25,7 +26,7 @@ const SLASH: SlashItem[] = [
   { name: 'effort', args: '<level>', desc: 'How hard the agent thinks (low, medium, high…)' },
   { name: 'context', args: 'auto | <size>', desc: 'How much the agent holds before compacting (e.g. 1M)' },
   { name: 'mode', args: 'ask | plan | autopilot', desc: 'Change how much the agent does alone' },
-  { name: 'attach', args: '[path]', desc: 'Attach files to the next message' },
+  { name: 'attach', args: '[path]', desc: web ? 'Upload files from this device or attach a host path' : 'Attach files to the next message' },
   { name: 'cd', args: '[folder]', desc: 'Move this session to another folder' },
   { name: 'rename', args: '<name>', desc: 'Name this session' },
   { name: 'learn', args: '', desc: 'Learn from this conversation now' },
@@ -74,9 +75,31 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
   const [completion, setCompletion] = useState<{ key: string; entries: DirEntry[]; error: string | null } | null>(null);
   const completionList = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const upload = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<{ label: string; percent: number } | null>(null);
   // On the home screen a pasted image starts a session; pastes made while it opens join it.
   const homeSession = useRef<Promise<BayId | undefined> | null>(null);
   useAutosize(ref, text, 300);
+
+  const pickUpload = useCallback((photos: boolean) => {
+    const input = fileInput.current;
+    if (!input || upload.current) return;
+    input.value = '';
+    input.accept = photos ? 'image/*' : '';
+    input.click();
+  }, []);
+  useEffect(() => {
+    if (!web) return;
+    const pick = (event: Event) => {
+      if ((event as CustomEvent).detail === id) pickUpload(false);
+    };
+    window.addEventListener('gs-upload', pick);
+    return () => {
+      window.removeEventListener('gs-upload', pick);
+      upload.current?.abort();
+    };
+  }, [id, pickUpload]);
 
   const mention = focused ? activeMention(text, selection.start, selection.end) : null;
   const mentionKey = mention ? JSON.stringify([id, text, selection.start, selection.end]) : null;
@@ -277,10 +300,15 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   const submit = async (queue = false) => {
     const value = text.trim();
-    if (!value || submitting.current) return;
+    if (!value || submitting.current || upload.current) return;
     submitting.current = true;
     try {
       setHistory(null);
+      if (web && /^\/attach$/i.test(value)) {
+        set('');
+        pickUpload(false);
+        return;
+      }
       const paths = mentionedFiles(value);
       if (!bay && !paths.length) {
         set('');
@@ -338,6 +366,33 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
       }
     }
     await attachTo(paths);
+  };
+
+  const uploadFiles = async (files: File[]) => {
+    if (!web || !files.length || upload.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    upload.current = controller;
+    const paths: string[] = [];
+    try {
+      for (const [index, file] of files.entries()) {
+        if (signal.aborted) return;
+        const label = files.length > 1 ? `${index + 1}/${files.length} · ${file.name}` : file.name;
+        setProgress({ label, percent: 0 });
+        try {
+          const path = await uploadAttachment(bay?.id ?? null, file, signal, (n) => {
+            if (!signal.aborted) setProgress({ label, percent: Math.round(100 * n / file.size) });
+          });
+          paths.push(path);
+        } catch (e) {
+          if (!signal.aborted) toast('error', `${file.name}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (!signal.aborted) await attachTo(paths);
+    } finally {
+      upload.current = null;
+      setProgress(null);
+    }
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -430,15 +485,20 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
     showMenu(
       anchor,
       [
-        { label: 'Attach files…', icon: 'file', onSelect: () => void pickFiles('Attach files', from).then(attachTo) },
-        {
-          label: 'Attach a folder…',
-          icon: 'folder',
-          onSelect: () =>
-            void pickFolder('Attach a folder', from).then((dir) => {
-              if (dir) void attachTo([dir]);
-            }),
-        },
+        ...(web ? [
+          { label: 'Upload files…', icon: 'cloud-upload', tip: 'From this device · Up to 10 MB each', onSelect: () => pickUpload(false) },
+          { label: 'Upload photos…', icon: 'file-media', tip: 'From this device · Up to 10 MB each', onSelect: () => pickUpload(true) },
+        ] : [
+          { label: 'Attach files…', icon: 'file', onSelect: () => void pickFiles('Attach files', from).then(attachTo) },
+          {
+            label: 'Attach a folder…',
+            icon: 'folder',
+            onSelect: () =>
+              void pickFolder('Attach a folder', from).then((dir) => {
+                if (dir) void attachTo([dir]);
+              }),
+          },
+        ]),
         ...(text.trim() ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
         ...(bay && text.trim() && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
@@ -545,6 +605,19 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
             })}
           </div>
         )}
+        {web && <input ref={fileInput} hidden type="file" multiple aria-label="Upload from this device" onChange={(e) => {
+          const picked = Array.from(e.currentTarget.files ?? []);
+          e.currentTarget.value = '';
+          void uploadFiles(picked);
+        }} />}
+        {progress && <div className="composer-attachments">
+          <div className="remote-upload" role="status">
+            <Icon name="cloud-upload" />
+            <span className="ellipsis">Uploading {progress.label}</span>
+            <span>{progress.percent}%</span>
+            <button type="button" className="icon-btn sm" aria-label="Cancel upload" onClick={() => upload.current?.abort()}><Icon name="close" /></button>
+          </div>
+        </div>}
         <textarea
           ref={ref}
           rows={1}
@@ -575,11 +648,12 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
             const images = pastedImages(e.clipboardData);
             if (!images.length) return;
             e.preventDefault();
-            void attachPasted(images);
+            if (web) void uploadFiles(images);
+            else void attachPasted(images);
           }}
         />
         <div className="composer-bar">
-          <button type="button" className="icon-btn" data-tip="Attach files, type @ to mention a path, or paste an image" aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
+          <button type="button" className="icon-btn" disabled={!!progress} data-tip={web ? 'Upload files or photos from this device · 10 MB each' : 'Attach files, type @ to mention a path, or paste an image'} aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
             <Icon name="add" />
           </button>
           {bay && agent && <ModeChip bay={bay} agent={agent} />}
@@ -608,7 +682,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
             <button
               type="button"
               className="send-btn"
-              disabled={!canSend}
+              disabled={!canSend || !!progress}
               aria-label={steering ? 'Steer Copilot' : busy ? 'Queue message' : 'Send'}
               data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : agent ? 'Send (right-click to send to several models)' : 'Send'}
               data-keys="Enter"

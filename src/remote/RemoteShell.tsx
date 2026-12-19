@@ -16,7 +16,7 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
       scrollback: 50,
       fontSize: 13,
       cursorBlink: true,
-      fontFamily: 'Consolas, monospace',
+      fontFamily: "'Graysense Terminal Symbols', 'Symbols Nerd Font Mono', Consolas, monospace",
       theme: { background: '#07090b', foreground: '#e1e8ec', cursor: '#68d8ff' },
     });
     term.loadAddon(new Unicode11Addon());

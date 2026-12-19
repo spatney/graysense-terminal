@@ -8,6 +8,7 @@ export const native = web ? null : await import('./native');
 
 export interface RemoteBackend {
   invoke: (method: string, args?: InvokeArgs) => Promise<unknown>;
+  upload: (bay: number | null, file: File, signal: AbortSignal, progress: (bytes: number) => void) => Promise<string>;
   terminal: (bay: number, update: (frame: TerminalFrame) => void) => () => void;
   disconnect: () => void;
 }
@@ -28,6 +29,11 @@ export function attachTerminal(bay: number, update: (frame: TerminalFrame) => vo
 export function disconnectRemote() {
   remote?.disconnect();
 }
+
+export const uploadAttachment: RemoteBackend['upload'] = async (...args) => {
+  if (!remote) throw new Error('Not connected to Graysense.');
+  return remote.upload(...args);
+};
 
 export async function invoke<T>(method: string, args?: InvokeArgs): Promise<T> {
   if (native) return native.invoke<T>(method, args);

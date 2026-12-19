@@ -175,7 +175,71 @@ pub fn tidy_path(path: &Path) -> PathBuf {
 const PASTED_PREFIX: &str = "pasted-image-";
 const PASTED_MAX_BYTES: usize = 50 * 1024 * 1024;
 /// Long enough to come back to a session, short enough that screenshots don't pile up.
-const PASTED_KEEP_DAYS: u64 = 30;
+const ATTACHMENT_KEEP_DAYS: u64 = 30;
+const UPLOAD_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// One new, private directory per upload preserves the name without ever replacing a file.
+pub fn save_remote_attachment(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    if bytes.is_empty() || bytes.len() > UPLOAD_MAX_BYTES {
+        return Err("Choose a non-empty file up to 10 MB.".into());
+    }
+    if name.contains(['/', '\\', ':']) || name.chars().any(char::is_control) || name.encode_utf16().count() > 120 {
+        return Err("Choose a file with a simple name of up to 120 characters.".into());
+    }
+    let name = crate::sync::safe_file_name(name).ok_or("Invalid attachment name.")?;
+    let failed = |e: std::io::Error| format!("Couldn't save the uploaded attachment: {e}");
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    if !upload_directory(&dir.symlink_metadata().map_err(failed)?) {
+        return Err("The attachment folder isn't a local directory.".into());
+    }
+    prune_uploads(dir);
+    let folder = dir.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&folder).map_err(failed)?;
+    let path = folder.join(name);
+    if let Err(e) = write_new(&path, bytes) {
+        let _ = std::fs::remove_dir(&folder);
+        return Err(failed(e));
+    }
+    Ok(path)
+}
+
+fn upload_directory(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    if std::os::windows::fs::MetadataExt::file_attributes(meta) & 0x400 != 0 {
+        return false; // Windows reparse points include junctions.
+    }
+    meta.is_dir()
+}
+
+// Remove only old files in our generated directories. Never recurse or follow links.
+fn prune_uploads(dir: &Path) {
+    let keep = std::time::Duration::from_secs(ATTACHMENT_KEEP_DAYS * 86_400);
+    let Some(cutoff) = std::time::SystemTime::now().checked_sub(keep) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if uuid::Uuid::parse_str(&entry.file_name().to_string_lossy()).is_err() || !entry.metadata().is_ok_and(|m| upload_directory(&m)) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(entry.path()) else { continue };
+        for file in files.flatten() {
+            let old = file.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < cutoff));
+            if old && std::fs::remove_file(file.path()).is_ok() {
+                let _ = std::fs::remove_dir(entry.path());
+            }
+        }
+    }
+}
 
 /// The extension for image bytes a model can be shown (PNG, JPEG, GIF or WebP), by signature.
 fn image_extension(bytes: &[u8]) -> Option<&'static str> {
@@ -189,30 +253,22 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Save an image pasted into a message box in `dir` as a new `pasted-image-<time>` file, first
-/// clearing out images pasted there more than [`PASTED_KEEP_DAYS`] ago.
+/// clearing out images pasted there more than [`ATTACHMENT_KEEP_DAYS`] ago.
 pub fn save_pasted_image(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
-    use std::io::Write;
     if bytes.len() > PASTED_MAX_BYTES {
         return Err("That image is too big to paste (the limit is 50 MB).".into());
     }
     let ext = image_extension(bytes).ok_or("Graysense can paste PNG, JPEG, GIF and WebP images.")?;
     let failed = |e: std::io::Error| format!("Couldn't save the pasted image: {e}");
     std::fs::create_dir_all(dir).map_err(failed)?;
-    prune_pasted_images(dir, std::time::Duration::from_secs(PASTED_KEEP_DAYS * 86_400));
+    prune_pasted_images(dir, std::time::Duration::from_secs(ATTACHMENT_KEEP_DAYS * 86_400));
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let mut n = 1;
     loop {
         let suffix = if n == 1 { String::new() } else { format!("-{n}") };
         let path = dir.join(format!("{PASTED_PREFIX}{stamp}{suffix}.{ext}"));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                if let Err(e) = file.write_all(bytes) {
-                    drop(file);
-                    let _ = std::fs::remove_file(&path);
-                    return Err(failed(e));
-                }
-                return Ok(path);
-            }
+        match write_new(&path, bytes) {
+            Ok(()) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(failed(e)),
         }
@@ -318,6 +374,30 @@ mod tests {
     }
 
     #[test]
+    fn remote_files_keep_their_names_without_overwriting_or_accepting_paths() {
+        let dir = std::env::temp_dir().join(format!("gs-uploads-{}", uuid::Uuid::new_v4()));
+        for name in ["", ".", "..", "../report", r"..\report", "C:report", "name:stream", "a\0b", &"a".repeat(121)] {
+            assert!(save_remote_attachment(&dir, name, b"no").is_err());
+        }
+        assert!(save_remote_attachment(&dir, "empty", &[]).is_err());
+        assert!(save_remote_attachment(&dir, "big", &vec![0; UPLOAD_MAX_BYTES + 1]).is_err());
+        assert!(!dir.exists());
+        let a = save_remote_attachment(&dir, "Project notes.pdf", b"one").unwrap();
+        let b = save_remote_attachment(&dir, "Project notes.pdf", b"two").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(a.parent().unwrap().parent(), Some(dir.as_path()));
+        assert_eq!(a.file_name().unwrap(), "Project notes.pdf");
+        assert_eq!(std::fs::read(&a).unwrap(), b"one");
+        assert_eq!(std::fs::read(&b).unwrap(), b"two");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs((ATTACHMENT_KEEP_DAYS + 1) * 86_400);
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(old).unwrap();
+        let other = save_remote_attachment(&dir, "con.txt", b"three").unwrap();
+        assert_eq!(other.file_name().unwrap(), "_con.txt");
+        assert!(!a.exists() && b.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn pasted_images_are_saved_by_type_without_replacing_and_expire() {
         let dir = std::env::temp_dir().join(format!("gs-pasted-{}", uuid::Uuid::new_v4()));
         let png = b"\x89PNG\r\n\x1a\nrest";
@@ -332,7 +412,7 @@ mod tests {
         assert!(save_pasted_image(&dir, b"<svg></svg>").is_err());
         assert!(save_pasted_image(&dir, &vec![0; PASTED_MAX_BYTES + 1]).is_err());
 
-        let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs((PASTED_KEEP_DAYS + 1) * 86_400);
+        let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs((ATTACHMENT_KEEP_DAYS + 1) * 86_400);
         let other = dir.join("other.png");
         std::fs::write(&other, png).unwrap();
         for old in [&jpg, &other] {

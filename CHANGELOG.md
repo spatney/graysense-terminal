@@ -3,6 +3,15 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.14.2 — 2026-12-19
+
+- **Attach files from your phone or browser.** In a Full app share, use **+ > Upload
+  files** or **Upload photos** to choose files on the device you’re using, up to 10 MB
+  each. See progress, cancel an upload or remove an attachment before sending.
+  Graysense keeps the copies on your PC, outside your project.
+- **Terminal icons in the browser.** Powerline separators, Git branches, folders and
+  other Nerd Font symbols now have a built-in fallback. No phone font installation needed.
+
 ## 0.14.1 — 2026-12-19
 
 - **Smoother replies with a long session history.** The sidebar updates active sessions

@@ -2,7 +2,8 @@ import { type RemoteBackend } from '../../lib/platform';
 import { toast, useUi } from '../../lib/store';
 import type { Action, ItemDto } from '../../lib/types';
 import type { Client } from '../relay';
-import { type AppCall, base64, fromBase64, isSharedOverlay, type SharedUi, type TerminalFrame, type Ui, type UiChange } from './protocol';
+import { randomId } from '../pairing';
+import { type AppCall, base64, fromBase64, isSharedOverlay, type SharedUi, type TerminalFrame, type Ui, type UiChange, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 
 /** Browser-local changes that aren't core actions. Do not forward arbitrary store patches. */
 function edits(s: Ui, prev: Ui) {
@@ -52,6 +53,8 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
   let batch: UiChange[] | undefined;
   let pending = 0;
   let conflict = false;
+  let uploading = false;
+  const previews = new Map<string, File>();
   const listeners = new Map<number, (frame: TerminalFrame) => void>();
 
   // Serialize requests: desktop code often opens a session, then immediately
@@ -72,9 +75,66 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
       if (state.terminals[bay]) update(state.terminals[bay]);
       return () => listeners.delete(bay);
     },
+    async upload(bay, file, signal, progress) {
+      if (uploading) throw new Error('Wait for the current upload to finish.');
+      if (!file.size || file.size > Math.min(UPLOAD_LIMIT, state.uploadLimit ?? UPLOAD_LIMIT)) throw new Error('Choose a non-empty file up to 10 MB.');
+      const { name, size } = file;
+      if (!name || name.length > 120 || /[/\\:\x00-\x1f]/.test(name)) throw new Error('Choose a file with a simple name of up to 120 characters.');
+      const sessionId = bay == null ? null : state.bays.find((b) => b.id === bay)?.agent?.sessionId;
+      const check = () => {
+        signal.throwIfAborted();
+        if (!live || sessionId === undefined || (bay == null ? state.bays.length > 0 : state.bays.find((b) => b.id === bay)?.agent?.sessionId !== sessionId)) {
+          throw new Error('The chat changed. Choose the file again.');
+        }
+      };
+      check();
+      uploading = true;
+      const id = randomId();
+      let partial = false;
+      try {
+        let result: unknown;
+        if (!state.uploadLimit) {
+          // Older hosts already accept clipboard images, but cannot save arbitrary files.
+          if (!/^image\/(png|jpeg|gif|webp)$/i.test(file.type)) throw new Error('Update Graysense on the host to upload files. This version only accepts images.');
+          const bytes = base64(new Uint8Array(await file.arrayBuffer()));
+          result = await enqueue(() => {
+            check();
+            return send({ kind: 'query', name: 'save_pasted_image', args: { bytes } });
+          });
+        } else {
+          for (let offset = 0; offset < size; offset += UPLOAD_PART) {
+            check();
+            const end = Math.min(offset + UPLOAD_PART, size);
+            const bytes = base64(new Uint8Array(await file.slice(offset, end).arrayBuffer()));
+            batch = undefined;
+            result = await enqueue(() => {
+              check();
+              return send({ kind: 'upload', id, bay, sessionId: sessionId ?? null, name, size, offset, bytes });
+            });
+            partial = end < size;
+            progress(end);
+          }
+        }
+        check();
+        if (typeof result !== 'string' || !result) throw new Error('The host did not save this file.');
+        // The uploading device already has the image. Avoid a second trip for its thumbnail.
+        if (file.type.startsWith('image/')) {
+          previews.set(result, file);
+          if (previews.size > 8) previews.delete(previews.keys().next().value!);
+        }
+        return result;
+      } finally {
+        uploading = false;
+        if (partial && live) await enqueue(() => send({ kind: 'cancelUpload', id }));
+      }
+    },
     async invoke(method, args) {
       batch = undefined;
       const params = args instanceof Uint8Array ? { bytes: base64(args) } : args ?? {};
+      if (method === 'read_image' && 'path' in params && typeof params.path === 'string') {
+        const file = previews.get(params.path);
+        if (file) return file.arrayBuffer();
+      }
       let call: AppCall;
       if (method === 'act' && 'action' in params) {
         call = actionCall(params.action as Action);
@@ -105,7 +165,7 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
     try {
       const before = state;
       state = next;
-      const { transcripts, terminals, toasts, overlay, ...rest } = next;
+      const { transcripts, terminals, toasts, overlay, uploadLimit: _uploadLimit, ...rest } = next;
       const patch: Partial<Ui> = { ...rest, ready: true };
       const current = useUi.getState().overlay;
       if (!pending && (!current || isSharedOverlay(current))) patch.overlay = overlay;
@@ -177,6 +237,7 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
       live = false;
       off();
       listeners.clear();
+      previews.clear();
       useUi.setState(useUi.getInitialState(), true);
     },
   };
