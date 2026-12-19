@@ -17,7 +17,7 @@ import { Markdown } from './Markdown';
 import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
 import { Icon, Kbd, Modal, copyText } from './ui';
-import { WorktreeDialog } from './lazy';
+import { CopySetupDialog, WorktreeDialog } from './lazy';
 
 export function Overlays() {
   const overlay = useUi((s) => s.overlay);
@@ -54,6 +54,12 @@ export function Overlays() {
       return (
         <Suspense fallback={null}>
           <WorktreeDialog key={overlay.bay} bay={overlay.bay} onClose={close} />
+        </Suspense>
+      );
+    case 'worktreeSetup':
+      return (
+        <Suspense fallback={null}>
+          <CopySetupDialog key={overlay.bay} bay={overlay.bay} onClose={close} />
         </Suspense>
       );
   }
@@ -173,7 +179,7 @@ function Compare({ o, onClose }: { o: Extract<Overlay, { kind: 'compare' }>; onC
         {repo ? (
           <label className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={worktrees} onChange={(e) => setWorktrees(e.target.checked)} />
-            Give each a worktree of its own, so their changes don't mix
+            Give each a separate copy (Git worktree) so their changes don't mix
           </label>
         ) : folder ? (
           <span className="faint" style={{ fontSize: 12 }}>
@@ -822,7 +828,7 @@ function useCommands(): Command[] {
     { id: 'new', label: 'New session', icon: 'comment-discussion', group: 'Start', keys: ['Ctrl', 'Shift', 'N'], run: () => void newSession() },
     { id: 'new-incognito', label: 'New incognito session (no memory)', icon: 'eye-closed', group: 'Start', run: () => void newSession(undefined, true) },
     { id: 'new-in', label: 'New agent in folder…', icon: 'folder-opened', group: 'Start', run: () => void newAgentIn() },
-    { id: 'new-worktree', label: 'New agent in a worktree…', icon: 'git-branch', group: 'Start', run: () => void newAgentInWorktreeOf() },
+    { id: 'new-worktree', label: 'New agent in a separate copy (Git worktree)…', icon: 'git-branch', group: 'Start', run: () => void newAgentInWorktreeOf() },
     { id: 'term', label: 'New terminal', icon: 'terminal', group: 'Start', keys: ['Ctrl', 'Shift', 'T'], run: () => void newShell() },
     { id: 'term-in', label: 'New terminal in folder…', icon: 'folder', group: 'Start', run: () => void newShellIn() },
     { id: 'idea', label: 'Capture an idea', icon: 'rocket', group: 'Start', keys: ['Ctrl', 'Shift', 'I'], run: () => captureIdea() },
@@ -882,7 +888,7 @@ function useCommands(): Command[] {
       const agent = focused.agent;
       const drawer = !!s.drawer[focused.id] && s.bays.some((b) => b.owner === focused.id);
       cmds.push(
-        { id: 'drawer', label: drawer ? 'Hide the terminal' : 'Show a terminal in this folder', icon: 'terminal', group: here, keys: ['Ctrl', 'J'], run: () => setTimeout(() => void toggleDrawer(focused.id)) },
+        { id: 'drawer', label: drawer ? 'Hide the terminal' : agent.worktree?.pending ? 'Create copy and open terminal' : 'Show session terminal', icon: 'terminal', group: here, keys: ['Ctrl', 'J'], run: () => setTimeout(() => void toggleDrawer(focused.id)) },
         { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: here, run: () => void changeFolder(focused.id) },
         ...(agent.status.busy ? [{ id: 'stop', label: 'Stop the agent', icon: 'debug-stop', group: here, keys: ['Esc'], run: () => void act({ type: 'abort', bay: focused.id }) }] : []),
         { id: 'approve-all', label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', group: here, run: () => void setAutoApprove(focused.id, !agent.autoApprove) },
@@ -902,9 +908,9 @@ function useCommands(): Command[] {
           : []),
         { id: 'learn', label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', group: here, run: () => void act({ type: 'learnNow', bay: focused.id }) },
         { id: 'clear', label: 'Clear transcript', icon: 'clear-all', group: here, run: () => void act({ type: 'clearTranscript', bay: focused.id }) },
-        ...(agent.sessionId && !agent.deferred ? [{ id: 'fork-worktree', label: 'Fork into a worktree', icon: 'git-branch', group: here, run: () => void act({ type: 'fork', bay: focused.id, worktree: true }) }] : []),
+        ...(agent.sessionId && !agent.deferred ? [{ id: 'fork-worktree', label: 'Fork into a separate copy (Git worktree)', icon: 'git-branch', group: here, run: () => void act({ type: 'fork', bay: focused.id, worktree: true }) }] : []),
         ...(agent.worktree && !agent.worktree.pending
-          ? [{ id: 'worktree', label: `Merge or open a pull request for ${agent.worktree.branch}…`, icon: 'git-merge', group: here, run: () => setTimeout(() => openOverlay({ kind: 'worktree', bay: focused.id })) }]
+          ? [{ id: 'worktree', label: `Review changes, merge or open a pull request for ${agent.worktree.branch}…`, icon: 'git-merge', group: here, run: () => setTimeout(() => openOverlay({ kind: 'worktree', bay: focused.id })) }]
           : []),
       );
       const models = s.app?.models ?? [];

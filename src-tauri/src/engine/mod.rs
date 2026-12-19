@@ -55,6 +55,8 @@ pub enum ShellCommand {
 
 pub struct ShellBay {
     pub cwd: PathBuf,
+    /// The managed copy at the shell's last reported folder, including standalone terminals.
+    pub copy_branch: Option<String>,
     /// The shell it runs (an id from `terminal_shells`), or the default.
     pub shell: Option<String>,
     /// The title the shell set (OSC 0/2), if any.
@@ -537,7 +539,7 @@ impl Core {
                     let resumes = session_id.is_some();
                     let bay = if fresh {
                         match worktree_from.map(PathBuf::from).filter(|d| d.is_dir()) {
-                            Some(from) => self.new_worktree_session(from),
+                            Some(from) => self.fresh_worktree_session(from, incognito),
                             None => self.new_session(None, incognito),
                         }
                     } else if cwd.is_dir() {
@@ -576,7 +578,7 @@ impl Core {
         }
         // A session's own terminal goes back under it (or stands alone when the session didn't open).
         for (shell, at) in owned {
-            let owner = opened.get(at).copied().flatten().filter(|&id| self.agent(id).is_some());
+            let owner = opened.get(at).copied().flatten().filter(|&id| self.agent(id).is_some_and(|v| v.worktree_from.is_none()));
             self.set_shell_owner(shell, owner);
         }
         opened
@@ -983,7 +985,8 @@ impl Core {
         let id = self.alloc_bay();
         self.remember_dir(&cwd);
         let (front, zoomed) = (self.focused, self.maximized);
-        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, shell, title: None, command, owner }) });
+        let copy_branch = crate::worktree::detect(&cwd).map(|w| w.branch);
+        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, copy_branch, shell, title: None, command, owner }) });
         if owner.is_some() {
             self.focused = front;
             self.maximized = zoomed;
@@ -1068,13 +1071,18 @@ impl Core {
             self.focus(bay);
             return bay;
         }
-        let folder = self.session_index.get(&id).and_then(|m| m.folder.clone()).map(PathBuf::from);
-        let live = folder.clone().filter(|d| d.is_dir()).or_else(|| session_cwd(&id).filter(|d| d.is_dir()));
+        let meta = self.session_index.get(&id);
+        let folder = meta.and_then(|m| m.folder.as_ref()).map(PathBuf::from);
+        let copy = meta.and_then(|m| m.copy_id.as_deref());
+        // A new copy can have the same name as one the user already discarded.
+        let live = folder.clone().filter(|d| d.is_dir()).or_else(|| session_cwd(&id).filter(|d| d.is_dir()))
+            .filter(|d| copy.is_none_or(|expected| crate::worktree::detect(d).is_some_and(|w| w.id == expected)));
         // A session whose worktree was removed carries on in the repository.
         let repo = if live.is_none() { folder.as_deref().and_then(crate::worktree::repo_of_removed) } else { None };
         let dir = live.or_else(|| repo.clone()).unwrap_or_else(|| self.settings.default_dir());
         let bay = self.new_agent(dir, None, Some(id), None, false);
         if let Some(repo) = repo {
+            self.toast(Level::Warn, format!("This session's separate copy is gone. Changes now go directly into {}.", settings::short_path(&repo)));
             let project = self.project_for(&repo);
             self.backend.send(Cmd::SetCwd { bay, dir: repo, project });
         }
@@ -1393,11 +1401,12 @@ impl Core {
                     if v.status == Status::Booting {
                         v.status = Status::Idle;
                     }
-                    known = Some((v.cwd.display().to_string(), v.title.as_deref().map(sessions::short_title), v.name.clone()));
+                    known = Some((v.cwd.display().to_string(), v.worktree.as_ref().map(|w| w.id.clone()), v.title.as_deref().map(sessions::short_title), v.name.clone()));
                 }
-                if let Some((folder, auto_name, name)) = known {
+                if let Some((folder, copy_id, auto_name, name)) = known {
                     let e = self.session_index.entry(&session_id);
                     e.folder = Some(folder);
+                    e.copy_id = copy_id;
                     if e.auto_name.is_none() {
                         e.auto_name = auto_name;
                     }
@@ -1442,7 +1451,10 @@ impl Core {
                     v.notice(Level::Info, format!("Now working in {shown}"));
                 }
                 if let Some(id) = v.session_id.clone() {
-                    self.session_index.entry(&id).folder = Some(dir.display().to_string());
+                    let copy_id = v.worktree.as_ref().map(|w| w.id.clone());
+                    let entry = self.session_index.entry(&id);
+                    entry.folder = Some(dir.display().to_string());
+                    entry.copy_id = copy_id;
                 }
                 self.remember_dir(&dir);
                 self.dirty.sessions = true;
@@ -1955,6 +1967,7 @@ impl Core {
             account: self.account.clone(),
             prompts: self.prompts.list.clone(),
             workspaces: self.workspaces.dtos(),
+            copy_revision: self.worktrees.revision,
             models: self.models.iter().map(ModelDto::from).collect(),
             runtime_model: self.runtime_model.clone(),
             focused: self.focused,
@@ -1997,6 +2010,10 @@ impl Core {
                 },
                 shell: match &b.kind {
                     BayKind::Shell(s) => s.shell.clone(),
+                    BayKind::Agent(_) => None,
+                },
+                copy_branch: match &b.kind {
+                    BayKind::Shell(s) => s.copy_branch.clone(),
                     BayKind::Agent(_) => None,
                 },
                 owner: match &b.kind {

@@ -223,17 +223,29 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   tools: find, its terminal, and a panel with its **files** (open the folder in VS Code from there),
   the **changes** it made, and any canvases or apps.
 
-**Worktrees: agents that don't change each other's files**
-- **New agent in a worktree** (the ⌄ beside New session, the command bar, or a mission's launch
-  options): the session gets a branch (`graysense/<slug>`) and a folder of its own beside the
-  repository (`<repo>.worktrees\<slug>`), made with its first message and named after it.
-  **Fork into a worktree** takes the uncommitted changes along.
-- When it's done, **Merge or open a pull request…** (the branch chip or the session's ⋯ menu) shows the
-  diff and a commit message. Merging into a branch that's checked out updates its files; a conflict
-  changes nothing. Closing a session with work in its worktree asks whether to keep it.
-- **A warning when agents share a folder**: a new session where another agent is changing files
-  (the same repository, or the same folder outside one) says who, and its home screen offers
-  **Start in a worktree instead**.
+**Separate copies (Git worktrees)**
+- Choose a Git project, then choose **In the project folder** to edit your files directly or
+  **In a separate copy** to try changes first. Graysense recommends a copy when another agent is
+  editing the same files. You can also start one from the ⌄ beside New session or a mission.
+- The first message creates a folder beside the project (`<repo>.worktrees\<slug>`) and a branch
+  (`graysense/<slug>`) from the last commit. Uncommitted edits stay behind. To bring those along,
+  use **Fork into a separate copy** in the session menu instead.
+- **Terminal** (Ctrl+J) starts in the copy, in the corresponding subfolder if there is one.
+  Before the first message, it asks to create the copy without sending your draft. This is a
+  starting folder, not a sandbox. If shell integration reports that you've left the copy,
+  **Open in copy** keeps that terminal running separately and opens a fresh one in the drawer.
+- **Set up environment** offers a dependency command you can edit and remember per project.
+  It runs only on request, in a new terminal at the copy's root. Local settings such as `.env`
+  are offered only if Git ignores them in both folders. Select files explicitly; existing files
+  aren't overwritten. Skip setup and reopen it from the session menu any time.
+- Click **Separate copy · Review** for the full diff, including terminal edits. Files changed on
+  both sides are flagged as possible conflicts. **Apply changes** merges into the local target
+  branch; **Open pull request** pushes the copy's branch for review. Both commit outstanding
+  changes first. A merge conflict leaves the target untouched. **Keep for later** closes the
+  session without deleting the copy. **Discard copy** deletes the folder and local branch.
+- Expand **Project copies** in the sidebar to reopen copies by project, check disk use and recent
+  activity, and clean up unused copies. **Find project** looks in another project's worktrees.
+  Cleanup rechecks that the copy is unused and has no outstanding commits, edits or ignored files.
 
 **Side by side, and terminals**
 - One session at a time, the way a chat app shows one conversation. To see more, **Ctrl+click**

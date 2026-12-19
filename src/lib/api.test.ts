@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, openBeside, openSession, openWorkspace, setMode, setProjectLearning, showSettings, signInToCopilot, startInWorktree, toggleDrawer } from './api';
+import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, newShell, openBeside, openSession, openWorkspace, openWorktreeTerminal, setMode, setProjectLearning, showSettings, signInToCopilot, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -164,7 +164,41 @@ describe('Copilot sign-in', () => {
 describe('a session’s terminal (Ctrl+J)', () => {
   const session = { id: 1, kind: 'agent', owner: null, agent: {} } as BayDto;
   const terminal = { id: 9, kind: 'shell', owner: 1, agent: null } as BayDto;
-  afterEach(() => useUi.setState({ bays: [], drawer: {}, termFocus: null, focusTick: {} }));
+  afterEach(() => useUi.setState({ bays: [], drawer: {}, termFocus: null, focusTick: {}, overlay: null, app: null, drafts: {} }));
+
+  it('never starts a shell in the source while the copy is pending, even from New terminal', async () => {
+    const worktree = { path: 'C:\\project', repo: 'C:\\project', branch: '', base: null, pending: true, busy: null };
+    const pending = { ...session, cwd: worktree.repo, agent: { ...session.agent!, deferred: true, worktree } };
+    useUi.setState({ app: { focused: 1 } as AppDto, bays: [pending], drawer: {}, drafts: { 1: 'not sent' } });
+    await toggleDrawer(1);
+    const drawer = useUi.getState().overlay;
+    if (drawer?.kind !== 'confirm') throw new Error('expected checkout confirmation');
+    expect(sent()).toEqual([]);
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    drawer.onConfirm();
+    expect(sent()).toEqual([{ type: 'worktreeTerminal', bay: 1 }]);
+    useUi.setState({ overlay: null });
+    await newShell();
+    expect(sent()).toHaveLength(1);
+    const o = useUi.getState().overlay;
+    if (o?.kind !== 'confirm') throw new Error('expected confirmation');
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await o.onConfirm();
+    expect(sent()[1]).toEqual({ type: 'worktreeTerminal', bay: 1, standalone: true });
+    expect(useUi.getState().drafts).toEqual({ 1: 'not sent' });
+    useUi.setState({ overlay: null, bays: [{ ...pending, agent: { ...pending.agent, worktree: { ...worktree, busy: 'Creating…' } } }] });
+    await toggleDrawer(1);
+    expect(useUi.getState().overlay).toBeNull();
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('asks the core to preserve the old drawer and focuses the new one', async () => {
+    useUi.setState({ bays: [session, terminal], drawer: { 1: true } });
+    vi.mocked(invoke).mockResolvedValueOnce(10);
+    await openWorktreeTerminal(1, 9);
+    expect(sent()).toEqual([{ type: 'worktreeTerminal', bay: 1, replace: 9 }]);
+    expect(useUi.getState().termFocus?.bay).toBe(10);
+  });
 
   it('starts one in the session’s folder the first time, then hides and shows it without starting another', async () => {
     useUi.setState({ bays: [session], drawer: {}, termFocus: null, focusTick: {} });

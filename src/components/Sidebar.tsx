@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, togglePage } from '../lib/api';
 import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
 import { useDrag } from '../lib/drag';
@@ -10,6 +10,7 @@ import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
 import { AccountButton, PerfLine } from './AccountMenu';
 import { folderSubmenu } from './folders';
+import { ProjectCopies } from './lazy';
 import { SessionList } from './SessionList';
 import { BrandMark, Icon, type MenuItem, showMenu } from './ui';
 
@@ -23,7 +24,7 @@ export function newMenu(anchor: Element) {
     { label: 'New session', icon: 'comment-discussion', hint: 'Ctrl+Shift+N', onSelect: () => void newSession() },
     { label: 'New incognito session', icon: 'eye-closed', onSelect: () => void newSession(undefined, true) },
     folderSubmenu('New agent in folder', 'folder-opened', (dir) => void newAgent(dir), () => void newAgentIn()),
-    folderSubmenu('New agent in a worktree', 'git-branch', (dir) => void newAgent(dir, true), () => void newAgentInWorktreeOf()),
+    folderSubmenu('New agent in a separate copy', 'git-branch', (dir) => void newAgent(dir, true), () => void newAgentInWorktreeOf()),
     { sep: true },
     { label: 'New terminal', icon: 'terminal', hint: 'Ctrl+Shift+T', onSelect: () => void newShell() },
     folderSubmenu('New terminal in folder', 'folder', (dir) => void newShell(dir), () => void newShellIn()),
@@ -97,6 +98,7 @@ export function Sidebar({ rail, onExpand }: { rail: boolean; onExpand?: () => vo
 
 function SidebarFull() {
   const page = useUi((s) => pageOf(s.settings?.side_panel));
+  const [copies, setCopies] = useState(false);
   const badges = usePageBadges();
   const waiting = useWaiting();
   const end = (id: PageId) => {
@@ -148,6 +150,16 @@ function SidebarFull() {
           <Icon name="arrow-right" />
         </button>
       )}
+      <section className="project-copies">
+        <button type="button" className="sb-sec copies-toggle" aria-expanded={copies} data-tip="Separate copies of your projects (Git worktrees)" onClick={() => setCopies(!copies)}>
+          <Icon name="git-branch" /> Project copies <Icon name={copies ? 'chevron-down' : 'chevron-right'} />
+        </button>
+        {copies && (
+          <Suspense fallback={<span className="spinner sm" />}>
+            <ProjectCopies />
+          </Suspense>
+        )}
+      </section>
       <SessionList />
       <div className="sb-foot">
         <PerfLine />
@@ -278,7 +290,7 @@ function RailInitial({ bay: b, on }: { bay: BayDto; on: boolean }) {
       className={`sb-initial${on ? ' on' : ''}${missionOver || filesOver ? ' drop' : ''}`}
       aria-label={b.title}
       aria-current={on || undefined}
-      data-tip={b.agent ? `${b.title} · ${b.agent.status.label}` : `${b.title} · ${b.folder}`}
+      data-tip={`${b.title} · ${b.agent?.status.label ?? b.folder}${b.agent?.worktree || b.copyBranch ? ' · Separate copy' : ''}`}
       data-bay-drop-row={agent ? b.id : undefined}
       onClick={() => goTo(b.id)}
     >

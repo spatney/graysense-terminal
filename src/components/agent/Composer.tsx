@@ -80,7 +80,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
 
   const mention = focused ? activeMention(text, selection.start, selection.end) : null;
   const mentionKey = JSON.stringify([id, text, selection.start, selection.end]);
-  const root = agent?.deferred ? defaultDir : bay?.cwd ?? defaultDir;
+  const root = agent?.deferred && !agent.worktree?.pending ? defaultDir : bay?.cwd ?? defaultDir;
   const fileOpen = !!mention && !!root && dismissed !== mentionKey;
   const query = fileOpen ? completionQuery(mention!.query, root, home) : null;
   const directory = query?.directory;
@@ -264,7 +264,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
         await act({ type: 'abort', bay: bay.id });
         return true;
       case 'terminal':
-        await newShell(bay.cwd);
+        await newShell(agent?.worktree?.pending ? null : bay.cwd);
         return true;
       case 'new':
         await newSession();

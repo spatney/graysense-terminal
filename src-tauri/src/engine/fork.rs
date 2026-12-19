@@ -61,6 +61,7 @@ impl Core {
                 meta.name = Some(job.name.clone());
                 if let Some(cwd) = &job.cwd {
                     meta.folder = Some(cwd.display().to_string());
+                    meta.copy_id = worktree.as_ref().map(|w| w.id.clone());
                 }
                 self.resume_session(id)
             }
@@ -87,6 +88,7 @@ impl Core {
                 let meta = self.session_index.entry(&id);
                 meta.name = Some(job.name.clone());
                 meta.folder = Some(cwd.display().to_string());
+                meta.copy_id = worktree.as_ref().map(|w| w.id.clone());
                 bay
             }
         };
@@ -115,7 +117,7 @@ impl Core {
             self.give_back(bay, text, &job.files);
         }
         match worktree {
-            Some(info) => self.toast(Level::Ok, format!("Forked into a new session in a worktree of its own, on the branch {}. Its changes stay apart from the original's until you merge them.", info.branch)),
+            Some(info) => self.toast(Level::Ok, format!("Continued in a separate copy on {}. Review changes before applying them to the original.", info.branch)),
             None => self.toast(Level::Ok, "Forked into a new session. It works in the same folder as the original, so file changes show up in both."),
         }
     }

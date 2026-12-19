@@ -18,19 +18,20 @@ use crate::settings::short_path;
 use crate::worktree::{self, Created, Info, MergeError, Merged, Published};
 
 /// What a session waiting on its worktree shows it's doing.
-const MAKING: &str = "Making a worktree…";
+const MAKING: &str = "Creating a separate copy…";
 
 pub struct Worktrees {
     tx: Sender<(u64, Done)>,
     rx: Receiver<(u64, Done)>,
     next: u64,
     jobs: HashMap<u64, Job>,
+    pub(super) revision: u64,
 }
 
 impl Worktrees {
     pub fn new() -> Worktrees {
         let (tx, rx) = channel();
-        Worktrees { tx, rx, next: 1, jobs: HashMap::new() }
+        Worktrees { tx, rx, next: 1, jobs: HashMap::new(), revision: 0 }
     }
 }
 
@@ -49,6 +50,7 @@ struct Start {
 /// What git was set to do, and for whom.
 enum Job {
     Start(Start),
+    Terminal { bay: BayId, standalone: bool },
     /// The worktree a fork goes to, made before the runtime copies the session.
     Fork(ForkJob),
     Merge { bay: BayId, info: Info, close: bool },
@@ -83,6 +85,51 @@ fn moved(path: &Path, top: &Path, to: &Path) -> PathBuf {
 }
 
 impl Core {
+    pub fn copy_folders(&self) -> Vec<PathBuf> {
+        let recent = self.settings.recent_dirs.iter().map(PathBuf::from);
+        let past = self.session_index.items.iter().filter_map(|s| s.folder.as_ref()).filter(|dir| dir.contains(".worktrees")).map(PathBuf::from);
+        self.bays.iter().map(|b| b.cwd().to_path_buf()).chain(recent).chain(past).collect()
+    }
+
+    fn copy_job(&self, path: &Path) -> bool {
+        self.worktrees.jobs.values().any(|job| match job {
+            Job::Closed { info, .. } | Job::Remove { info, .. } | Job::Merge { info, .. } | Job::Publish { info, .. } => info.path == path,
+            _ => false,
+        })
+    }
+
+    pub fn copy_in_use(&self, path: &Path) -> bool {
+        self.copy_job(path) || self.bays.iter().any(|b| sessions::is_under(b.cwd(), path))
+    }
+
+    /// Reopen the latest session in this checkout. Don't resume in the original project
+    /// if the copy was removed between listing it and clicking it.
+    pub(super) fn open_worktree(&mut self, path: PathBuf, id: String) -> Result<BayId, String> {
+        let info = worktree::managed(&path)?;
+        if info.id != id || self.copy_job(&path) {
+            return Err("This copy changed or is busy. Refresh Project copies and try again.".into());
+        }
+        if let Some(bay) = self.bays.iter().find_map(|b| match &b.kind {
+            BayKind::Agent(v) if v.worktree.as_ref() == Some(&info) => Some(b.id),
+            _ => None,
+        }) {
+            self.focus(bay);
+            return Ok(bay);
+        }
+        let latest = self.session_index.items.iter()
+            .filter(|s| s.copy_id.as_deref().unwrap_or_default() == id)
+            .filter(|s| s.folder.as_deref().is_some_and(|p| sessions::is_under(Path::new(p), &path)))
+            .max_by_key(|s| {
+                self.sessions.iter().find(|c| c.id == s.id)
+                    .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.modified).ok())
+                    .map_or(s.created, |t| t.timestamp())
+            });
+        if let Some(s) = latest && s.folder.as_deref().is_some_and(|p| Path::new(p).is_dir()) {
+            return Ok(self.resume_session(s.id.clone()));
+        }
+        Ok(self.new_agent(path, None, None, None, false))
+    }
+
     /// Run `work` (git) on a thread of its own; [`Self::worktree_tick`] finishes the job.
     fn spawn_git(&mut self, job: Job, work: impl FnOnce() -> Done + Send + 'static) {
         let w = &mut self.worktrees;
@@ -100,9 +147,11 @@ impl Core {
         let mut finished = false;
         while let Ok((id, done)) = self.worktrees.rx.try_recv() {
             finished = true;
+            self.worktrees.revision += 1;
             let Some(job) = self.worktrees.jobs.remove(&id) else { continue };
             match (job, done) {
                 (Job::Start(start), Done::Created(r)) => self.started_in_worktree(start, r),
+                (Job::Terminal { bay, standalone }, Done::Created(r)) => self.terminal_worktree_made(bay, standalone, r),
                 (Job::Fork(job), Done::Created(r)) => self.fork_worktree_made(job, r),
                 (Job::Merge { bay, info, close }, Done::Merged(r)) => self.merged(bay, info, close, r),
                 (Job::Publish { bay, info }, Done::Published(r)) => self.published(bay, info, r),
@@ -123,7 +172,7 @@ impl Core {
         // One for the same folder is open and unused: go to it rather than adding another.
         let blank = self.bays.iter().find_map(|b| match &b.kind {
             BayKind::Agent(v)
-                if v.deferred && v.worktree_busy.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.worktree_from.as_deref().is_some_and(|f| crate::memory::project_key(f) == key) =>
+                if v.deferred && !v.incognito && v.worktree_busy.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.worktree_from.as_deref().is_some_and(|f| crate::memory::project_key(f) == key) =>
             {
                 Some(b.id)
             }
@@ -133,8 +182,13 @@ impl Core {
             self.focus(id);
             return id;
         }
+        self.fresh_worktree_session(from, false)
+    }
+
+    pub(super) fn fresh_worktree_session(&mut self, from: PathBuf, incognito: bool) -> BayId {
         let id = self.alloc_bay();
         let mut view = AgentView::new(id, from.clone(), Mode::Interactive);
+        view.incognito = incognito;
         view.auto_approve.store(self.settings.default_auto_approve, Ordering::Relaxed);
         view.project = self.project_for(&from);
         view.deferred = true;
@@ -183,15 +237,17 @@ impl Core {
         let (model, effort, tier, mode, name, incognito) = (v.model.clone(), v.effort.clone(), v.context_tier.clone(), v.mode, v.name.clone(), v.incognito);
         let (attachments, auto) = (v.attachments.clone(), v.auto_approve.load(Ordering::Relaxed));
         let at = self.bay_index(bay);
-        let fresh = self.next_bay;
-        let new = self.new_worktree_session(from);
+        // A different pending session in this project can have its own draft and choices.
+        let new = self.fresh_worktree_session(from, incognito);
         if let Some(n) = self.agent_mut(new) {
-            // One already waiting for a first message in that repository keeps what was chosen for it.
-            if new >= fresh {
-                (n.model, n.effort, n.context_tier, n.mode, n.name, n.incognito) = (model, effort, tier, mode, name, incognito);
-                n.auto_approve.store(auto, Ordering::Relaxed);
-            }
+            (n.model, n.effort, n.context_tier, n.mode, n.name) = (model, effort, tier, mode, name);
+            n.auto_approve.store(auto, Ordering::Relaxed);
             n.attachments.extend(attachments);
+        }
+        // The user may still have a command running in the original folder.
+        if let Some(shell) = self.owned_shell(bay) {
+            self.set_shell_owner(shell, None);
+            self.toast(Level::Info, "Your original terminal is still open separately in the sidebar.");
         }
         self.close_with_worktree(bay, None);
         // In the closed one's place.
@@ -275,7 +331,7 @@ impl Core {
         let base = info.base_branch.as_deref().map(|b| format!(" (from {b})")).unwrap_or_default();
         v.notice(
             Level::Info,
-            format!("This session works in a new worktree, {}, on the branch {}{base}. Its changes stay out of {} until you merge them.", short_path(&info.path), info.branch, short_path(&info.repo)),
+            format!("Working in a separate copy, {}, on the branch {}{base}. Review the changes before applying them to {}.", short_path(&info.path), info.branch, short_path(&info.repo)),
         );
         v.worktree = Some(info);
         let (name, user) = (v.name.clone().unwrap_or_else(|| sessions::short_title(&shown)), v.name.is_some());
@@ -287,6 +343,65 @@ impl Core {
             self.toast(Level::Warn, w);
         }
         self.dirty.sessions = true;
+    }
+
+    /// A pending copy's cwd still names the original. A removed copy may even be replaced
+    /// by another checkout at the same path. Neither is a valid location for this terminal.
+    pub(super) fn terminal_folder(&self, bay: BayId) -> Result<PathBuf, String> {
+        let v = self.agent(bay).ok_or("That agent is closed.")?;
+        if v.worktree_from.is_some() {
+            return Err("Create the separate copy before opening its terminal.".into());
+        }
+        if v.worktree.is_some() && worktree::detect(&v.cwd) != v.worktree {
+            return Err("This separate copy changed or was removed. Reopen it from Project copies.".into());
+        }
+        Ok(if v.deferred && !v.cwd.is_dir() { self.settings.default_dir() } else { v.cwd.clone() })
+    }
+
+    pub(super) fn worktree_terminal(&mut self, bay: BayId, replace: Option<BayId>, standalone: bool) -> Result<Option<BayId>, String> {
+        let v = self.agent(bay).ok_or("That agent is closed.")?;
+        if let Some(busy) = v.worktree_busy {
+            return Err(format!("{busy} Open the terminal when it's ready."));
+        }
+        if let Some(shell) = replace {
+            if self.owned_shell(bay) != Some(shell) || v.worktree.is_none() || !v.cwd.is_dir() {
+                return Err("The session's terminal or working folder changed. Open the terminal again.".into());
+            }
+            let cwd = self.terminal_folder(bay)?;
+            self.set_shell_owner(shell, None);
+            return Ok(Some(self.new_shell(cwd, None, None, Some(bay))));
+        }
+        let from = v.worktree_from.clone().ok_or("The session's folder changed. Open the terminal again.")?;
+        let hint = v.name.clone().unwrap_or_else(|| "session".into());
+        self.agent_mut(bay).ok_or("That agent is closed.")?.worktree_busy = Some(MAKING);
+        self.spawn_git(Job::Terminal { bay, standalone }, move || Done::Created(worktree::create(&from, &hint, false, None)));
+        Ok(None)
+    }
+
+    fn terminal_worktree_made(&mut self, bay: BayId, standalone: bool, result: Result<Created, String>) {
+        let Some(v) = self.agent_mut(bay) else {
+            if let Ok(created) = result {
+                self.remove_worktree(created.info, true);
+            }
+            return;
+        };
+        v.worktree_busy = None;
+        let created = match result {
+            Ok(created) => created,
+            Err(e) => {
+                self.toast(Level::Error, format!("Couldn't create the separate copy: {e}"));
+                return;
+            }
+        };
+        // Start the empty session just as if its folder had been picked. The first real
+        // message still names it and sends the attachments, not a synthetic turn.
+        let top = worktree::top_of(&v.cwd);
+        v.attachments = v.attachments.iter().map(|p| moved(p, &top, &created.info.path)).collect();
+        if let Err(e) = self.change_folder(bay, created.cwd.clone()) {
+            self.toast(Level::Error, e);
+            return;
+        }
+        self.new_shell(created.cwd, None, None, (!standalone).then_some(bay));
     }
 
     // ------------------------------------------------------------------ forks
@@ -344,7 +459,7 @@ impl Core {
         let worktree = self.agent(bay).filter(|v| v.worktree_busy.is_none()).and_then(|v| Some((v.worktree.clone()?, v.session_id.clone())));
         self.close_bay(bay);
         let Some((info, session)) = worktree else { return };
-        if self.bays.iter().any(|b| sessions::is_under(b.cwd(), &info.path)) {
+        if self.copy_in_use(&info.path) {
             if choice == Some("discard") {
                 self.toast(Level::Info, format!("Kept the worktree {}: another session or terminal is working in it.", short_path(&info.path)));
             }
@@ -367,22 +482,22 @@ impl Core {
                 // Reopening the session is how its work gets merged or pushed.
                 let (reopen, then) = match session.filter(|id| self.session_index.get(id).is_some()) {
                     Some(id) => (Some(("Reopen".to_owned(), json!({ "type": "resumeSession", "id": id }))), "Reopen the session to merge it or open a pull request."),
-                    None => (None, "Merge its branch, or remove it with git worktree remove, when you're done with it."),
+                    None => (None, "Reopen it from Project copies in the sidebar."),
                 };
-                self.toast_with(Level::Info, format!("Kept the worktree {} (branch {}): it has work in it. {then}", short_path(&info.path), info.branch), reopen);
+                self.toast_with(Level::Info, format!("Kept the separate copy {} (branch {}). {then}", short_path(&info.path), info.branch), reopen);
             }
-            Err(e) => tracing::warn!("couldn't tidy the worktree {}: {e}", info.path.display()),
+            Err(e) => self.toast(Level::Warn, format!("Couldn't clean up the separate copy {}: {e}", short_path(&info.path))),
         }
     }
 
     pub(super) fn remove_worktree(&mut self, info: Info, quiet: bool) {
         let work = info.clone();
-        self.spawn_git(Job::Remove { info, quiet }, move || Done::Removed(worktree::remove(&work, true)));
+        self.spawn_git(Job::Remove { info, quiet }, move || Done::Removed(worktree::discard(&work)));
     }
 
     fn worktree_removed(&mut self, info: Info, quiet: bool, result: Result<(), String>) {
         match result {
-            Ok(()) if !quiet => self.toast(Level::Ok, format!("Deleted the worktree {} and its branch {}", short_path(&info.path), info.branch)),
+            Ok(()) if !quiet => self.toast(Level::Ok, format!("Deleted the separate copy {} and its branch {}", short_path(&info.path), info.branch)),
             Ok(()) => {}
             Err(e) => self.toast(Level::Error, format!("Couldn't delete the worktree: {e}")),
         }
@@ -393,7 +508,7 @@ impl Core {
     /// The worktree of the session in `bay`, if it can be merged or pushed now (it's then busy
     /// `doing` that).
     fn worktree_ready(&mut self, bay: BayId, doing: &'static str) -> Result<Info, String> {
-        let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
+        let v = self.agent(bay).ok_or("That agent is closed.")?;
         let info = v.worktree.clone().ok_or("This session doesn't work in a worktree of its own.")?;
         if let Some(busy) = v.worktree_busy {
             return Err(format!("{busy} Try again when it's done."));
@@ -401,7 +516,12 @@ impl Core {
         if v.status.is_busy() || v.status.needs_attention() {
             return Err("Wait for the agent to finish (or stop it) first: it may still be changing files.".into());
         }
-        v.worktree_busy = Some(doing);
+        if self.copy_job(&info.path) || self.bays.iter().any(|b| {
+            b.id != bay && matches!(&b.kind, BayKind::Agent(a) if sessions::is_under(&a.cwd, &info.path) && (a.status.is_busy() || a.status.needs_attention()))
+        }) {
+            return Err("Wait for the other session working in this copy to finish.".into());
+        }
+        self.agent_mut(bay).ok_or("That agent is closed.")?.worktree_busy = Some(doing);
         Ok(info)
     }
 
@@ -449,8 +569,9 @@ impl Core {
                 if self.bays.iter().any(|b| sessions::is_under(b.cwd(), &info.path)) {
                     self.toast(Level::Ok, format!("{what}. The worktree was kept: another session or terminal is working in it."));
                 } else {
-                    self.remove_worktree(info, true);
-                    self.toast(Level::Ok, format!("{what}, and removed the worktree."));
+                    let work = info.clone();
+                    self.spawn_git(Job::Remove { info, quiet: true }, move || Done::Removed(worktree::remove_merged(&work)));
+                    self.toast(Level::Ok, format!("{what}. Removing the separate copy…"));
                 }
             }
             Err(MergeError::Conflict(files)) => {

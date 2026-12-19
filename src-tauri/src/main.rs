@@ -119,6 +119,11 @@ fn main() {
             commands::window_reveal,
             commands::window_theme,
             commands::worktree_review,
+            commands::worktree_setup,
+            commands::worktree_apply_setup,
+            commands::worktree_list,
+            commands::worktree_details,
+            commands::worktree_cleanup,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Graysense")

@@ -5,7 +5,7 @@ import { act, attachTo, listDir, openLink, readText } from '../../lib/api';
 import { ago, baseName, bytes } from '../../lib/format';
 import { isImagePath } from '../../lib/images';
 import { type Lines, linesText, selectedLinesIn } from '../../lib/lines';
-import { fillDraft, setDock, useUi } from '../../lib/store';
+import { fillDraft, openOverlay, setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
@@ -406,7 +406,6 @@ function FilesView({ bay }: { bay: BayDto }) {
     return () => document.removeEventListener('selectionchange', check);
   }, [lines]);
 
-  useEffect(() => setDir(root), [root]);
   useEffect(() => {
     let live = true;
     listDir(dir)
@@ -580,10 +579,18 @@ export function Dock({ bay }: { bay: BayDto }) {
           <Icon name="layout-sidebar-right-off" />
         </button>
       </div>
+      {agent.worktree && !agent.worktree.pending && (tab === 'files' || tab === 'changes') && (
+        <button type="button" className="bay-crumb dock-copy" data-tip={agent.worktree.path} onClick={() => openOverlay({ kind: 'worktree', bay: bay.id })}>
+          <Icon name="git-branch" /> <span className="ellipsis">Separate copy · {agent.worktree.branch}</span>
+          <span className="copy-review-link">Review</span>
+        </button>
+      )}
       {canvas && <CanvasView key={canvas.instanceId} bay={bay.id} c={canvas} />}
       {app != null && <AppFrame key={app} bay={bay.id} view={app} />}
       {tab === 'changes' && <ChangesView bay={bay} />}
-      {tab === 'files' && <FilesView bay={bay} />}
+      {tab === 'files' && (agent.worktree?.pending ? (
+        <div className="empty"><Icon name="git-branch" /><p>{agent.worktree.busy ?? 'Your files will appear here when you send a message or open Terminal to create the separate copy.'}</p></div>
+      ) : <FilesView key={bay.cwd} bay={bay} />)}
     </aside>
   );
 }

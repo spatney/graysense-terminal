@@ -11,6 +11,8 @@ const load = {
   terminal: () => import('./terminal/TerminalBay'),
   dock: () => import('./agent/Dock'),
   worktree: () => import('./agent/WorktreeDialog'),
+  copySetup: () => import('./agent/CopySetup'),
+  copies: () => import('./ProjectCopies'),
 };
 
 export const MissionsPanel = lazy(() => load.missions().then((m) => ({ default: m.MissionsPanel })));
@@ -21,6 +23,9 @@ export const SettingsPanel = lazy(() => load.settings().then((m) => ({ default: 
 export const TerminalBay = lazy(() => load.terminal().then((m) => ({ default: m.TerminalBay })));
 export const Dock = lazy(() => load.dock().then((m) => ({ default: m.Dock })));
 export const WorktreeDialog = lazy(() => load.worktree().then((m) => ({ default: m.WorktreeDialog })));
+export const CopySetupNotice = lazy(() => load.copySetup().then((m) => ({ default: m.CopySetupNotice })));
+export const CopySetupDialog = lazy(() => load.copySetup().then((m) => ({ default: m.CopySetupDialog })));
+export const ProjectCopies = lazy(() => load.copies().then((m) => ({ default: m.ProjectCopies })));
 
 /** Load the rest of the app while nothing else is going on. */
 export function preloadRest() {

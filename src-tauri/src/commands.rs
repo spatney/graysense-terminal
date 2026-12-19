@@ -194,6 +194,63 @@ pub fn worktree_review(path: String, diff: bool) -> Result<crate::worktree::Revi
     crate::worktree::review(&info, diff)
 }
 
+#[tauri::command(async)]
+pub fn worktree_list(core: State<'_, CoreState>, project: Option<String>) -> Result<Vec<crate::worktree::Info>, String> {
+    let mut folders = core.0.lock().copy_folders();
+    if let Some(dir) = project {
+        folders.push(PathBuf::from(dir));
+    }
+    crate::worktree::manager::list(folders)
+}
+
+#[tauri::command(async)]
+pub fn worktree_details(path: String) -> Result<crate::worktree::manager::Details, String> {
+    crate::worktree::manager::details(Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn worktree_cleanup(core: State<'_, CoreState>, path: String, id: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    crate::worktree::manager::cleanup(path, &id, || core.0.lock().copy_in_use(path))
+}
+
+fn session_copy(c: &Core, bay: BayId, path: &str) -> Result<crate::worktree::Info, String> {
+    let v = c.agent(bay).ok_or("That session is closed.")?;
+    if let Some(busy) = v.worktree_busy {
+        return Err(format!("{busy} Wait for it to finish."));
+    }
+    v.worktree.clone().filter(|w| w.path == Path::new(path)).ok_or_else(|| "The session's working folder changed.".into())
+}
+
+#[tauri::command(async)]
+pub fn worktree_setup(core: State<'_, CoreState>, bay: BayId, path: String) -> Result<crate::worktree::setup::Setup, String> {
+    let info = session_copy(&core.0.lock(), bay, &path)?;
+    crate::worktree::setup::inspect(&info)
+}
+
+/// No setup command is ever injected into a running shell.
+#[tauri::command(async)]
+pub fn worktree_apply_setup(core: State<'_, CoreState>, bay: BayId, path: String, configs: Vec<String>, command: String) -> Result<(), String> {
+    if command.chars().any(char::is_control) {
+        return Err("Enter a single setup command.".into());
+    }
+    let info = session_copy(&core.0.lock(), bay, &path)?;
+    crate::worktree::setup::copy_configs(&info, &configs)?;
+    let command = command.trim();
+    if !command.is_empty() {
+        let out = {
+            let mut c = core.0.lock();
+            if session_copy(&c, bay, &path)? != info || !info.path.is_dir() {
+                return Err("The separate copy changed. No command was run.".into());
+            }
+            c.new_shell(info.path, None, Some(ShellCommand::Type(command.to_owned())), None);
+            c.send_out()
+        };
+        out.wait();
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------ terminals
 
 #[tauri::command(async)]
@@ -210,7 +267,9 @@ pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals
         let (cwd, shell) = c.shell_bay(bay).ok_or("That terminal is closed.")?;
         (cwd, shell, c.settings.shell.clone(), c.take_shell_command(bay), c.settings.shell_integration)
     };
-    let cwd = if cwd.is_dir() { cwd } else { dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")) };
+    if !cwd.is_dir() {
+        return Err(format!("Can't start the terminal: {} is no longer a folder.", cwd.display()));
+    }
     let command = match command {
         // Extract outside the core lock. Run the full CLI directly in the PTY, not the agent
         // runtime or a command resolved by the user's shell (which might even be WSL).

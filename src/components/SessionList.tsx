@@ -330,7 +330,8 @@ const OpenRow = memo(function OpenRow({ bay: b, session: s, rowKey, on, shown, f
     if (list.length) list.push({ sep: true });
     if (!shell) list.push({ label: 'Rename', icon: 'edit', hint: 'F2', onSelect: () => ctx.setRenaming(rowKey) });
     if (sid) list.push({ label: pinned ? 'Unpin' : 'Pin', icon: pinned ? 'pinned' : 'pin', onSelect: () => void act({ type: 'pinSession', id: sid, pinned: !pinned }) });
-    if (!a?.deferred) list.push({ label: 'Reveal folder', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path: b.cwd }) });
+    if (!a?.deferred && !a?.worktree?.pending) list.push({ label: 'Reveal folder', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path: b.cwd }) });
+    if (a?.worktree && !a.worktree.pending) list.push({ label: 'Review changes in this copy…', icon: 'git-branch', onSelect: () => openOverlay({ kind: 'worktree', bay: b.id }) });
     if (shell) list.push({ label: 'New terminal here', icon: 'terminal', onSelect: () => void newShell(b.cwd) });
     if (sid) list.push({ label: 'Copy session id', icon: 'copy', onSelect: () => void copyText(sid, 'Session id copied') });
     list.push({ sep: true }, { label: 'Close', icon: 'close', hint: focused ? 'Ctrl+Shift+W' : undefined, onSelect: () => void closeBay(b.id) });
@@ -350,6 +351,11 @@ const OpenRow = memo(function OpenRow({ bay: b, session: s, rowKey, on, shown, f
       after={
         <>
           {compared && <span className="sb-model">{compared}</span>}
+          {(a?.worktree || b.copyBranch) && (
+            <span className="ses-mark copy-mark" data-tip={`Separate copy · ${a?.worktree?.branch || b.copyBranch || 'Not created yet'}`} aria-label="Separate copy">
+              <Icon name="git-branch" />
+            </span>
+          )}
           {pinned && (
             <span className="ses-mark" data-tip="Pinned">
               <Icon name="pinned" />

@@ -807,6 +807,7 @@ pub struct OverlapDto {
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeDto {
+    pub id: String,
     pub path: String,
     pub branch: String,
     /// The branch it was made from, which merging goes into.
@@ -822,10 +823,10 @@ pub struct WorktreeDto {
 fn worktree_dto(v: &AgentView) -> Option<WorktreeDto> {
     let busy = v.worktree_busy.map(str::to_owned);
     if let Some(w) = &v.worktree {
-        return Some(WorktreeDto { path: w.path.display().to_string(), branch: w.branch.clone(), base: w.base_branch.clone(), repo: w.repo.display().to_string(), pending: false, busy });
+        return Some(WorktreeDto { id: w.id.clone(), path: w.path.display().to_string(), branch: w.branch.clone(), base: w.base_branch.clone(), repo: w.repo.display().to_string(), pending: false, busy });
     }
     let from = v.worktree_from.as_ref()?.display().to_string();
-    Some(WorktreeDto { path: from.clone(), branch: String::new(), base: None, repo: from, pending: true, busy })
+    Some(WorktreeDto { id: String::new(), path: from.clone(), branch: String::new(), base: None, repo: from, pending: true, busy })
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -906,6 +907,8 @@ pub struct BayDto {
     pub agent: Option<AgentDto>,
     /// Terminal bays: the shell they run (an id from `terminal_shells`, or the default).
     pub shell: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_branch: Option<String>,
     /// A session's own terminal (shown in its drawer): the session.
     pub owner: Option<BayId>,
 }
@@ -1464,6 +1467,8 @@ pub struct AppDto {
     pub prompts: Vec<crate::prompts::SavedPrompt>,
     /// Named sets of sessions and terminals to open again.
     pub workspaces: Vec<super::workspaces::WorkspaceDto>,
+    /// Refresh the expanded copy list after background Git operations finish.
+    pub copy_revision: u64,
     pub models: Vec<ModelDto>,
     /// The model sessions start with when none is chosen, once known.
     pub runtime_model: Option<String>,
@@ -1637,7 +1642,7 @@ mod tests {
 
     #[test]
     fn only_the_bays_that_changed_go_out_until_bays_come_go_or_move() {
-        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None, owner: None };
+        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None, copy_branch: None, owner: None };
         let mut sent = SentBays::default();
         let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two")], false);
         assert_eq!((all.map(|b| b.len()), changed.len()), (Some(2), 0));

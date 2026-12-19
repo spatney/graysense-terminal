@@ -15,6 +15,7 @@ import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/term
 import type { BayDto, TerminalEvent, TerminalInfo } from '../../lib/types';
 import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
+import { CopyLocation } from './CopyLocation';
 
 const HIGH_WATER = 256 * 1024;
 const LOW_WATER = 32 * 1024;
@@ -424,7 +425,10 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       window.clearTimeout(cwdTimer);
       cwdTimer = window.setTimeout(() => void act({ type: 'shellCwd', bay: bay.id, dir }), 300);
     };
-    s.onCommand = (done) => setFailed(done.exit ? done : null);
+    s.onCommand = (done) => {
+      setFailed(done.exit ? done : null);
+      window.dispatchEvent(new CustomEvent('gs-terminal-command', { detail: s.cwd }));
+    };
     let signingIn = false;
     s.onStart = ({ shellId, shellName }) => {
       signingIn = shellId === 'copilot-login';
@@ -480,6 +484,12 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
 
   useEffect(() => {
     if (session.current) session.current.drawer = owner != null;
+  }, [owner]);
+
+  // When Git finishes making a copy the drawer arrives after the request, without a focus id.
+  useEffect(() => {
+    const ui = useUi.getState();
+    if (owner != null && ui.drawer[owner] && ui.app?.focused === owner) session.current?.term.focus();
   }, [owner]);
 
   // Asked to take the keyboard (Ctrl+J, a terminal opened or popped out): once it's on screen.
@@ -601,6 +611,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
           <span className="drawer-tab">
             <Icon name="terminal" /> Terminal{shellName ? ` · ${shellName}` : ''}
           </span>
+          <CopyLocation bay={bay} />
           <button type="button" className="bay-crumb" data-tip={`${bay.cwd} · reveal`} onClick={() => void act({ type: 'revealPath', path: bay.cwd })}>
             <span className="ellipsis">{bay.folder}</span>
           </button>
@@ -639,6 +650,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
             <Icon name="folder" /> <span className="ellipsis">{bay.folder}</span>
           </button>
           {shellName && shellName.toLowerCase() !== bay.title.toLowerCase() && <span className="badge">{shellName}</span>}
+          <CopyLocation bay={bay} />
           <div className="sess-actions">
             <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" aria-label="Find" onClick={() => setFind('')}>
               <Icon name="search" />

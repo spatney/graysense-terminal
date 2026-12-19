@@ -1,4 +1,5 @@
-import { changeFolder, showSettings, startInWorktree } from '../../lib/api';
+import { useEffect, useState } from 'react';
+import { act, changeFolder, showSettings, startInWorktree } from '../../lib/api';
 import { baseName, shortPath } from '../../lib/format';
 import { fillDraft, useUi } from '../../lib/store';
 import type { BayDto } from '../../lib/types';
@@ -23,6 +24,41 @@ function greeting(): string {
   return 'Good evening';
 }
 
+function WorkingFolderChoice({ bay }: { bay: BayDto }) {
+  const a = bay.agent!;
+  const pending = a.worktree?.pending ? a.worktree : null;
+  const [repo, setRepo] = useState<string | null>(null);
+  const check = !a.worktree && !a.deferred && !a.resumable && !a.turns && !a.overlap ? bay.cwd : null;
+  useEffect(() => {
+    if (!check) return;
+    let live = true;
+    void act<boolean>({ type: 'inRepo', path: check }).then((yes) => {
+      if (live) setRepo(yes ? check : null);
+    });
+    return () => { live = false; };
+  }, [check]);
+  if (!pending && (a.worktree || (!a.overlap?.worktree && (!check || repo !== check)))) return null;
+  return (
+    <fieldset className="copy-choice" disabled={!!pending?.busy}>
+      <legend>Where should this agent work?</legend>
+      <div>
+        <label>
+          <input type="radio" name={`folder-${bay.id}`} checked={!pending} onChange={() => pending && void changeFolder(bay.id, pending.repo)} />
+          <span><b>In the project folder</b>Changes appear in your files right away.</span>
+        </label>
+        <label>
+          <input type="radio" name={`folder-${bay.id}`} checked={!!pending} onChange={() => void startInWorktree(bay.id)} />
+          <span><b>In a separate copy {a.overlap?.worktree && <em>Recommended</em>}</b>Review changes before bringing them back.</span>
+        </label>
+      </div>
+      <details>
+        <summary>How does a separate copy work?</summary>
+        Git creates another folder and branch (a worktree) from your last commit. Uncommitted edits stay here. The agent and its terminal start in the copy. Apply the changes later, share them for review, or discard the copy.
+      </details>
+    </fieldset>
+  );
+}
+
 /** An empty session, or the home screen when `bay` is null. */
 export function Hero({ bay }: { bay: BayDto | null }) {
   const root = useUi((s) => s.app?.sessionsRoot);
@@ -36,10 +72,10 @@ export function Hero({ bay }: { bay: BayDto | null }) {
   const pendingWorktree = agent?.worktree?.pending ? agent.worktree : null;
   const automatic = agent ? agent.deferred : folders;
   const path = pendingWorktree?.repo ?? (automatic ? root : bay?.cwd ?? defaultDir);
-  const folder = pendingWorktree ? `Worktree of ${baseName(pendingWorktree.repo)}` : automatic ? 'New session folder' : path ? baseName(path) : 'Choose folder';
+  const folder = pendingWorktree ? `Copy of ${baseName(pendingWorktree.repo)}` : automatic ? 'New session folder' : path ? baseName(path) : 'Choose folder';
   const location = path && shortPath(path, home);
   const tip = pendingWorktree
-    ? `Your first message creates a worktree of ${location} on its own branch.`
+    ? `Sending your first message or opening Terminal creates a separate copy of ${location}.`
     : automatic && location
       ? `Your first message creates a new folder in ${location}.`
       : location;
@@ -82,18 +118,9 @@ export function Hero({ bay }: { bay: BayDto | null }) {
           <div className="hero-overlap" role="status">
             <Icon name="warning" />
             <span className="grow">{agent.overlap.text}</span>
-            {agent.overlap.worktree && (
-              <button
-                type="button"
-                className="btn sm"
-                data-tip="Close this session and open one that gets a worktree of the repository on a branch of its own when you send the first message, so the agents don't change each other's files"
-                onClick={() => void startInWorktree(id)}
-              >
-                <Icon name="git-branch" /> Start in a worktree instead
-              </button>
-            )}
           </div>
         )}
+        {bay && <WorkingFolderChoice bay={bay} />}
         {showHome && !setup && <NextUp />}
         {setup ? (
           <SetupCard setup={setup} />

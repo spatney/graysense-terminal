@@ -219,6 +219,86 @@
 
 /* ------------------------------------------------------------------ sessions */
 
+.project-copies {
+  flex: 0 1 auto;
+  min-height: 36px;
+  max-height: 36vh;
+  overflow: auto;
+  padding-inline: 10px;
+}
+
+.copies-toggle.sb-sec {
+  width: 100%;
+  padding-right: 9px;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text-dim);
+}
+
+.copies-toggle .codicon:last-child {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.copies-list {
+  font-size: var(--fs-5);
+  color: var(--text-dim);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+
+.copies-list p {
+  padding-inline: 10px;
+}
+
+.copy-group summary {
+  cursor: pointer;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+
+.copy-entry {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 14px;
+  border-radius: var(--radius-md);
+}
+
+.copy-entry:hover,
+.copies-toggle:hover {
+  background: var(--hover);
+}
+
+.copy-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 0;
+  background: none;
+  border: none;
+  text-align: left;
+  line-height: 1.4;
+}
+
+.copy-open .codicon {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.copy-open .ellipsis {
+  display: block;
+}
+
+.copy-open small {
+  font-size: var(--fs-3);
+  color: var(--text-faint);
+}
+
 .sb-list {
   flex: 1;
   min-height: 0;
@@ -426,6 +506,10 @@
 
 .ses-mark .codicon {
   font-size: 12px;
+}
+
+.ses-mark.copy-mark {
+  color: var(--accent);
 }
 
 .ses-cli {

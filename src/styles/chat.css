@@ -494,6 +494,47 @@
   color: var(--text-dim);
 }
 
+.copy-paths {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 14px;
+  color: var(--text-dim);
+  font-size: var(--fs-5);
+}
+
+.copy-paths button {
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-paths button:hover {
+  text-decoration: underline;
+}
+
+.copy-conflicts {
+  padding: 10px 12px;
+  background: var(--warn-soft);
+  color: var(--text-dim);
+  border-radius: var(--radius);
+  font-size: var(--fs-5);
+}
+
+.copy-conflicts b {
+  color: var(--warn);
+}
+
+.worktree-actions {
+  flex-wrap: wrap;
+}
+
+.worktree-actions .btn {
+  max-width: 100%;
+}
+
 .worktree-tag {
   padding: 1px 7px;
   border-radius: var(--radius-xs);
@@ -508,6 +549,38 @@
 
 .worktree-error {
   color: var(--danger);
+}
+
+.worktree,
+.copy-setup-notice {
+  overflow-wrap: anywhere;
+}
+
+.copy-setup-notice {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: 9px 16px;
+  max-height: 30%;
+  overflow-y: auto;
+  background: var(--accent-soft);
+  color: var(--text-dim);
+  font-size: var(--fs-4);
+  line-height: 1.45;
+}
+
+.copy-setup-notice .grow {
+  flex-basis: 200px;
+}
+
+.copy-setup-notice b {
+  color: var(--text);
+}
+
+.copy-setup-notice > .codicon {
+  color: var(--accent);
 }
 
 .worktree-field {
@@ -537,11 +610,42 @@
 }
 
 .bay-crumb.worktree-chip {
-  max-width: 220px;
+  max-width: 320px;
+  color: var(--text-dim);
+  background: var(--accent-soft);
 }
 
-.bay-crumb.worktree-chip .codicon {
+.bay-crumb.dock-copy {
+  flex: none;
+  margin: 8px 10px 0;
+}
+
+.bay-crumb.worktree-chip .codicon,
+.bay-crumb.dock-copy .codicon,
+.copy-review-link {
   color: var(--accent);
+}
+
+.copy-review-link {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+@container pane (max-width: 560px) {
+  .sess-head > .bay-crumb.worktree-chip {
+    display: inline-flex;
+    flex: none;
+  }
+
+  .worktree-chip .ellipsis {
+    display: none;
+  }
+}
+
+@container pane (max-width: 360px) {
+  .worktree-chip .copy-review-link {
+    display: none;
+  }
 }
 
 .turn-queued {
@@ -2813,6 +2917,7 @@ button.file-chip:hover {
 .chat.fresh {
   justify-content: safe center;
   padding: 20px 0;
+  overflow-y: auto;
 }
 
 .hero {
@@ -2894,11 +2999,64 @@ button.file-chip:hover {
   overflow-wrap: anywhere;
 }
 
-.hero-overlap > .btn {
-  margin-left: auto;
-  height: auto;
-  min-height: 28px;
-  white-space: normal;
+.copy-choice {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+  color: var(--text-dim);
+  font-size: var(--fs-5);
+  line-height: 1.45;
+}
+
+.copy-choice legend {
+  padding: 0;
+  margin-bottom: 7px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.copy-choice > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.copy-choice label {
+  display: flex;
+  flex: 1 1 230px;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.copy-choice label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.copy-choice b {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.copy-choice em {
+  font-style: normal;
+  font-size: var(--fs-3);
+  color: var(--accent);
+}
+
+.copy-choice details {
+  margin-top: 8px;
+  font-size: var(--fs-4);
+}
+
+.copy-choice summary {
+  cursor: pointer;
 }
 
 .hero-next {

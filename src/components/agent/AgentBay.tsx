@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, setAutoApprove, setProjectLearning, toggleDrawer } from '../../lib/api';
+import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, setAutoApprove, setProjectLearning, toggleDrawer, worktreeReview } from '../../lib/api';
 import { statusClass } from '../../lib/bays';
+import { inFolder, plural } from '../../lib/format';
 import { openOverlay, setDock, toast, useUi } from '../../lib/store';
 import type { BayDto, ItemDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
@@ -8,13 +9,69 @@ import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, showMenu } from '../ui';
 import { InBay } from './bay';
 import { Composer } from './Composer';
-import { Dock } from '../lazy';
+import { CopySetupNotice, Dock } from '../lazy';
 import { Hero } from './Hero';
 import { PromptDock } from './Prompts';
 import { RewindDialog } from './RewindDialog';
 import { Transcript } from './Transcript';
 
 const EMPTY: ItemDto[] = [];
+
+/** Count the actual changes (including terminal edits), not just the agent's file history. */
+function CopyChip({ bay }: { bay: BayDto }) {
+  const a = bay.agent!;
+  const w = a.worktree!;
+  const [count, setCount] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const busy = w.pending || !!w.busy || a.status.busy;
+  useEffect(() => {
+    if (busy) return;
+    let timer = 0;
+    let request = 0;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const n = ++request;
+      timer = window.setTimeout(() => {
+        void worktreeReview(w.path, false).then(
+          (review) => {
+            if (request !== n) return;
+            setCount(review.files.length);
+            setError('');
+          },
+          (e) => {
+            if (request === n) setError(String(e));
+          },
+        );
+      }, 500);
+    };
+    const command = (e: Event) => {
+      if (inFolder((e as CustomEvent<string>).detail, w.path)) refresh();
+    };
+    refresh();
+    window.addEventListener('gs-terminal-command', command);
+    window.addEventListener('focus', refresh);
+    return () => {
+      request++;
+      window.clearTimeout(timer);
+      window.removeEventListener('gs-terminal-command', command);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [w.path, busy, a.turns]);
+  const summary = !busy && !error && count != null ? ` · ${plural(count, 'file')} changed` : '';
+  return (
+    <button
+      type="button"
+      className="bay-crumb worktree-chip"
+      data-tip={w.busy ?? (error || `${w.branch}${w.base ? ` → ${w.base}` : ''}\n${w.path}\nReview changes, merge or open a pull request`)}
+      aria-label={`Separate copy${summary} · Review changes`}
+      onClick={() => openOverlay({ kind: 'worktree', bay: bay.id })}
+    >
+      {w.busy ? <span className="spinner sm" /> : <Icon name={error ? 'warning' : 'git-branch'} />}
+      <span className="ellipsis">Separate copy{summary}</span>
+      <span className="copy-review-link">Review</span>
+    </button>
+  );
+}
 
 /** The session's header: its name (a menu), where it works, and its tools. */
 function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
@@ -55,8 +112,9 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
       { label: 'Save a note about this session', icon: 'bookmark', hint: 'Ctrl+Shift+S', onSelect: () => captureNote({ session: agent.sessionId, title: bay.title }) },
       { label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', disabled: agent.incognito || notLearning, onSelect: () => void act({ type: 'learnNow', bay: bay.id }) },
       { label: 'Fork into a new session', icon: 'repo-forked', disabled: cantFork, onSelect: () => void act({ type: 'fork', bay: bay.id }) },
-      { label: 'Fork into a worktree', icon: 'git-branch', tip: 'The copy works in a worktree of its own, so the two sessions don’t change the same files', disabled: cantFork, onSelect: () => void act({ type: 'fork', bay: bay.id, worktree: true }) },
-      ...(worktree ? [{ label: 'Merge or open a pull request…', icon: 'git-merge', onSelect: () => openOverlay({ kind: 'worktree', bay: bay.id }) }] : []),
+      { label: 'Fork into a separate copy', icon: 'git-branch', tip: 'Continue in a new Git worktree with the current uncommitted changes', disabled: cantFork, onSelect: () => void act({ type: 'fork', bay: bay.id, worktree: true }) },
+      ...(worktree ? [{ label: 'Review changes in this copy…', icon: 'git-merge', onSelect: () => openOverlay({ kind: 'worktree', bay: bay.id }) }] : []),
+      ...(worktree ? [{ label: 'Set up environment…', icon: 'tools', onSelect: () => openOverlay({ kind: 'worktreeSetup', bay: bay.id }) }] : []),
       { label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', onSelect: () => void setAutoApprove(bay.id, !agent.autoApprove) },
       { label: 'Usage…', icon: 'graph', disabled: !agent.usage?.length, onSelect: () => openOverlay({ kind: 'usage', bay: bay.id }) },
       { label: 'Clear transcript', icon: 'clear-all', onSelect: () => void act({ type: 'clearTranscript', bay: bay.id }) },
@@ -105,20 +163,16 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
           Not learning
         </button>
       )}
-      {!agent.deferred && (
+      {!agent.deferred && !agent.worktree?.pending && (
         <button type="button" className="bay-crumb" data-tip={bay.cwd} onClick={(e) => folderMenu(e.currentTarget)}>
           <Icon name="folder" /> <span className="ellipsis">{bay.folder}</span>
         </button>
       )}
-      {worktree && (
-        <button
-          type="button"
-          className="bay-crumb worktree-chip"
-          data-tip={worktree.busy ?? `Works in a worktree of its own, on the branch ${worktree.branch}${worktree.base ? ` (from ${worktree.base})` : ''}. Click to review it, merge it or open a pull request.`}
-          onClick={() => openOverlay({ kind: 'worktree', bay: bay.id })}
-        >
-          {worktree.busy ? <span className="spinner sm" /> : <Icon name="git-branch" />} <span className="ellipsis">{worktree.branch}</span>
-        </button>
+      {worktree && <CopyChip key={worktree.path} bay={bay} />}
+      {agent.worktree?.pending && (
+        <span className="badge" role="status">
+          {agent.worktree.busy ? <span className="spinner sm" /> : <Icon name="git-branch" />} {agent.worktree.busy ?? 'Separate copy on first message'}
+        </span>
       )}
       {mission && mission.status !== 'review' && (
         <button type="button" className="bay-crumb" data-tip={`Show mission: ${mission.title}`} onClick={() => revealMission(mission.id)}>
@@ -131,7 +185,7 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
             <Icon name="search" />
           </button>
         )}
-        <button type="button" className={`icon-btn sm${drawerOpen ? ' on' : ''}`} data-tip={drawerOpen ? 'Hide the terminal' : 'Terminal in this folder'} data-keys="Ctrl+J" aria-label="Terminal" aria-pressed={drawerOpen} onClick={() => void toggleDrawer(bay.id)}>
+        <button type="button" className={`icon-btn sm${drawerOpen ? ' on' : ''}`} data-tip={drawerOpen ? 'Hide the terminal' : agent.worktree?.pending ? 'Create copy and open terminal' : 'Show session terminal'} data-keys="Ctrl+J" aria-label="Terminal" aria-pressed={drawerOpen} onClick={() => void toggleDrawer(bay.id)}>
           <Icon name="terminal" />
           <span className="sess-tool-label">Terminal</span>
         </button>
@@ -234,6 +288,11 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
   return (
     <InBay.Provider value={bay.id}>
       <SessionHead bay={bay} pane={pane} />
+      {agent.worktree && !agent.worktree.pending && !agent.worktree.busy && (
+        <Suspense fallback={null}>
+          <CopySetupNotice key={agent.worktree.id || agent.worktree.path} bay={bay.id} w={agent.worktree} />
+        </Suspense>
+      )}
       <MissionReview bay={bay} />
       {agent.compare != null && <CompareBar bay={bay} />}
       <div className="agent">

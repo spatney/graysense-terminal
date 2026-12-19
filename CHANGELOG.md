@@ -3,6 +3,22 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.13.0 — 2026-12-18
+
+- **Try changes in a separate copy.** Choose a Git project, then work directly in the project
+  folder or start from the last commit in a separate copy (a Git worktree). Graysense recommends
+  a copy when another agent is editing the same project.
+- **Open Terminal before your first message.** Press **Ctrl+J** to create the copy and open a
+  terminal there without sending your draft. If shell integration reports that you’ve left the
+  copy, **Open in copy** starts a fresh terminal and keeps the old one running separately.
+- **Set up the copy.** Review the suggested dependency command or enter your own. You can
+  remember it for the project. Local settings such as `.env` are copied only if you select them.
+- **Review before applying.** Click **Separate copy** to see the full changes, including terminal
+  edits. Graysense flags files changed on both sides. Apply changes locally, open a pull request,
+  keep the copy for later or discard it.
+- **Find kept copies in the sidebar.** Expand **Project copies** to reopen work by project,
+  see disk usage and recent activity, and clean up unused copies.
+
 ## 0.12.2 — 2026-12-17
 
 - **Copilot now comes with Graysense.** Fixed “Copilot isn't on this PC yet” on machines

@@ -129,6 +129,7 @@ export interface OverlapDto {
 }
 
 export interface WorktreeDto {
+  id?: string;
   path: string;
   branch: string;
   /** The branch it was made from, which merging goes into. */
@@ -139,6 +140,30 @@ export interface WorktreeDto {
   pending: boolean;
   /** What's being done to it ("Making a worktree…", "Merging…"…). */
   busy: string | null;
+}
+
+export interface WorktreeSetup {
+  command: string | null;
+  dependenciesPresent: boolean | null;
+  configs: string[];
+}
+
+export interface ManagedCopy {
+  id: string;
+  path: string;
+  repo: string;
+  branch: string;
+  baseBranch: string | null;
+}
+
+export interface CopyDetails {
+  bytes: number;
+  partial: boolean;
+  modified: number;
+  files: number;
+  ahead: number;
+  ignored: boolean;
+  unused: boolean;
 }
 
 export interface WorktreeFileStat {
@@ -161,6 +186,10 @@ export interface WorktreeReview {
   behind: number;
   /** Some changes aren't committed yet. */
   dirty: boolean;
+  /** Local-only files in the copy, excluded from commits. */
+  ignored: boolean;
+  /** Paths changed in both the copy and the target, when reviewing the diff. */
+  overlap: string[];
   diff: string | null;
   /** The diff was cut short. */
   truncated: boolean;
@@ -220,6 +249,8 @@ export interface BayDto {
   folder: string;
   agent: AgentDto | null;
   shell: string | null;
+  /** A managed copy at a terminal's last reported location. */
+  copyBranch?: string;
   /** A session's own terminal (shown in its drawer): the session. */
   owner: BayId | null;
 }
@@ -674,6 +705,7 @@ export interface AppDto {
   prompts?: SavedPrompt[];
   /** Named sets of sessions and terminals to open again. */
   workspaces?: { name: string; bays: number }[];
+  copyRevision?: number;
   models: ModelDto[];
   focused: BayId | null;
   maximized: boolean;
@@ -866,6 +898,7 @@ export type Action =
   | { type: 'newAgent'; dir: string; prompt?: string | null; worktree?: boolean }
   /** `command`: run it once the shell is ready, as if typed. `owner`: the session it's the terminal of (in its drawer). */
   | { type: 'newShell'; dir?: string | null; shell?: string | null; command?: string; owner?: BayId | null }
+  | { type: 'worktreeTerminal'; bay: BayId; replace?: BayId; standalone?: boolean }
   /** A session's own terminal becomes a terminal of its own, in front. */
   | { type: 'shellDetach'; bay: BayId }
   | { type: 'focusBay'; bay: BayId }
@@ -924,6 +957,7 @@ export type Action =
   | { type: 'worktreePublish'; bay: BayId; message?: string }
   /** Start a session that hasn't had a message over in a worktree of its own; returns the new bay. */
   | { type: 'startInWorktree'; bay: BayId }
+  | { type: 'openWorktree'; path: string; id: string }
   | { type: 'handoffDismiss'; bay: BayId; complete?: boolean }
   | { type: 'reply'; bay: BayId; index: number; reply: Reply }
   | { type: 'forgetMemories'; bay: BayId; index: number }

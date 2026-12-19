@@ -1,12 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { closeBay, goTo, openBeside } from '../lib/api';
+import { act as request, cleanupWorktree, closeBay, goTo, openBeside, worktreeDetails, worktreeList } from '../lib/api';
 import { topBays } from '../lib/bays';
 import { useUi } from '../lib/store';
 import type { AppDto, BayDto, PastSessionDto, Settings } from '../lib/types';
+import { ProjectCopies } from './ProjectCopies';
 import { buildEntries, SessionList } from './SessionList';
 
-vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), closePage: vi.fn(), closePane: vi.fn(), focusBay: vi.fn(), goTo: vi.fn(), newShell: vi.fn(), openBeside: vi.fn() }));
+vi.mock('../lib/api', () => ({ act: vi.fn(), closeBay: vi.fn(), closePage: vi.fn(), closePane: vi.fn(), focusBay: vi.fn(), goTo: vi.fn(), newShell: vi.fn(), openBeside: vi.fn(), cleanupWorktree: vi.fn(), worktreeList: vi.fn(), worktreeDetails: vi.fn() }));
 
 const idle = { kind: 'idle', label: 'Ready', detail: null, busy: false, attention: false };
 const agent = (id: number, title: string, sessionId: string | null = null) =>
@@ -21,6 +22,30 @@ afterEach(() => {
 });
 
 describe('the sidebar’s sessions', () => {
+  it('groups kept copies, reopens a copy for review and only offers cleanup when it is unused', async () => {
+    const copy = (id: string) => ({ id, repo: 'C:\\app', branch: `graysense/${id}`, baseBranch: 'main', path: `C:\\app.worktrees\\${id}` });
+    const term = { ...terminal(1), cwd: 'c:/APP.worktrees/in-use/src' };
+    useUi.setState({ bays: [term], sessions: { loaded: true, items: [] }, overlay: null });
+    vi.mocked(worktreeList).mockResolvedValue([copy('in-use'), copy('login'), copy('done')]);
+    vi.mocked(worktreeDetails).mockImplementation(async (path) => ({
+      files: path.endsWith('login') ? 2 : 0, partial: false, modified: 1, ahead: 0, ignored: false, unused: !path.endsWith('login'), bytes: 2048,
+    }));
+    vi.mocked(request).mockResolvedValueOnce(9);
+    render(<ProjectCopies />);
+    const remove = await screen.findByRole('button', { name: 'Clean up done' });
+    expect(screen.getAllByText('Main project')).toHaveLength(1);
+    expect(screen.getByText('Kept · 2 files changed')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Clean up/ })).toHaveLength(1);
+    fireEvent.click(remove);
+    expect(useUi.getState().overlay?.kind).toBe('confirm');
+    expect(cleanupWorktree).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Review login' }));
+    await waitFor(() => expect(useUi.getState().overlay).toEqual({ kind: 'worktree', bay: 9 }));
+    expect(request).toHaveBeenCalledWith({ type: 'openWorktree', path: copy('login').path, id: 'login' });
+    expect(goTo).toHaveBeenCalledWith(9);
+    useUi.setState({ overlay: null });
+  });
+
   it('lists what’s open (sessions and terminals of their own), then pinned ones, then the rest by date, each once', () => {
     const bays = [agent(1, 'Fix login', 's1'), terminal(2), terminal(3, 1)];
     const items = [past('s1', 'Fix login', 0), past('s2', 'Release checklist', 3, true), past('s3', 'Sync is slow', 0), past('s4', 'Docs dark mode', 1), past('s5', 'Installer', 4)];

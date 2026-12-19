@@ -8,7 +8,7 @@ import { plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
 import { applied } from './perf';
-import type { Action, AppDto, BayId, DirEntry, LayoutId, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview } from './types';
+import type { Action, AppDto, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
 export async function act<T = unknown>(action: Action): Promise<T | undefined> {
@@ -53,6 +53,11 @@ export const readText = (path: string) => invoke<string | null>('read_text', { p
 export const readImage = (path: string) => invoke<ArrayBuffer>('read_image', { path });
 /** What was done in a session's worktree (and the diff, if `diff`). */
 export const worktreeReview = (path: string, diff: boolean) => invoke<WorktreeReview>('worktree_review', { path, diff });
+export const worktreeSetup = (bay: BayId, path: string) => invoke<WorktreeSetup>('worktree_setup', { bay, path });
+export const applyWorktreeSetup = (bay: BayId, path: string, configs: string[], command: string) => invoke<void>('worktree_apply_setup', { bay, path, configs, command });
+export const worktreeList = (project: string | null) => invoke<ManagedCopy[]>('worktree_list', { project });
+export const worktreeDetails = (path: string) => invoke<CopyDetails>('worktree_details', { path });
+export const cleanupWorktree = (path: string, id: string) => invoke<void>('worktree_cleanup', { path, id });
 
 /** Whether a worktree has anything in it worth keeping (Graysense removes it otherwise). */
 export const hasWork = (r: WorktreeReview) => r.files.length > 0 || r.ahead > 0 || r.dirty;
@@ -72,15 +77,23 @@ export async function closeBay(bay: BayId) {
   const b = s.bays.find((x) => x.id === bay);
   const w = b?.agent?.worktree;
   if (!w || w.pending || w.busy) return act({ type: 'closeBay', bay });
-  const review = await worktreeReview(w.path, false).catch(() => null);
-  if (!review || !hasWork(review)) return act({ type: 'closeBay', bay });
+  let review: WorktreeReview;
+  try {
+    review = await worktreeReview(w.path, false);
+  } catch (e) {
+    toast('warn', `Kept the separate copy because it couldn't be checked: ${e}`);
+    return act({ type: 'closeBay', bay, worktree: 'keep' });
+  }
+  if (!hasWork(review) && !review.ignored) return act({ type: 'closeBay', bay });
+  const status = b!.agent!.status;
+  const what = [hasWork(review) && workSummary(review), review.ignored && 'local files ignored by Git'].filter(Boolean).join(' and ');
   openOverlay({
     kind: 'confirm',
     title: `Close “${b!.title}”?`,
-    body: `Its worktree, ${shortPath(w.path, s.app?.home)}, has work that isn't merged into ${w.base ?? 'another branch'} yet (${workSummary(review)}). Keep it to merge it or open a pull request later from the reopened session, or delete it and its branch ${w.branch}.`,
-    confirm: 'Keep worktree and close',
+    body: `The separate copy at ${shortPath(w.path, s.app?.home)} contains ${what}. Keep it to reopen from Project copies. Discarding permanently deletes this folder and its local branch ${w.branch}.`,
+    confirm: 'Keep for later',
     onConfirm: () => void act({ type: 'closeBay', bay, worktree: 'keep' }),
-    other: { label: 'Delete worktree', danger: true, run: () => void act({ type: 'closeBay', bay, worktree: 'discard' }) },
+    other: status.busy || status.attention ? undefined : { label: 'Discard copy', danger: true, run: () => void act({ type: 'closeBay', bay, worktree: 'discard' }) },
   });
 }
 
@@ -230,10 +243,36 @@ export function closePane(bay: BayId) {
   return movingAsync(() => shown({ split: closePaneSplit(app.split, bay), focused, maximized: false }, { type: 'splitClose', bay }));
 }
 
+/** Preserve the old terminal as a standalone one. For a pending session Git creates
+ * the folder first and the drawer appears with its new shell in a later update. */
+export async function openWorktreeTerminal(bay: BayId, replace?: BayId, standalone = false) {
+  const id = await act<BayId | null>({ type: 'worktreeTerminal', bay, replace, ...(standalone ? { standalone } : {}) });
+  if (id === undefined) return;
+  closePage();
+  if (!standalone) setDrawer(bay, true);
+  if (id != null) focusTerminal(id);
+}
+
+function offerCopyTerminal(b: BayDto, standalone: boolean) {
+  const w = b.agent?.worktree;
+  if (!w?.pending) return false;
+  if (w.busy) toast('info', `${w.busy} Open the terminal when it's ready.`);
+  else openOverlay({
+    kind: 'confirm',
+    title: 'Create the separate copy first?',
+    body: `The terminal will open in a new Git worktree, not in ${shortPath(w.repo, useUi.getState().app?.home)}. It starts from the last commit. Your draft won’t be sent.`,
+    confirm: 'Create copy and open terminal',
+    onConfirm: () => void openWorktreeTerminal(b.id, undefined, standalone),
+  });
+  return true;
+}
+
 /** Ctrl+J: show or hide a session's terminal, starting one in its folder the first time. */
 export async function toggleDrawer(bay: BayId) {
   const s = useUi.getState();
-  if (s.bays.find((b) => b.id === bay)?.kind !== 'agent') return;
+  const b = s.bays.find((b) => b.id === bay);
+  if (b?.kind !== 'agent') return;
+  if (offerCopyTerminal(b, false)) return;
   const shell = ownedShell(s.bays, bay);
   if (shell && s.drawer[bay]) {
     setDrawer(bay, false);
@@ -446,7 +485,7 @@ export async function newAgent(dir: string, worktree = false) {
 
 /** A new agent in a worktree of its own, made from a repository the user picks. */
 export async function newAgentInWorktreeOf() {
-  const dir = await pickFolder('Choose a repository for the worktree', useUi.getState().app?.defaultDir);
+  const dir = await pickFolder('Choose a Git project to work on in a separate copy', useUi.getState().app?.defaultDir);
   if (dir) await newAgent(dir, true);
 }
 
@@ -477,6 +516,11 @@ export async function changeFolder(bay: BayId | null, dir?: string) {
 
 /** A new terminal in `dir` (the focused session's folder by default), running `command` once its shell is ready. */
 export async function newShell(dir?: string | null, command?: string) {
+  if (!dir && !command) {
+    const s = useUi.getState();
+    const focused = s.bays.find((b) => b.id === s.app?.focused);
+    if (focused && offerCopyTerminal(focused, true)) return;
+  }
   const bay = await act<BayId>({ type: 'newShell', dir: dir ?? null, ...(command ? { command } : {}) });
   if (bay != null) closePage();
   return bay;

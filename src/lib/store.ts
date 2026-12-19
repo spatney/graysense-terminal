@@ -39,6 +39,7 @@ export type Overlay =
   | { kind: 'image'; path: string }
   /** Merge a session's worktree, open a pull request from it, or delete it. */
   | { kind: 'worktree'; bay: BayId }
+  | { kind: 'worktreeSetup'; bay: BayId }
   /** `other`: a third choice, between Cancel and `confirm`. */
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => void; other?: { label: string; danger?: boolean; run: () => void } };
 

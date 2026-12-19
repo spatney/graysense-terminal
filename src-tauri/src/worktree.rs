@@ -3,6 +3,9 @@
 //! repository (`<repo>.worktrees\<name>`, on the branch `graysense/<name>`); when the work is
 //! done its branch is merged back, pushed for a pull request, or thrown away.
 
+pub mod manager;
+pub mod setup;
+
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -31,6 +34,8 @@ const DIFF_ARGS: &[&str] = &["diff", "--no-color", "--no-ext-diff", "--no-textco
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
+    /// Unlike a branch or folder name this isn't reused by a later checkout.
+    pub id: String,
     /// The worktree's folder.
     pub path: PathBuf,
     /// The branch Graysense made for it ("graysense/fix-login").
@@ -49,6 +54,7 @@ pub struct Info {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Meta {
+    id: String,
     branch: String,
     base_branch: Option<String>,
     base_commit: String,
@@ -65,7 +71,7 @@ pub fn detect(dir: &Path) -> Option<Info> {
         return None;
     }
     let repo = repo_of(&common_dir(&gitdir)?);
-    Some(Info { path: top.to_path_buf(), branch: meta.branch, base_branch: meta.base_branch, base_commit: meta.base_commit, repo, forked_from: meta.forked_from })
+    Some(Info { id: meta.id, path: top.to_path_buf(), branch: meta.branch, base_branch: meta.base_branch, base_commit: meta.base_commit, repo, forked_from: meta.forked_from })
 }
 
 /// Where a `.git` file (a linked worktree's, or a submodule's) points.
@@ -103,6 +109,56 @@ fn repo_of(common: &Path) -> PathBuf {
 /// it's a linked worktree.
 fn main_root(top: &Path) -> PathBuf {
     read_gitdir(&top.join(".git")).and_then(|g| common_dir(&g)).map(|c| repo_of(&c)).unwrap_or_else(|| top.to_path_buf())
+}
+
+fn holder_for(repo: &Path) -> Option<PathBuf> {
+    Some(repo.parent()?.join(format!("{}.worktrees", repo.file_name()?.to_string_lossy())))
+}
+
+/// Only manage a linked checkout in its expected location, with Git's link back to it.
+/// A matching folder name or a copy of another checkout's .git file isn't enough.
+pub fn managed(path: &Path) -> Result<Info, String> {
+    let check = || {
+        let info = detect(path)?;
+        let holder = holder_for(&info.repo)?;
+        let name = path.file_name()?.to_str()?;
+        if path != info.path || info.branch != format!("{BRANCH_PREFIX}{name}") || !same_folder(path.parent()?, &holder) {
+            return None;
+        }
+        let dot = path.join(".git");
+        let dir = read_gitdir(&dot)?;
+        let common = common_dir(&dir)?;
+        if !same_folder(dir.parent()?, &common.join("worktrees")) {
+            return None;
+        }
+        let back = native(std::fs::read_to_string(dir.join("gitdir")).ok()?.trim());
+        let back = if back.is_absolute() { back } else { dir.join(back) };
+        if !same_folder(&back, &dot) || crate::sessions::is_under(&info.repo, path) {
+            return None;
+        }
+        Some(info)
+    };
+    check().ok_or_else(|| format!("{} isn't a separate copy managed by Graysense.", short_path(path)))
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+fn ensure_current(info: &Info) -> Result<(), String> {
+    if managed(&info.path)? != *info {
+        return Err("This separate copy has been replaced. Reopen it before continuing.".into());
+    }
+    let head = exec(&info.path, &["symbolic-ref", "-q", "--short", "HEAD"], 30)?;
+    let on = head.stdout.trim();
+    if !head.ok || on != info.branch {
+        return Err(if on.is_empty() {
+            format!("The copy isn't on its branch ({}) any more. Check it out there, then try again.", info.branch)
+        } else {
+            format!("The copy is on {on}, not its own branch ({}). Switch back, then try again.", info.branch)
+        });
+    }
+    Ok(())
 }
 
 /// A path as git prints it, as Windows writes it.
@@ -302,10 +358,9 @@ pub fn create(from: &Path, hint: &str, carry: bool, forked_from: Option<&Path>) 
     }
 
     let repo = main_root(&top);
-    let (Some(parent), Some(repo_name)) = (repo.parent(), repo.file_name()) else {
+    let Some(holder) = holder_for(&repo) else {
         return Err(format!("Graysense can't make a worktree for the repository at {}.", repo.display()));
     };
-    let holder = parent.join(format!("{}.worktrees", repo_name.to_string_lossy()));
     let name = unique_name(&top, &holder, &slug_base(hint))?;
     let branch = format!("{BRANCH_PREFIX}{name}");
     let path = holder.join(&name);
@@ -325,7 +380,7 @@ pub fn create(from: &Path, hint: &str, carry: bool, forked_from: Option<&Path>) 
 
     let made = (|| -> Result<Info, String> {
         let gitdir = read_gitdir(&path.join(".git")).ok_or("Git made the worktree, but its .git file can't be read.")?;
-        let meta = Meta { branch: branch.clone(), base_branch, base_commit, forked_from: forked_from.map(Path::to_path_buf) };
+        let meta = Meta { id: crate::memory::new_uid(), branch: branch.clone(), base_branch, base_commit, forked_from: forked_from.map(Path::to_path_buf) };
         let json = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
         std::fs::write(gitdir.join(META), json).map_err(|e| format!("Couldn't write to the worktree's git folder: {e}"))?;
         detect(&path).ok_or_else(|| "Git made the worktree, but Graysense can't find it again.".to_owned())
@@ -400,6 +455,10 @@ pub struct Review {
     pub behind: u64,
     /// Whether some changes aren't committed yet.
     pub dirty: bool,
+    /// Local-only files aren't part of the diff, but mustn't be lost during automatic cleanup.
+    pub ignored: bool,
+    /// Paths touched on both sides, including uncommitted edits in the target checkout.
+    pub overlap: Vec<String>,
     /// The changes as a unified diff, when asked for.
     pub diff: Option<String>,
     /// Whether the diff was cut short.
@@ -417,9 +476,7 @@ pub struct FileStat {
 
 pub fn review(info: &Info, with_diff: bool) -> Result<Review, String> {
     let dir = &info.path;
-    if !dir.is_dir() {
-        return Err(format!("{} is gone.", short_path(dir)));
-    }
+    ensure_current(info)?;
     let base = info.base_branch.clone().filter(|b| branch_exists(dir, b));
     // Where the branch left its base (which may have moved on since).
     let from = base
@@ -439,7 +496,7 @@ pub fn review(info: &Info, with_diff: bool) -> Result<Review, String> {
     };
     // A look that doesn't lock the index the agent may be using.
     let mut cmd = git(dir)?;
-    cmd.env("GIT_OPTIONAL_LOCKS", "0").args(["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all"]);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0").args(["status", "--porcelain", "-z", "--no-renames", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=none"]);
     let status = finish(cmd, 120)?;
     if !status.ok {
         return Err(failure(&status));
@@ -465,6 +522,10 @@ pub fn review(info: &Info, with_diff: bool) -> Result<Review, String> {
     } else {
         (None, false)
     };
+    let overlap = match &base {
+        Some(b) if with_diff && !files.is_empty() => overlapping_paths(dir, &from, b, &files)?,
+        _ => Vec::new(),
+    };
     Ok(Review {
         branch: info.branch.clone(),
         base,
@@ -473,10 +534,36 @@ pub fn review(info: &Info, with_diff: bool) -> Result<Review, String> {
         files,
         ahead,
         behind,
-        dirty: !status.stdout.trim().is_empty(),
+        dirty: status.stdout.split_terminator('\0').any(|item| !item.starts_with("!! ")),
+        ignored: status.stdout.split_terminator('\0').any(|item| item.starts_with("!! ")),
+        overlap,
         diff,
         truncated,
     })
+}
+
+/// A warning, not a claim that the same lines conflict. No temporary commit or change to
+/// either index is needed to include edits that haven't been committed yet.
+fn overlapping_paths(dir: &Path, from: &str, base: &str, files: &[FileStat]) -> Result<Vec<String>, String> {
+    let target = format!("refs/heads/{base}");
+    let mut cmd = git(dir)?;
+    cmd.args(DIFF_ARGS).args(["--name-only", "-z", from, &target]);
+    let changes = finish(cmd, 120)?;
+    if !changes.ok {
+        return Err(failure(&changes));
+    }
+    let mut paths: std::collections::HashSet<&str> = changes.stdout.split_terminator('\0').collect();
+    let edits;
+    if let Some(at) = checked_out(dir, &target)? {
+        let mut cmd = git(&at)?;
+        cmd.env("GIT_OPTIONAL_LOCKS", "0").args(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"]);
+        edits = finish(cmd, 120)?;
+        if !edits.ok {
+            return Err(failure(&edits));
+        }
+        paths.extend(edits.stdout.split_terminator('\0').filter_map(|item| item.get(3..)));
+    }
+    Ok(files.iter().filter(|f| paths.contains(f.path.as_str())).map(|f| f.path.clone()).collect())
 }
 
 /// `git diff --numstat -z`: "added<TAB>removed<TAB>path<NUL>" ("-" for a binary file's counts).
@@ -513,18 +600,7 @@ fn read_head(path: &Path, limit: u64) -> Result<(String, bool), String> {
 /// Commit what isn't committed in the worktree yet, new files too (`false`: there was nothing).
 pub fn commit_all(info: &Info, message: &str) -> Result<bool, String> {
     let dir = &info.path;
-    if !dir.is_dir() {
-        return Err(format!("{} is gone.", short_path(dir)));
-    }
-    let head = exec(dir, &["symbolic-ref", "-q", "--short", "HEAD"], 30)?;
-    let on = head.stdout.trim();
-    if !head.ok || on != info.branch {
-        return Err(if on.is_empty() {
-            format!("The worktree isn't on its branch ({}) any more. Check it out there, then try again.", info.branch)
-        } else {
-            format!("The worktree is on {on}, not its own branch ({}). Switch back, then try again.", info.branch)
-        });
-    }
+    ensure_current(info)?;
     out(dir, &["add", "-A"], 300)?;
     if exec(dir, &["diff", "--cached", "--quiet"], 120)?.ok {
         return Ok(false);
@@ -778,56 +854,57 @@ fn pr_link(said: &str, remote_url: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Remove the worktree, whatever is in it, and with `delete_branch` its branch.
-pub fn remove(info: &Info, delete_branch: bool) -> Result<(), String> {
-    // Only ever a folder Graysense made: in `<repo>.worktrees`, and not the repository.
-    let holder = info.path.parent().filter(|h| h.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().ends_with(".worktrees")));
-    let Some(holder) = holder.filter(|_| !crate::sessions::is_under(&info.repo, &info.path)) else {
-        return Err(format!("{} isn't a worktree Graysense made, so it was left alone.", short_path(&info.path)));
-    };
-    if !info.repo.is_dir() {
-        let _ = std::fs::remove_dir_all(&info.path);
+/// Explicit discard, including uncommitted files.
+pub fn discard(info: &Info) -> Result<(), String> {
+    remove_linked(info, true, || false)
+}
+
+/// A terminal or editor could have made more changes while the merge ran.
+pub fn remove_merged(info: &Info) -> Result<(), String> {
+    remove_linked(info, false, || false)
+}
+
+fn remove_linked(info: &Info, force: bool, in_use: impl FnOnce() -> bool) -> Result<(), String> {
+    ensure_current(info)?;
+    let head = rev(&info.path, "HEAD").ok_or("Couldn't verify the copy's last commit.")?;
+    if !force && !info.base_branch.as_ref().is_some_and(|b| is_ancestor(&info.path, &head, &format!("refs/heads/{b}"))) {
+        return Err("The copy contains commits that haven't been merged. It was kept.".into());
+    }
+    let mut cmd = git(&info.repo)?;
+    cmd.args(["worktree", "remove"]);
+    if force {
+        cmd.arg("--force");
+    }
+    if in_use() {
+        return Err("Another session or terminal is using this copy. It was kept.".into());
+    }
+    cmd.arg(&info.path);
+    let ran = finish(cmd, 120)?;
+    if !ran.ok || info.path.exists() {
+        return Err(format!("Couldn't remove {}. {} The branch was kept.", short_path(&info.path), failure(&ran)));
+    }
+    // If the branch moved since the check, leave the new commits alone.
+    out(&info.repo, &["update-ref", "-d", &format!("refs/heads/{}", info.branch), &head], 60)?;
+    if let Some(holder) = info.path.parent() {
         let _ = std::fs::remove_dir(holder);
-        return if info.path.exists() { Err(format!("Couldn't remove {}.", short_path(&info.path))) } else { Ok(()) };
     }
-    // A session that just closed may still be letting go of files in there.
-    std::thread::sleep(Duration::from_millis(500));
-    for attempt in 0..3 {
-        if !info.path.exists() {
-            break;
-        }
-        if attempt > 0 {
-            std::thread::sleep(Duration::from_secs(1));
-        }
-        let mut cmd = git(&info.repo)?;
-        cmd.args(["worktree", "remove", "--force"]).arg(&info.path);
-        let _ = finish(cmd, 120)?;
-    }
-    if info.path.exists() {
-        let _ = std::fs::remove_dir_all(&info.path);
-    }
-    let _ = exec(&info.repo, &["worktree", "prune"], 60);
-    if info.path.exists() {
-        return Err(format!("Couldn't remove {}: something may be using a file in it. Close it and delete the folder (the branch {} was kept).", short_path(&info.path), info.branch));
-    }
-    if delete_branch && info.branch.starts_with(BRANCH_PREFIX) {
-        let ran = exec(&info.repo, &["branch", "-D", &info.branch], 60)?;
-        if !ran.ok && !ran.stderr.contains("not found") {
-            return Err(failure(&ran));
-        }
-    }
-    let _ = std::fs::remove_dir(holder);
     Ok(())
+}
+
+impl Review {
+    pub fn unused(&self) -> bool {
+        self.base.is_some() && self.files.is_empty() && self.ahead == 0 && !self.dirty && !self.ignored
+    }
 }
 
 /// Remove the worktree and its branch if nothing was done in it: no changes, no commits the base
 /// doesn't have (`false`: it was kept).
 pub fn remove_if_unused(info: &Info) -> Result<bool, String> {
     let r = review(info, false)?;
-    if !r.files.is_empty() || r.ahead > 0 || r.dirty {
+    if !r.unused() {
         return Ok(false);
     }
-    remove(info, true).map(|_| true)
+    remove_merged(info).map(|_| true)
 }
 
 /// The repository a worktree Graysense made belonged to, from where it was (for a session whose
@@ -861,7 +938,7 @@ pub fn instructions(info: &Info) -> String {
          The repository's main folder is {repo}: don't change anything there, make every change in the worktree.\n\
          - Commit your work to `{branch}` when a piece of it is done, with a clear message.\n\
          - Don't switch branches, rebase, merge or push unless the user asks: they merge the branch or open a pull request from Graysense.\n\
-         - Files git ignores aren't here (dependencies, build output, local settings): install dependencies or build before running anything that needs them, and copy any local config it needs (such as .env) from the main folder.",
+         - Files Git ignores (dependencies, build output, local settings) don't come along. Check before installing dependencies. Never copy local configuration from the main folder automatically: ask the user to use Set up environment in Graysense.",
         path = info.path.display(),
         branch = info.branch,
         repo = info.repo.display(),
@@ -982,7 +1059,7 @@ mod tests {
         assert_eq!(read(lab.repo.join("README.md")), "hello\n");
         assert!(ok(&lab.repo, &["status", "--porcelain"]).trim().is_empty());
 
-        remove(info, true).unwrap();
+        discard(info).unwrap();
         assert!(!info.path.exists() && !branch_exists(&lab.repo, &info.branch));
         assert!(lab.root.join("app.worktrees").exists());
         // A session resumed after its worktree went works in the repository instead.
@@ -1027,6 +1104,80 @@ mod tests {
         let again = create(wt, "Try a third way", true, Some(wt)).unwrap().info;
         assert_eq!(again.base_branch, created.info.base_branch);
         assert_eq!(again.base_commit, ok(wt, &["rev-parse", "HEAD"]).trim());
+    }
+
+    #[test]
+    fn manager_finds_only_our_copies_and_checks_again_before_cleanup() {
+        let Some(lab) = Lab::new() else { return };
+        let info = create(&lab.repo, "login", false, None).unwrap().info;
+        let path = &info.path;
+        let other = path.with_file_name("mine");
+        ok(&lab.repo, &["worktree", "add", "-q", "-b", "mine", other.to_str().unwrap()]);
+        let list = manager::list(vec![lab.repo.join("src"), path.join("src"), lab.repo.clone()]).unwrap();
+        assert_eq!(list, [info.clone()]);
+        let details = manager::details(path).unwrap();
+        assert!(details.unused && details.bytes > 0 && !details.partial && details.modified > 0);
+        assert!(manager::cleanup(&other, "", || false).is_err());
+        assert!(manager::cleanup(path, &info.id, || true).is_err());
+        std::fs::write(path.join("later.txt"), "keep me\n").unwrap();
+        assert!(manager::cleanup(path, &info.id, || false).is_err());
+        let details = manager::details(path).unwrap();
+        assert!(!details.unused && details.files == 1);
+        assert_eq!(read(path.join("later.txt")), "keep me\n");
+        std::fs::remove_file(path.join("later.txt")).unwrap();
+        manager::cleanup(path, &info.id, || false).unwrap();
+        assert!(!path.exists() && !branch_exists(&lab.repo, &info.branch));
+        let next = create(&lab.repo, "login", false, None).unwrap().info;
+        assert_eq!(next.path, info.path);
+        assert!(manager::cleanup(path, &info.id, || false).is_err());
+        assert!(other.exists() && path.exists());
+    }
+
+    #[test]
+    fn setup_only_offers_missing_ignored_settings_and_never_overwrites() {
+        let Some(lab) = Lab::new() else { return };
+        std::fs::write(lab.repo.join(".gitignore"), ".env\nnode_modules/\n").unwrap();
+        std::fs::write(lab.repo.join("package.json"), "{}").unwrap();
+        std::fs::write(lab.repo.join("package-lock.json"), "{}").unwrap();
+        ok(&lab.repo, &["add", "-A"]);
+        ok(&lab.repo, &["commit", "-qm", "Project setup"]);
+        std::fs::write(lab.repo.join(".env"), "COLOR=blue\n").unwrap();
+        std::fs::write(lab.repo.join(".env.local"), "untracked").unwrap();
+        let info = create(&lab.repo, "setup", false, None).unwrap().info;
+        let setup = setup::inspect(&info).unwrap();
+        assert_eq!(setup.command, Some("npm ci"));
+        assert_eq!(setup.dependencies_present, Some(false));
+        assert_eq!(setup.configs, [".env"]);
+        assert!(!info.path.join(".env").exists());
+        assert!(setup::copy_configs(&info, &[".env.local".into()]).is_err());
+        assert!(setup::copy_configs(&info, &["../README.md".into()]).is_err());
+        setup::copy_configs(&info, &[".env".into()]).unwrap();
+        assert_eq!(read(info.path.join(".env")), "COLOR=blue\n");
+        std::fs::write(info.path.join(".env"), "COLOR=red\n").unwrap();
+        assert!(setup::copy_configs(&info, &[".env".into()]).is_err());
+        assert_eq!(read(info.path.join(".env")), "COLOR=red\n");
+        let r = review(&info, false).unwrap();
+        assert!(r.ignored && !r.dirty && r.files.is_empty());
+        assert!(!remove_if_unused(&info).unwrap());
+        assert!(info.path.exists());
+    }
+
+    #[test]
+    fn review_warns_about_target_edits_without_committing_or_changing_either_index() {
+        let Some(lab) = Lab::new() else { return };
+        let info = create(&lab.repo, "overlap", false, None).unwrap().info;
+        std::fs::write(lab.repo.join("README.md"), "base edit\n").unwrap();
+        ok(&lab.repo, &["commit", "-qam", "Move on"]);
+        std::fs::write(lab.repo.join("new.txt"), "project\n").unwrap();
+        std::fs::write(info.path.join("README.md"), "copy edit\n").unwrap();
+        std::fs::write(info.path.join("new.txt"), "copy\n").unwrap();
+        std::fs::write(info.path.join("another.txt"), "copy only\n").unwrap();
+        let r = review(&info, true).unwrap();
+        assert_eq!(r.overlap, ["README.md", "new.txt"]);
+        assert!(r.dirty && r.ahead == 0 && r.behind == 1);
+        assert_eq!(rev(&info.path, "HEAD").unwrap(), info.base_commit);
+        assert!(ok(&info.path, &["diff", "--cached", "--name-only"]).is_empty());
+        assert!(ok(&lab.repo, &["diff", "--cached", "--name-only"]).is_empty());
     }
 
     #[test]

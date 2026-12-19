@@ -767,7 +767,7 @@ const UserTurnView = memo(function UserTurnView({
       ...(forkable
         ? [
             { label: 'Fork into a new session', icon: 'repo-forked', tip: 'A new session with the conversation up to this message, which goes in its message box', onSelect: () => void act({ type: 'fork', bay: bayId, index: i }) },
-            { label: 'Fork into a worktree', icon: 'git-branch', tip: 'The copy works in a worktree of its own, so the two sessions don’t change the same files', onSelect: () => void act({ type: 'fork', bay: bayId, index: i, worktree: true }) },
+            { label: 'Fork into a separate copy', icon: 'git-branch', tip: 'Continue in a Git worktree with the files as they are now, including uncommitted edits', onSelect: () => void act({ type: 'fork', bay: bayId, index: i, worktree: true }) },
           ]
         : []),
       ...(rewindable || forkable ? [{ sep: true } as const] : []),

@@ -70,6 +70,15 @@ export function dirName(path: string): string {
   return i > 0 ? path.slice(0, i) : path;
 }
 
+export const pathKey = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
+/** Same boundary as sessions::is_under for the folders reported by the core. */
+export function inFolder(path: string, root: string): boolean {
+  const dir = pathKey(path);
+  const base = pathKey(root);
+  return !!base && (dir === base || dir.startsWith(`${base}\\`));
+}
+
 /** Home shortened to "~". */
 export function shortPath(path: string, home?: string | null): string {
   if (!home) return path;

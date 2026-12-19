@@ -18,6 +18,9 @@ pub struct SessionMeta {
     pub auto_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// A copy can be deleted and later replaced at the same path by a different session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_id: Option<String>,
     #[serde(default)]
     pub created: i64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

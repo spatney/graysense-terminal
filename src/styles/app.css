@@ -440,6 +440,31 @@ body.dragging-row * {
   flex: 0 1 auto;
 }
 
+.terminal-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 40%;
+  min-width: 0;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-4);
+  white-space: nowrap;
+}
+
+.terminal-copy.outside {
+  background: var(--warn-soft);
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+.terminal-copy.outside:hover {
+  text-decoration: underline;
+}
+
 @container pane (max-width: 360px) {
   .drawer-head .bay-crumb {
     display: none;

@@ -25,6 +25,8 @@ pub enum Action {
     /// `command`: run it once the shell is ready, as if typed. `owner`: the session it's the
     /// terminal of (shown in that session's drawer; it opens in the session's folder).
     NewShell { dir: Option<String>, shell: Option<String>, #[serde(default)] command: Option<String>, #[serde(default)] owner: Option<BayId> },
+    /// Make the copy before the first message, or pop out a drawer that moved outside it.
+    WorktreeTerminal { bay: BayId, replace: Option<BayId>, #[serde(default)] standalone: bool },
     /// A session's own terminal becomes a terminal of its own, in front.
     ShellDetach { bay: BayId },
     FocusBay { bay: BayId },
@@ -112,6 +114,7 @@ pub enum Action {
     /// Start a session that hasn't had a message over in a worktree of its own (a new session in
     /// its place, whose bay is returned), when other agents are changing files where it is.
     StartInWorktree { bay: BayId },
+    OpenWorktree { path: String, id: String },
     /// Put away the card. Only an explicit completion clears the saved next step.
     HandoffDismiss { bay: BayId, #[serde(default)] complete: bool },
     Reply { bay: BayId, index: usize, reply: Reply },
@@ -274,15 +277,23 @@ impl Core {
                 Ok(json!(self.new_agent(dir, prompt, None, None, false)))
             }
             Action::NewShell { dir, shell, command, owner } => {
-                if let Some(gone) = dir.as_deref().map(PathBuf::from).filter(|d| !d.is_dir()) {
-                    self.forget_dir(&gone);
+                let dir = if let Some(id) = owner {
+                    self.terminal_folder(id)?
+                } else if let Some(dir) = dir {
+                    PathBuf::from(dir)
+                } else if let Some(id) = self.focused.filter(|&id| self.agent(id).is_some_and(|v| v.worktree_from.is_some() || v.worktree.is_some())) {
+                    self.terminal_folder(id)?
+                } else {
+                    self.live_focused_dir().unwrap_or_else(|| self.settings.default_dir())
+                };
+                if !dir.is_dir() {
+                    self.forget_dir(&dir);
+                    return Err(format!("Can't open a terminal: {} isn't a folder.", dir.display()));
                 }
-                let owner = owner.filter(|&o| self.agent(o).is_some());
-                let owner_dir = owner.and_then(|o| self.agent(o)).map(|v| v.cwd.clone()).filter(|d| d.is_dir());
-                let dir = dir.map(PathBuf::from).filter(|d| d.is_dir()).or(owner_dir).or_else(|| self.live_focused_dir()).unwrap_or_else(|| self.settings.default_dir());
                 let command = command.filter(|c| !c.trim().is_empty()).map(ShellCommand::Type);
                 Ok(json!(self.new_shell(dir, shell, command, owner)))
             }
+            Action::WorktreeTerminal { bay, replace, standalone } => self.worktree_terminal(bay, replace, standalone).map(|id| json!(id)),
             Action::ShellDetach { bay } => {
                 if self.shell_owner(bay).is_some() {
                     self.set_shell_owner(bay, None);
@@ -336,6 +347,7 @@ impl Core {
                 if dir.is_dir()
                     && let Some(BayKind::Shell(s)) = self.bays.iter_mut().find(|b| b.id == bay).map(|b| &mut b.kind)
                 {
+                    s.copy_branch = crate::worktree::detect(&dir).map(|w| w.branch);
                     s.cwd = dir;
                 }
                 ok
@@ -345,7 +357,16 @@ impl Core {
                 ok
             }
             Action::CloseBay { bay, worktree } => {
+                if worktree.as_deref() == Some("discard") {
+                    let v = self.agent(bay).ok_or("That agent is closed.")?;
+                    if v.worktree.is_none() || v.worktree_busy.is_some() || v.status.is_busy() || v.status.needs_attention() {
+                        return Err("The session changed or is still working. Nothing was discarded.".into());
+                    }
+                }
                 self.close_with_worktree(bay, worktree.as_deref());
+                if worktree.as_deref() == Some("keep") {
+                    self.toast(Level::Info, "Kept the separate copy. Reopen it from Project copies in the sidebar.");
+                }
                 ok
             }
             Action::MaximizeBay { bay } => {
@@ -503,6 +524,7 @@ impl Core {
             Action::WorktreeMerge { bay, message, close } => self.merge_worktree(bay, message, close).map(|_| Value::Null),
             Action::WorktreePublish { bay, message } => self.publish_worktree(bay, message).map(|_| Value::Null),
             Action::StartInWorktree { bay } => self.restart_in_worktree(bay).map(|b| json!(b)),
+            Action::OpenWorktree { path, id } => self.open_worktree(PathBuf::from(path), id).map(|b| json!(b)),
             Action::HandoffDismiss { bay, complete } => {
                 if complete {
                     let v = self.agent(bay).ok_or("That session is closed.")?;
