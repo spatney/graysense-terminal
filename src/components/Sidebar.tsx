@@ -1,4 +1,4 @@
-import { Suspense, useRef, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, togglePage } from '../lib/api';
 import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
 import { useDrag } from '../lib/drag';
@@ -76,8 +76,10 @@ function SettingsButton({ active, rail = false }: { active: boolean; rail?: bool
 
 /** What a page's item says at its end: missions to review, memories to look at, learning. */
 function usePageBadges() {
-  const missions = useUi((s) => s.missions.filter((m) => m.status === 'review').length);
-  const review = useUi((s) => s.memory.memories.filter(needsReview).length);
+  const board = useUi((s) => s.missions);
+  const memories = useUi((s) => s.memory.memories);
+  const missions = useMemo(() => board.filter((m) => m.status === 'review').length, [board]);
+  const review = useMemo(() => memories.filter(needsReview).length, [memories]);
   const learning = useUi((s) => s.memory.learning > 0);
   return { missions, review, learning };
 }

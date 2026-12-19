@@ -669,7 +669,8 @@ impl SentItems {
         }
         self.from = self.from.min(items.len());
         let from = self.from;
-        for s in self.sent.iter_mut().take(from) {
+        // Only the newly evicted range needs clearing, not the entire hidden history on each token.
+        for s in self.sent.iter_mut().take(from).skip(before_from) {
             *s = None;
         }
         let mut out = Vec::new();

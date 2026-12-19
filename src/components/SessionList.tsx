@@ -15,7 +15,7 @@ const PAGE_ROWS = 150;
 
 export type Entry =
   | { kind: 'head'; key: string; label: string }
-  | { kind: 'open'; key: string; bay: BayDto; session: PastSessionDto | null }
+  | { kind: 'open'; key: string; index: number; session: PastSessionDto | null }
   | { kind: 'past'; key: string; session: PastSessionDto };
 
 type MenuAt = Element | { clientX: number; clientY: number };
@@ -84,17 +84,22 @@ function confirmDelete(id: string, title: string) {
 
 /** Open sessions and terminals first, then pinned sessions, then the rest by date. Each session shows up once. */
 export function buildEntries(items: PastSessionDto[], open: BayDto[], now: Date, showCliSessions = false): Entry[] {
-  const byId = new Map(items.map((s) => [s.id, s]));
+  const byId = new Map<string, PastSessionDto>();
+  const byBay = new Map<BayId, PastSessionDto>();
+  for (const s of items) {
+    byId.set(s.id, s);
+    if (s.openBay != null && !byBay.has(s.openBay)) byBay.set(s.openBay, s);
+  }
   const openBays = new Set(open.map((b) => b.id));
   const openIds = new Set<string>();
   for (const b of open) if (b.agent?.sessionId) openIds.add(b.agent.sessionId);
   const out: Entry[] = [];
   if (open.length) {
     out.push({ kind: 'head', key: 'h:open', label: 'Open' });
-    for (const bay of open) {
+    for (const [index, bay] of open.entries()) {
       const sid = bay.agent?.sessionId;
-      const session = bay.kind === 'agent' ? ((sid ? byId.get(sid) : undefined) ?? items.find((s) => s.openBay === bay.id) ?? null) : null;
-      out.push({ kind: 'open', key: `b:${bay.id}`, bay, session });
+      const session = bay.kind === 'agent' ? ((sid ? byId.get(sid) : undefined) ?? byBay.get(bay.id) ?? null) : null;
+      out.push({ kind: 'open', key: `b:${bay.id}`, index, session });
     }
   }
   const past = items
@@ -504,9 +509,12 @@ export function SessionList() {
   const asked = useRef(false);
 
   const open = useMemo(() => topBays(bays), [bays]);
+  // History depends on which sessions are open, not what the agents are doing.
+  // Entries keep an index, so a live row always reads the latest bay below.
+  const membership = JSON.stringify(open.map((b) => [b.id, b.kind, b.agent?.sessionId]));
   const day = new Date().toDateString();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const entries = useMemo(() => buildEntries(sessions.items, open, new Date(), showCliSessions), [sessions.items, open, day, showCliSessions]);
+  const entries = useMemo(() => buildEntries(sessions.items, open, new Date(), showCliSessions), [sessions.items, membership, day, showCliSessions]);
   // The sessions on screen beside the one in front.
   const shownIds = useMemo(() => (split && focused != null && split.includes(focused) && !maximized ? new Set(split) : null), [split, focused, maximized]);
   // A long history draws a page at a time, adding more as the list nears its end.
@@ -590,10 +598,9 @@ export function SessionList() {
 
   const ctx = useMemo<RowCtx>(() => ({ setRenaming, setMenuFor, setCurrent, focusKey, startDrag }), [setMenuFor, focusKey, startDrag]);
 
-  const stops = entries.filter((e) => e.kind !== 'head').map((e) => e.key);
+  const stops = useMemo(() => entries.filter((e) => e.kind !== 'head').map((e) => e.key), [entries]);
   const tabStop = current && stops.includes(current) ? current : (stops.find((k) => k === `b:${focused}`) ?? stops[0] ?? null);
 
-  let openIndex = 0;
   const rows = entries.slice(0, shown).map((en) => {
     if (en.kind === 'head') {
       return (
@@ -611,20 +618,21 @@ export function SessionList() {
       );
     }
     if (en.kind === 'open') {
-      const index = openIndex++;
+      const index = en.index;
+      const bay = open[index];
       return (
         <OpenRow
           key={en.key}
-          bay={en.bay}
+          bay={bay}
           session={en.session}
           rowKey={en.key}
-          on={en.bay.id === focused && !onPage}
-          shown={!!shownIds?.has(en.bay.id) && !onPage}
-          focused={en.bay.id === focused}
+          on={bay.id === focused && !onPage}
+          shown={!!shownIds?.has(bay.id) && !onPage}
+          focused={bay.id === focused}
           tabStop={tabStop === en.key}
           menuOpen={menuFor === en.key}
           renaming={renaming === en.key}
-          dropSide={drag && drag.over === index && drag.id !== en.bay.id ? drag.side : null}
+          dropSide={drag && drag.over === index && drag.id !== bay.id ? drag.side : null}
           index={index}
           home={home}
           ctx={ctx}

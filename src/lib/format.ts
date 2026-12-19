@@ -1,3 +1,18 @@
+// Reuse the locale formatter across history rows, without loading it at startup.
+function localDate(options: Intl.DateTimeFormatOptions) {
+  let formatter: Intl.DateTimeFormat | undefined;
+  return (date: Date) => {
+    if (Number.isNaN(date.getTime())) return date.toString();
+    return (formatter ??= new Intl.DateTimeFormat(undefined, options)).format(date);
+  };
+}
+
+const weekday = localDate({ weekday: 'short' });
+const monthDay = localDate({ month: 'short', day: 'numeric' });
+const fullDate = localDate({ month: 'short', day: 'numeric', year: 'numeric' });
+const month = localDate({ month: 'long' });
+const monthYear = localDate({ month: 'long', year: 'numeric' });
+
 /** "just now", "5m", "3h", "Yesterday", "Mon", "Nov 10" — for lists. `ts` in Unix seconds. */
 export function ago(ts: number, now = Date.now() / 1000): string {
   const s = Math.max(0, now - ts);
@@ -6,9 +21,9 @@ export function ago(ts: number, now = Date.now() / 1000): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   const d = new Date(ts * 1000);
   if (s < 2 * 86400) return 'Yesterday';
-  if (s < 6 * 86400) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  if (s < 6 * 86400) return weekday(d);
   const sameYear = d.getFullYear() === new Date(now * 1000).getFullYear();
-  return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  return sameYear ? monthDay(d) : fullDate(d);
 }
 
 /** "5 minutes ago", "3 hours ago", "on Nov 10". */
@@ -19,7 +34,7 @@ export function agoLong(ts: number, now = Date.now() / 1000): string {
   if (s < 3600) return n(Math.max(1, Math.round(s / 60)), 'minute');
   if (s < 86400) return n(Math.round(s / 3600), 'hour');
   if (s < 7 * 86400) return n(Math.round(s / 86400), 'day');
-  return `on ${new Date(ts * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  return `on ${fullDate(new Date(ts * 1000))}`;
 }
 
 /** "0.4s", "45s", "3m 12s", "1h 4m". */
@@ -55,7 +70,7 @@ export function dateGroup(ts: number, now = new Date()): string {
   if (days === 1) return 'Yesterday';
   if (days < 7) return 'Previous 7 days';
   if (days < 30) return 'Previous 30 days';
-  return d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+  return d.getFullYear() === now.getFullYear() ? month(d) : monthYear(d);
 }
 
 /** The last part of a path ("C:\\code\\app" → "app"). */

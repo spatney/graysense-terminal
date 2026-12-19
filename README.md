@@ -460,7 +460,9 @@ scripts/            release.ps1 (build, sign, package, publish), render-assets.p
 ```
 
 The core runs on its own thread: backend events in, batched UI updates out (only what changed;
-transcripts as per-item patches). The UI calls one `act` command with typed actions.
+transcripts as per-item patches). The UI calls one `act` command with typed actions. Live
+agent updates refresh the open rows without sorting past sessions again. Full-app sharing
+keeps the same UI subscriptions and sends only the changed span of each updated section.
 
 ## Develop
 

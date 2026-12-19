@@ -1205,8 +1205,7 @@ impl Core {
     }
 
     /// The best name for a past session: the user's, then Graysense's short title, then Copilot's.
-    fn session_title(&self, s: &SessionInfo) -> String {
-        let meta = self.session_index.get(&s.id);
+    fn session_title(s: &SessionInfo, meta: Option<&sessions::SessionMeta>) -> String {
         if let Some(name) = meta.and_then(|m| m.name.as_deref()) {
             return name.to_owned();
         }
@@ -1224,11 +1223,13 @@ impl Core {
         }
         let root = self.settings.sessions_root();
         let mut transcripts = 0;
+        let by_id = self.session_index.by_id();
         let sources: Vec<crate::search::SessionSource> = self
             .sessions
             .iter()
             .map(|s| {
-                let folder = self.session_index.get(&s.id).and_then(|m| m.folder.clone()).map(PathBuf::from);
+                let meta = by_id.get(s.id.as_str()).copied();
+                let folder = meta.and_then(|m| m.folder.as_ref()).map(PathBuf::from);
                 let ours = s.client.as_deref().is_some_and(|c| c.starts_with("graysense")) || folder.as_deref().is_some_and(|f| sessions::is_under(f, &root));
                 // Conversations are indexed for Graysense's own recent sessions; others by name.
                 let transcript = ours && {
@@ -1236,7 +1237,7 @@ impl Core {
                     transcripts <= 300
                 };
                 let modified = chrono::DateTime::parse_from_rfc3339(&s.modified).map(|d| d.timestamp()).unwrap_or(0);
-                crate::search::SessionSource { id: s.id.clone(), title: self.session_title(s), folder, modified, transcript }
+                crate::search::SessionSource { id: s.id.clone(), title: Self::session_title(s, meta), folder, modified, transcript }
             })
             .collect();
         let state_dir = dirs::home_dir().unwrap_or_default().join(".copilot").join("session-state");
@@ -2029,17 +2030,18 @@ impl Core {
 
     fn sessions_dto(&self) -> SessionsDto {
         let open: HashMap<&str, BayId> = self.bays.iter().filter_map(|b| if let BayKind::Agent(v) = &b.kind { v.session_id.as_deref().map(|s| (s, b.id)) } else { None }).collect();
+        let by_id = self.session_index.by_id();
         let items = self
             .sessions
             .iter()
             .map(|s| {
-                let meta = self.session_index.get(&s.id);
+                let meta = by_id.get(s.id.as_str()).copied();
                 PastSessionDto {
                     id: s.id.clone(),
-                    title: self.session_title(s),
+                    title: Self::session_title(s, meta),
                     modified: s.modified.clone(),
                     modified_ts: chrono::DateTime::parse_from_rfc3339(&s.modified).map(|d| d.timestamp()).unwrap_or(0),
-                    pinned: self.session_index.pinned(&s.id),
+                    pinned: meta.is_some_and(|m| m.pinned),
                     external: s.client.as_deref().is_some_and(|c| !c.starts_with("graysense")),
                     folder: meta.and_then(|m| m.folder.clone()),
                     open_bay: open.get(s.id.as_str()).copied(),

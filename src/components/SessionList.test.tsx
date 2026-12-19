@@ -73,6 +73,22 @@ describe('the sidebar’s sessions', () => {
     expect(screen.getByText('Your conversations will appear here.')).toBeTruthy();
   });
 
+  it('updates live rows without regrouping history, then regroups when a session opens or moves', () => {
+    const modified = vi.fn(() => now.getTime() / 1000);
+    const items = [{ ...past('s1', 'Past title', 0), get modifiedTs() { return modified(); } }];
+    useUi.setState({ bays: [agent(1, 'Starting'), terminal(2)], sessions: { loaded: true, items } });
+    render(<SessionList />);
+    expect(screen.getByText('Past title')).toBeTruthy();
+    modified.mockClear();
+    act(() => useUi.setState({ bays: [agent(1, 'Writing'), terminal(2)] }));
+    expect(screen.getByText('Writing')).toBeTruthy();
+    expect(modified).not.toHaveBeenCalled();
+    act(() => useUi.setState({ bays: [agent(1, 'Writing', 's1'), terminal(2)] }));
+    expect(screen.queryByText('Past title')).toBeNull();
+    act(() => useUi.setState({ bays: [terminal(2), agent(1, 'Writing', 's1')] }));
+    expect(screen.getByText('Writing').closest('[data-ses-row]')?.getAttribute('data-ses-key')).toBe('b:1');
+  });
+
   it('goes to a row on click, opens it to the side on Ctrl+click and closes it on a middle click', () => {
     useUi.setState({
       bays: [agent(1, 'Fix login'), terminal(2), terminal(3, 1)],

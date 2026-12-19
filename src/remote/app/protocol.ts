@@ -48,6 +48,27 @@ export const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c
 type Change = [key: string, start: number, end: number, insert: string];
 export type AppDelta = { kind: 'app'; epoch: string; changes: Change[] | null };
 
+// A few new characters can sit between megabytes of unchanged chats. Compare whole
+// chunks first, then find the exact UTF-16 offsets expected by existing clients.
+function changedSpan(key: string, before: string, after: string): Change {
+  const chunk = 2048;
+  const n = Math.min(before.length, after.length);
+  let start = 0;
+  while (start + chunk <= n && before.slice(start, start + chunk) === after.slice(start, start + chunk)) start += chunk;
+  while (start < n && before[start] === after[start]) start++;
+  let a = before.length;
+  let b = after.length;
+  while (a - start >= chunk && b - start >= chunk && before.slice(a - chunk, a) === after.slice(b - chunk, b)) {
+    a -= chunk;
+    b -= chunk;
+  }
+  while (a > start && b > start && before[a - 1] === after[b - 1]) {
+    a--;
+    b--;
+  }
+  return [key, start, a, after.slice(start, b)];
+}
+
 export class AppWriter {
   private epoch = '';
   private previous = new Map<string, { value: unknown; json: string }>();
@@ -69,12 +90,7 @@ export class AppWriter {
       this.previous.set(key, { value, json });
       const before = old?.json ?? '';
       if (before === json) continue;
-      const n = Math.min(before.length, json.length);
-      let start = 0;
-      let tail = 0;
-      while (start < n && before[start] === json[start]) start++;
-      while (tail < n - start && before[before.length - tail - 1] === json[json.length - tail - 1]) tail++;
-      changes.push([key, start, before.length - tail, json.slice(start, json.length - tail)]);
+      changes.push(changedSpan(key, before, json));
     }
     return { kind: 'app', epoch, changes };
   }

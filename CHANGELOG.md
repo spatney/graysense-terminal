@@ -3,6 +3,19 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.14.1 — 2026-12-19
+
+- **Smoother replies with a long session history.** The sidebar updates active sessions
+  without sorting and regrouping past chats every time an agent’s status changes.
+  Opening the session list and preparing search results also take less work.
+- **Faster Full app sharing.** Graysense spends less time comparing long conversations
+  and avoids redrawing the whole app for each remote update.
+- **Keep terminal output in view on your phone.** Fixed a blank terminal on high-resolution
+  displays. The view follows your typing, returns to the left edge after Enter and keeps
+  recent output visible when the on-screen keyboard opens.
+- **Refresh without pairing again.** A connected browser tab reconnects to the same share
+  without resending commands. Choose **Disconnect** to turn off automatic reconnect.
+
 ## 0.14.0 — 2026-12-19
 
 - **Take Graysense with you.** Open **Remote access** next to Settings in the sidebar.

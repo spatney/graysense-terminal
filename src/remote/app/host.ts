@@ -71,6 +71,11 @@ function transcript(bay: number, s: Ui): TranscriptPatch {
   return patch;
 }
 
+// Always check visibility, but let AppWriter skip unchanged lists when nothing was hidden.
+function visibleRows<T>(items: T[], include: (item: T) => boolean): T[] {
+  return items.every(include) ? items : items.filter(include);
+}
+
 /** Select the mirrored domains explicitly. Never serialize the Zustand store, callbacks,
  * sharing controls, account sign-in, or a hidden private session's drafts and transcript. */
 function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof hostTerminals>, transcripts: TranscriptPatch[]): SharedUi {
@@ -90,15 +95,16 @@ function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof ho
     Object.entries(values).filter(([k]) => visible.has(+k) || (home && k === '0')),
   );
   const privateSession = (id: string | null) => id != null && privateIds.has(id);
+  const sessions = visibleRows(s.sessions.items, (p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay)));
   return {
     app: { ...s.app!, split: s.app!.split.filter((id) => visible.has(id)), setup: null, clientError: null },
     settings: s.settings, bays, terminals: frames, transcripts,
-    sessions: { ...s.sessions, items: s.sessions.items.filter((p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay))) },
-    missions: s.missions.filter((m) => !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
+    sessions: sessions === s.sessions.items ? s.sessions : { ...s.sessions, items: sessions },
+    missions: visibleRows(s.missions, (m) => !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
     memory: s.memory, plugins: s.plugins, mcp: cleanMcp(s.mcp, visible), sync: s.sync, update: s.update,
-    stats: s.stats, cpuHistory: s.cpuHistory, activity: s.activity.filter((l) => visible.has(l.bay)),
+    stats: s.stats, cpuHistory: s.cpuHistory, activity: visibleRows(s.activity, (l) => visible.has(l.bay)),
     toasts: bays.length === s.bays.length ? s.toasts.filter((t) => t.id > 0) : [],
-    savedDraftSessions: s.savedDraftSessions.filter((id) => !privateIds.has(id)),
+    savedDraftSessions: visibleRows(s.savedDraftSessions, (id) => !privateIds.has(id)),
     drafts: byBay(s.drafts, true), dock: byBay(s.dock), drawer: byBay(s.drawer), drawerHeight: s.drawerHeight,
     reviewDraft: s.reviewDraft && visible.has(s.reviewDraft.bay) ? s.reviewDraft : null,
     overlay: isSharedOverlay(s.overlay) && (!('bay' in s.overlay) || visible.has(s.overlay.bay)) ? s.overlay : null,

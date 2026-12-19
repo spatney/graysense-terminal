@@ -4,7 +4,7 @@ import { tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
 import type { AppDto, BayDto, Settings } from '../../lib/types';
 import { appSource } from './host';
-import type { AppCall } from './protocol';
+import { type AppCall, AppReader, AppWriter } from './protocol';
 
 vi.mock('../../lib/api', () => ({ tryAct: vi.fn() }));
 
@@ -86,5 +86,41 @@ it('updates the actual host draft without overwriting simultaneous host edits', 
   useUi.setState({ drafts: { 2: 'host change' } });
   await expect(write(2)).rejects.toThrow('another device');
   expect(useUi.getState().drafts[2]).toBe('host change');
+  off();
+});
+
+it('rechecks visibility when the same history is shared before and after a chat becomes private', () => {
+  const { peer, off } = paired();
+  const items = [{ id: 'chat', title: 'Example', modified: '', modifiedTs: 1, pinned: false, external: false, folder: null, openBay: 2 }];
+  const sessions = { loaded: true, items };
+  const read = () => {
+    const screen = peer.screen();
+    if (screen.kind !== 'app') throw new Error('Expected app');
+    return screen.state?.sessions;
+  };
+  useUi.setState({ sessions });
+  expect(read()).toBe(sessions);
+  useUi.setState({ drafts: { 2: 'typing' } });
+  expect(read()).toBe(sessions);
+  useUi.setState({ app: { ...app, focused: null }, bays: [{ ...chat, agent: { ...chat.agent!, incognito: true } }] });
+  expect(read()?.items).toEqual([]);
+  off();
+});
+
+it('keeps small edits exact across long unchanged prefixes, suffixes and emoji', () => {
+  const { view, off } = paired();
+  if (!view.state) throw new Error('Expected shared state');
+  const writer = new AppWriter();
+  const reader = new AppReader();
+  let revision = 0;
+  const left = 'abc'.repeat(3000);
+  const right = 'xyz'.repeat(3000);
+  for (const text of ['', 'a', 'longer\n"quoted"', '🙂', '🙃', '', '']) {
+    const drafts = { 2: left + text + right };
+    const delta = writer.encode({ ...view, state: { ...view.state, drafts } });
+    if (revision > 0) expect(JSON.stringify(delta).length).toBeLessThan(200);
+    const received = reader.decode(JSON.parse(JSON.stringify(delta)), ++revision);
+    expect(received.state?.drafts).toEqual(drafts);
+  }
   off();
 });

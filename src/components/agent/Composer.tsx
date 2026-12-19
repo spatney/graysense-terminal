@@ -79,7 +79,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
   useAutosize(ref, text, 300);
 
   const mention = focused ? activeMention(text, selection.start, selection.end) : null;
-  const mentionKey = JSON.stringify([id, text, selection.start, selection.end]);
+  const mentionKey = mention ? JSON.stringify([id, text, selection.start, selection.end]) : null;
   const root = agent?.deferred && !agent.worktree?.pending ? defaultDir : bay?.cwd ?? defaultDir;
   const fileOpen = !!mention && !!root && dismissed !== mentionKey;
   const query = fileOpen ? completionQuery(mention!.query, root, home) : null;

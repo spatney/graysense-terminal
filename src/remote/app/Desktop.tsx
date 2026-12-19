@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import '../../styles/app.css';
 import '../../styles/panels/mcp.css';
 import '../../styles/panels/memory.css';
@@ -17,6 +17,9 @@ import { installBackend } from '../../lib/platform';
 import type { Client } from '../relay';
 import { browserBackend } from './client';
 import type { SharedUi } from './protocol';
+
+// Let the same store subscriptions as on desktop drive rendering, not every relay packet.
+const MirroredApp = memo(App);
 
 /** The desktop UI runs unchanged. Only its backend and the initial state differ. */
 export default function Desktop({ state, epoch, client, disconnect }: {
@@ -45,5 +48,5 @@ export default function Desktop({ state, epoch, client, disconnect }: {
     };
   }, [client, epoch, disconnect]);
   useLayoutEffect(() => bridge.current?.update(state), [state]);
-  return ready ? <App /> : null;
+  return ready ? <MirroredApp /> : null;
 }

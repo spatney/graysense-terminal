@@ -1,6 +1,7 @@
 //! Sessions: every new session gets its own folder under the sessions root, named after its first
 //! message, and Graysense keeps a small index of the sessions it knows (names, pins, folders).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,15 @@ impl SessionIndex {
         self.items.iter().find(|m| m.id == id)
     }
 
+    /// A borrowed lookup for a whole history or search refresh. Like `get`, prefer the first match.
+    pub fn by_id(&self) -> HashMap<&str, &SessionMeta> {
+        let mut by_id = HashMap::with_capacity(self.items.len());
+        for m in &self.items {
+            by_id.entry(m.id.as_str()).or_insert(m);
+        }
+        by_id
+    }
+
     /// The entry for `id`, created if needed (marks the index for saving).
     pub fn entry(&mut self, id: &str) -> &mut SessionMeta {
         self.dirty = true;
@@ -67,10 +77,6 @@ impl SessionIndex {
     pub fn remove(&mut self, id: &str) {
         self.items.retain(|m| m.id != id);
         self.dirty = true;
-    }
-
-    pub fn pinned(&self, id: &str) -> bool {
-        self.get(id).is_some_and(|m| m.pinned)
     }
 }
 
@@ -186,6 +192,21 @@ pub fn display_path(path: &Path, root: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_lookup_keeps_the_first_match_and_reflects_edits() {
+        let mut index = SessionIndex::default();
+        index.entry("one").name = Some("Named session".into());
+        index.entry("two").pinned = true;
+        index.items.push(SessionMeta { id: "one".into(), ..Default::default() });
+        let rows = index.by_id();
+        assert_eq!(rows["one"].name.as_deref(), Some("Named session"));
+        assert!(rows["two"].pinned);
+        index.remove("one");
+        index.entry("two").pinned = false;
+        let rows = index.by_id();
+        assert!(!rows.contains_key("one") && !rows["two"].pinned);
+    }
 
     #[test]
     fn titles_are_short_and_skip_filler() {
