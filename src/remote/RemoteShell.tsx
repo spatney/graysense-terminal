@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
 import { TerminalKeys } from '../components/terminal/TerminalKeys';
 import type { Client, Screen } from './relay';
+import { followRemoteTerminal } from './terminalViewport';
 
 export default function RemoteShell({ view, client }: { view: Extract<Screen, { kind: 'shell' }>; client: Client }) {
   const host = useRef<HTMLDivElement>(null);
@@ -22,6 +23,7 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
     term.unicode.activeVersion = '11';
     term.open(host.current!);
     terminal.current = term;
+    const unwatch = followRemoteTerminal(term, host.current!.parentElement!);
     let sending = false;
     let buffer = '';
     term.onData(async (data) => {
@@ -46,6 +48,7 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
     term.attachCustomKeyEventHandler((e) => !(e.ctrlKey && (e.key === 'v' || (e.key === 'c' && term.hasSelection()))));
     term.focus();
     return () => {
+      unwatch();
       terminal.current = null;
       term.dispose();
     };
@@ -53,17 +56,8 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
   useEffect(() => {
     const term = terminal.current!;
     term.resize(view.cols, view.rows);
-    // Reconstruct from the host's cells, not its raw PTY escape stream. The
-    // host owns the geometry; keep the cursor visible on small screens.
-    term.write(`\x1bc${view.screen}`, () => {
-      const viewport = host.current?.parentElement;
-      const grid = term.element?.querySelector('.xterm-screen');
-      if (!grid || !viewport) return;
-      const x = grid.clientWidth * term.buffer.active.cursorX / term.cols;
-      const y = grid.clientHeight * term.buffer.active.cursorY / term.rows;
-      if (x < viewport.scrollLeft || x + 24 > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = x - viewport.clientWidth / 2;
-      if (y < viewport.scrollTop || y + 32 > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = y - viewport.clientHeight + 48;
-    });
+    // Reconstruct from the host's cells, not its raw PTY escape stream.
+    term.write(`\x1bc${view.screen}`);
   }, [view.cols, view.rows, view.screen, client]);
   return (
     <>

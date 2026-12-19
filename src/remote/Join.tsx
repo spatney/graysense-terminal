@@ -6,6 +6,7 @@ import type { AppScreen } from './app/protocol';
 import { base, type Account } from './Account';
 import { isPrivateLink, readLink } from './pairing';
 import { type Client, joinRelay, type Screen } from './relay';
+import { forgetShare, rememberShare, resumeShare } from './tab';
 import { Connected } from './Connected';
 
 export function Join({ account, initial = '', onActive, desktop }: {
@@ -14,37 +15,46 @@ export function Join({ account, initial = '', onActive, desktop }: {
   onActive?: (connected: boolean) => void;
   desktop?: (view: AppScreen, client: Client, disconnect: () => void) => ReactNode;
 }) {
-  const [link, setLink] = useState(() => isPrivateLink(base, initial) ? initial : '');
-  const [connecting, setConnecting] = useState(false);
+  const { auth, user, db } = account;
+  const [link, setLink] = useState(() => {
+    if (initial) return isPrivateLink(base, initial) ? initial : '';
+    return desktop ? resumeShare(base, user.uid) : '';
+  });
+  const [connecting, setConnecting] = useState<'connect' | 'resume' | null>(link && !initial ? 'resume' : null);
   const [screen, setScreen] = useState<Screen>();
   const [error, setError] = useState(initial && !link ? 'That link is incomplete. Copy a new private link from your PC.' : '');
   const active = useRef<Client | null>(null);
-  const { auth, user, db } = account;
   useEffect(() => {
     if (!connecting) return;
     let live = true;
-    const end = (reason: string) => {
+    let paired = false;
+    const end = (reason: string, unloading = false) => {
       if (!live) return;
+      live = false;
+      if (desktop && !unloading) forgetShare();
+      active.current?.close();
       setScreen(undefined);
       setError(reason);
-      setConnecting(false);
+      setConnecting(null);
     };
     void readLink(base, link).then((pair) => {
       if (live) active.current = joinRelay(db, user.uid, pair, (view) => {
         if (!live) return;
+        if (desktop && !paired) {
+          rememberShare(base, user.uid, link);
+          paired = true;
+        }
         if (view.kind !== 'app') return setScreen(view);
         if (!desktop) return end('Open this full-app link in a web browser.');
         // The regular desktop frontend expects updates before command results.
         flushSync(() => setScreen(view));
       }, end);
     }).catch(() => end('Couldn’t open that private link. Copy it again from your PC.'));
-    const leave = () => {
-      active.current?.close();
-      end('');
-    };
+    // Refresh closes the old peer. A new page must pair again, never replay pending input.
+    const leave = () => end('', true);
     // Remove the device while the current account can still write its room.
     const off = beforeAuthStateChanged(auth, (next) => {
-      if (next?.uid !== user.uid) leave();
+      if (next?.uid !== user.uid) end('');
     });
     window.addEventListener('pagehide', leave);
     return () => {
@@ -61,10 +71,11 @@ export function Join({ account, initial = '', onActive, desktop }: {
     return () => onActive?.(false);
   }, [connected, onActive]);
   const disconnect = useCallback(() => {
+    if (desktop) forgetShare();
     active.current?.close();
     setScreen(undefined);
-    setConnecting(false);
-  }, []);
+    setConnecting(null);
+  }, [desktop]);
   if (screen && active.current) {
     if (screen.kind === 'app') return desktop?.(screen, active.current, disconnect);
     return <Connected screen={screen} client={active.current} disconnect={disconnect} />;
@@ -86,12 +97,12 @@ export function Join({ account, initial = '', onActive, desktop }: {
       e.preventDefault();
       if (!ready) return setError(invalid);
       setError('');
-      setConnecting(true);
+      setConnecting('connect');
     }}>
       <h3>Connect to {desktop ? 'your PC' : 'another PC'}</h3>
       {ready ? (
         <>
-          <p>Use the same Google account on both devices. Only connect to a PC you trust.</p>
+          <p>{desktop ? 'Only connect to a PC you trust. This tab reconnects on refresh until you disconnect or sharing ends.' : 'Use the same Google account on both devices. Only connect to a PC you trust.'}</p>
           <div className={`remote-ready${error ? ' retry' : ''}`} role="status">
             <Icon name={error ? 'link' : 'pass-filled'} /> {error ? 'Private link' : 'Private link ready'}
             {!connecting && <button type="button" className="btn sm ghost" onClick={() => { setLink(''); setError(''); }}>Change</button>}
@@ -112,7 +123,7 @@ export function Join({ account, initial = '', onActive, desktop }: {
       )}
       {error && <div className="remote-error" role="alert">{error}</div>}
       {connecting ? (
-        <div className="remote-wait" role="status"><span className="spinner sm" /> Connecting… <button type="button" className="btn" onClick={disconnect}>Cancel</button></div>
+        <div className="remote-wait" role="status"><span className="spinner sm" /> {connecting === 'resume' ? 'Reconnecting…' : 'Connecting…'} <button type="button" className="btn" onClick={disconnect}>Cancel</button></div>
       ) : (
         <button type="submit" className="btn primary lg" disabled={!link.trim()}><Icon name="plug" /> {error && ready ? 'Reconnect' : 'Connect'}</button>
       )}

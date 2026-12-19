@@ -1,11 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserPopupRedirectResolver, connectAuthEmulator, GoogleAuthProvider, initializeAuth, inMemoryPersistence,
+  browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, GoogleAuthProvider, initializeAuth, inMemoryPersistence,
   onAuthStateChanged, signInWithPopup, signOut, type Auth, type User,
 } from 'firebase/auth';
 import { connectDatabaseEmulator, forceWebSockets, getDatabase } from 'firebase/database';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { BrandMark, Icon } from '../components/Icon';
+import { web } from '../lib/platform';
+import { forgetShare } from './tab';
 import './remote.css';
 
 const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
@@ -19,7 +21,7 @@ function setup() {
   if (!projectId || !apiKey || !appId || !databaseURL) return null;
   const authDomain = location.hostname === `${projectId}.firebaseapp.com` ? location.hostname : `${projectId}.web.app`;
   const app = initializeApp({ projectId, apiKey, appId, databaseURL, authDomain }, 'graysense-remote');
-  const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+  const auth = initializeAuth(app, { persistence: web ? browserSessionPersistence : inMemoryPersistence });
   forceWebSockets();
   const db = getDatabase(app);
   if (demo) {
@@ -33,6 +35,10 @@ function setup() {
 
 const cloud = setup();
 export type Account = NonNullable<typeof cloud> & { user: User };
+
+function verifiedGoogle(user: User) {
+  return user.emailVerified && user.providerData.some((p) => p.providerId === 'google.com');
+}
 
 function problem(e: unknown) {
   const code = e && typeof e === 'object' && 'code' in e ? e.code : e;
@@ -60,13 +66,16 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
   onClose?: () => void;
   hasLink?: boolean;
 }) {
-  const [user, setUser] = useState(cloud?.auth.currentUser);
+  const [user, setUser] = useState<User | null | undefined>(web ? undefined : cloud?.auth.currentUser);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!cloud) return;
-    const off = onAuthStateChanged(cloud.auth, setUser);
+    const off = onAuthStateChanged(cloud.auth, (next) => {
+      if (web && (!next || !verifiedGoogle(next))) forgetShare();
+      setUser(next);
+    });
     return () => {
       pending.current?.abort();
       off();
@@ -83,7 +92,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       else {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
-        // Open directly in the click handler. No redirect or persistent storage for the private link.
+        // Open directly in the click handler so the browser allows the popup.
         await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       }
     } catch (e) {
@@ -123,6 +132,8 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       {message && <div className="remote-error" role="alert">{message}</div>}
       {!cloud || !crypto.subtle ? (
         <p className="remote-body">{!cloud ? 'Remote access isn’t configured in this build. See Remote access in the README to set up Firebase.' : 'Open the HTTPS pairing link to use remote access.'}</p>
+      ) : user === undefined ? (
+        <div className="remote-body remote-wait" role="status"><span className="spinner sm" /> Checking sign-in…</div>
       ) : !user ? (
         <div className="remote-body remote-intro">
           <div className="remote-devices" aria-hidden><Icon name="device-desktop" /><span /><Icon name="lock" /><span /><Icon name="device-mobile" /></div>
@@ -142,7 +153,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
           )}
           <small>{desktopLogin ? 'Opens your default browser. Your Copilot sign-in won’t change.' : 'Signing in here won’t change your Copilot account.'}</small>
         </div>
-      ) : !user.emailVerified || !user.providerData.some((p) => p.providerId === 'google.com') ? (
+      ) : !verifiedGoogle(user) ? (
         <p className="remote-error" role="alert">Sign out and use a verified Google account to continue.</p>
       ) : children({ ...cloud, user })}
     </>

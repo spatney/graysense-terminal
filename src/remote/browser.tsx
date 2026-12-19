@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Client } from './relay';
@@ -11,11 +11,15 @@ import { Icon } from '../components/Icon';
 import { base, RemoteAccount } from './Account';
 import { isPrivateLink } from './pairing';
 import { Join } from './Join';
+import { forgetShare } from './tab';
 
 function takeLink() {
-  if (!location.hash) return '';
-  const link = location.href;
-  history.replaceState(null, '', location.pathname);
+  const link = location.hash ? location.href : '';
+  if (link) history.replaceState(null, '', location.pathname);
+  // A newly opened tab can inherit a copy of the opener's sessionStorage.
+  const navigation = performance.getEntriesByType('navigation')[0];
+  const reload = navigation && 'type' in navigation && navigation.type === 'reload';
+  if (link || (!reload && !('wasDiscarded' in document && document.wasDiscarded))) forgetShare();
   return link;
 }
 
@@ -57,11 +61,22 @@ if (viewport) {
 
 function Browser() {
   const [initial, setInitial] = useState(takeLink);
+  const [entry, setEntry] = useState(0);
+  useEffect(() => {
+    // Opening a different private link in this tab may change just the fragment.
+    const changed = () => {
+      if (!location.hash) return;
+      setInitial(takeLink());
+      setEntry((n) => n + 1);
+    };
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
   return (
     <main className="remote-page">
       <div className="remote-box">
-        <RemoteAccount hasLink={isPrivateLink(base, initial)} beforeSignOut={() => setInitial('')}>
-          {(account) => <Join key={account.user.uid} account={account} initial={initial} desktop={desktop} />}
+        <RemoteAccount hasLink={isPrivateLink(base, initial)} beforeSignOut={() => { forgetShare(); setInitial(''); }}>
+          {(account) => <Join key={`${account.user.uid}:${entry}`} account={account} initial={initial} desktop={desktop} />}
         </RemoteAccount>
       </div>
     </main>

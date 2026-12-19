@@ -11,10 +11,11 @@ const { auth, invoke, popup, exchange, signOut } = vi.hoisted(() => {
   };
 });
 
-vi.mock('../lib/platform', () => ({ native: { invoke } }));
+vi.mock('../lib/platform', () => ({ native: { invoke }, web: true }));
 vi.mock('firebase/auth', async (original) => ({
   ...await original<typeof import('firebase/auth')>(),
-  initializeAuth: () => auth, connectAuthEmulator: vi.fn(), onAuthStateChanged: () => vi.fn(), beforeAuthStateChanged: () => vi.fn(),
+  initializeAuth: () => auth, connectAuthEmulator: vi.fn(), beforeAuthStateChanged: () => vi.fn(),
+  onAuthStateChanged: (_auth: unknown, next: (user: typeof auth.currentUser) => void) => { next(auth.currentUser); return vi.fn(); },
   signInWithPopup: popup, signInWithCredential: exchange, signOut,
 }));
 vi.mock('firebase/database', () => ({ getDatabase: vi.fn(), connectDatabaseEmulator: vi.fn(), forceWebSockets: vi.fn() }));

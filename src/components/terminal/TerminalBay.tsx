@@ -11,6 +11,7 @@ import { act, closeBay, closePane, detachShell, focusBay, maximizeBay, newShell,
 import { topBays } from '../../lib/bays';
 import { fillDraft, focusComposer, openOverlay, setDrawer, toast, useUi } from '../../lib/store';
 import { registerTerminal, shellControls } from '../../remote/terminals';
+import { followRemoteTerminal } from '../../remote/terminalViewport';
 import { terminalTheme } from '../../lib/theme';
 import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
 import type { BayDto, TerminalEvent, TerminalInfo } from '../../lib/types';
@@ -245,15 +246,7 @@ class Session {
         }
         this.running = !frame.exited;
         this.term.resize(frame.cols, frame.rows);
-        this.term.write(`\x1bc${frame.screen}`, () => {
-          const area = this.term.element?.parentElement;
-          const grid = area?.querySelector<HTMLElement>('.xterm-screen');
-          if (!grid || !area) return;
-          const x = grid.clientWidth * this.term.buffer.active.cursorX / frame.cols;
-          const y = grid.clientHeight * this.term.buffer.active.cursorY / frame.rows;
-          if (x < area.scrollLeft || x + 20 > area.scrollLeft + area.clientWidth) area.scrollLeft = x - area.clientWidth / 2;
-          if (y < area.scrollTop || y + 32 > area.scrollTop + area.clientHeight) area.scrollTop = y - area.clientHeight + 48;
-        });
+        this.term.write(`\x1bc${frame.screen}`);
         if (frame.exited) this.onExit(null);
       });
       return;
@@ -343,6 +336,13 @@ class Session {
     }, 60);
   }
 
+  watchSize(host: HTMLElement) {
+    if (!native) return followRemoteTerminal(this.term, host);
+    const ro = new ResizeObserver(() => this.fitNow());
+    ro.observe(host);
+    return () => ro.disconnect();
+  }
+
   fitNow() {
     if (!native) return;
     try {
@@ -399,7 +399,9 @@ class Session {
 
   /** Draw with the GPU when a context is to be had: past the limit, the hidden terminal seen least recently gives its up. */
   private useWebgl() {
-    if (this.webgl || this.disposed) return;
+    // A desktop-sized grid on a high-DPI device can exceed the WebGL drawing buffer.
+    // Render mirrored cells with xterm's DOM renderer, as in the single-session client.
+    if (!native || this.webgl || this.disposed) return;
     try {
       const gl = new WebglAddon();
       gl.onContextLoss(() => this.dropWebgl());
@@ -488,11 +490,10 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       window.clearTimeout(titleTimer);
       titleTimer = window.setTimeout(() => void act({ type: 'shellTitle', bay: bay.id, title: t }), 300);
     };
+    const unwatch = s.watchSize(host.current);
     void s.start();
-    const ro = new ResizeObserver(() => s.fitNow());
-    ro.observe(host.current);
     return () => {
-      ro.disconnect();
+      unwatch();
       window.clearTimeout(titleTimer);
       window.clearTimeout(cwdTimer);
       s.dispose();
@@ -778,7 +779,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
         )}
       </div>
       {!native && <TerminalKeys send={(data) => {
-        session.current?.input(data);
+        session.current?.term.input(data);
         session.current?.term.focus();
       }} />}
     </>

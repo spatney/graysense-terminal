@@ -343,6 +343,11 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
    one session or a workspace, you can also paste the link into another Graysense desktop
    under **Remote access > Connect**.
 
+After connecting, refresh the same browser tab to resume without signing in or pasting
+the link again. Refresh opens a fresh connection and never resends commands. **Disconnect**
+turns off automatic reconnect for that tab. **Sign out** also clears the Google sign-in
+in Graysense Remote. A new tab needs the private link.
+
 **Choose what the other device can control**
 
 - **One session** (the default) shares exactly one chat or terminal. Closing the session
@@ -372,7 +377,8 @@ Graysense to revoke it. Work already started isn't cancelled.
   a chat in the host's default folder or an active chat's folder, with Approve all off.
   Pick a model and thinking effort in the message box, or stop a running reply.
 - A shared **terminal** accepts keystrokes with your full privileges on the host. It mirrors
-  the host's screen and recent scrollback. The host controls the terminal size.
+  the host's screen and recent scrollback. The host controls the terminal size. On a narrow
+  screen the view follows your typing, then returns to the left edge for command output.
 - With **One session** or **Workspace**, a conversation shows recent messages, Markdown and a foldable
   work log. Thinking follows **Show agent reasoning** on the host. Expand tool steps for
   command, output and diff previews. These can contain sensitive information; long previews
@@ -413,7 +419,10 @@ npx --yes firebase-tools@16.0.1 deploy --only "database,hosting" --project YOUR_
 
 Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`. Its full-app view uses
 the same React components as the PC, with a remote backend instead of Tauri IPC.
-Firebase Authentication runs in memory. Desktop sign-in uses a temporary loopback page
+The browser uses Firebase session persistence and keeps the successful pairing fragment
+in that tab's `sessionStorage`, tied to the Firebase project and user. With tab storage
+blocked, reopen the private link after a refresh. The desktop keeps authentication and
+its sharing link in memory only. Desktop sign-in uses a temporary loopback page
 in the system browser. It returns a Google ID token over a single local connection, not
 in the URL or through the relay. The listener closes on completion, cancellation or after
 three minutes. Rules restrict each room to the owner's verified Google sign-in and deny
