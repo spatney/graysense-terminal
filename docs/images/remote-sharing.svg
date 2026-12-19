@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880"
+     role="img" aria-labelledby="title description">
+  <title id="title">Graysense Remote sharing architecture</title>
+  <desc id="description">The host shares a private link or QR code directly with the remote device.
+    Both sign in with the same Google account. Firebase Hosting serves the browser app.
+    Realtime Database relays encrypted requests to the host and encrypted updates back to the device.
+    Only the host runs the shell and Copilot SDK. It enforces the chosen sharing scope.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #edf1f4; font-size: 18px }
+      .title { font-weight: 650; font-size: 32px; letter-spacing: -0.6px }
+      .column { font-weight: 650; font-size: 25px }
+      .label { font-weight: 600; font-size: 20px }
+      .detail { fill: #b7bfc7 }
+      .code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 18px }
+      .panel { fill: #15181b; stroke: #3b434a; stroke-width: 1.5 }
+      .rule { stroke: #333a41; stroke-width: 1.5 }
+      .icon { fill: none; stroke: #b7bfc7; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+      .setup { fill: none; stroke: #f9c376; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#gold) }
+      .request { fill: none; stroke: #68d8ff; stroke-width: 3; marker-end: url(#blue) }
+      .update { fill: none; stroke: #74e1b4; stroke-width: 3; marker-end: url(#green) }
+      .input { fill: #68d8ff }
+      .output { fill: #74e1b4 }
+      .pair { fill: #f9c376 }
+    </style>
+    <marker id="gold" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto">
+      <path fill="#f9c376" d="M0 0 12 6 0 12Z"/>
+    </marker>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto">
+      <path fill="#68d8ff" d="M0 0 12 6 0 12Z"/>
+    </marker>
+    <marker id="green" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto">
+      <path fill="#74e1b4" d="M0 0 12 6 0 12Z"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="880" rx="20" fill="#0c0e10"/>
+  <g transform="translate(32 22) scale(1.6)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 3.5h-9a8.5 8.5 0 0 0 0 17h6.5a4 4 0 0 0 4-4V12H17" stroke="#68d8ff" stroke-width="3.2"/>
+    <path d="m8.5 9 3 3-3 3m5 0H16" stroke="#edf1f4" stroke-width="1.9"/>
+  </g>
+  <text class="title" x="85" y="53">Graysense Remote</text>
+  <path class="setup" d="M673 43h42"/>
+  <text x="727" y="49">Setup</text>
+  <path class="request" d="M823 43h42"/>
+  <text x="877" y="49">Requests</text>
+  <path class="update" d="M1040 43h-42"/>
+  <text x="1052" y="49">Live updates</text>
+
+  <!-- The key takes a separate route, never through the database or Hosting request. -->
+  <path d="M1002 136V114Q1002 98 986 98H950" fill="none" stroke="#f9c376" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <circle cx="1002" cy="134" r="4" fill="#f9c376"/>
+  <path class="setup" d="M250 98H214Q198 98 198 114V133"/>
+  <text x="600" y="105" text-anchor="middle">
+    <tspan class="label pair">Private link or QR code</tspan>
+    <tspan dx="15">URL fragment: room ID + AES-256-GCM key</tspan>
+  </text>
+
+  <g text-anchor="middle">
+    <rect class="panel" x="32" y="136" width="332" height="546" rx="16"/>
+    <rect class="panel" x="434" y="136" width="332" height="546" rx="16"/>
+    <rect class="panel" x="836" y="136" width="332" height="546" rx="16"/>
+    <g class="icon">
+      <rect x="82" y="164" width="13" height="21" rx="2"/>
+      <path d="M87 181h3M90 159v-3h29v20H101m0 5h22"/>
+      <path d="M543 181h-20a8 8 0 0 1-1-16 12 12 0 0 1 23 2 7 7 0 0 1-2 14Z"/>
+      <rect x="932" y="157" width="32" height="21" rx="3"/>
+      <path d="M948 178v6m-8 0h16"/>
+    </g>
+    <text class="column" x="224" y="178">Remote device</text>
+    <text class="column" x="621" y="178">Firebase</text>
+    <text class="column" x="1027" y="178">Host PC</text>
+    <path class="rule" d="M52 200h292M454 200h292M856 200h292"/>
+
+    <text class="label" x="198" y="229">Browser client</text>
+    <text class="detail" x="198" y="253">Phone or computer</text>
+    <text class="label" x="600" y="229">Hosting</text>
+    <text class="detail" x="600" y="253">Serves the web app</text>
+    <path class="setup" d="M433 234H367"/>
+    <text class="label" x="1002" y="229">Share this PC</text>
+    <text class="detail" x="1002" y="253">Choose an access level</text>
+
+    <text class="label" x="198" y="287">Google sign-in</text>
+    <text class="detail" x="198" y="311">Browser or desktop app</text>
+    <text class="label" x="600" y="287">Authentication</text>
+    <text class="detail" x="600" y="311">Same verified Google account</text>
+    <text class="label" x="1002" y="287">Google sign-in</text>
+    <text class="detail" x="1002" y="311">Via the system browser</text>
+    <path class="setup" d="M365 292H431"/>
+    <path class="setup" d="M835 292H769"/>
+    <path class="rule" d="M32 334h332M434 334h332M836 334h332"/>
+
+    <text class="label" x="198" y="367">Client relay</text>
+    <text class="label" x="600" y="367">Realtime Database</text>
+    <text class="label" x="1002" y="367">Host relay</text>
+
+    <!-- Follow a request clockwise, from the device UI through the host and back. -->
+    <g fill="#102830" stroke="#295360">
+      <rect x="48" y="385" width="300" height="70" rx="10"/>
+      <rect x="450" y="385" width="300" height="70" rx="10"/>
+      <rect x="852" y="385" width="300" height="70" rx="10"/>
+    </g>
+    <text class="label input" x="198" y="414">Encrypt input</text>
+    <text x="198" y="439">Keys, prompts, uploads</text>
+    <text class="code input" x="600" y="414">request</text>
+    <text x="600" y="439">Challenge, sequence, time</text>
+    <text class="label input" x="1002" y="414">Decrypt and validate</text>
+    <text x="1002" y="439">Check scope and target</text>
+    <path class="request" d="M198 484V458"/>
+    <path class="request" d="M349 420H447"/>
+    <path class="request" d="M751 420H849"/>
+    <path class="request" d="M1002 456V482"/>
+
+    <rect x="48" y="485" width="300" height="82" rx="10" fill="#22282d"/>
+    <text class="label" x="198" y="510">React + xterm.js</text>
+    <text class="detail" x="198" y="534">Scoped controls or desktop UI</text>
+    <text class="detail" x="198" y="556">with a remote backend</text>
+    <text class="label" x="600" y="510">One peer per connection</text>
+    <text class="code detail" x="600" y="536">remote/{uid}/{room}</text>
+    <text class="code detail" x="600" y="558">/peers/{peer}</text>
+    <rect x="852" y="485" width="300" height="82" rx="10" fill="#22282d"/>
+    <text class="label" x="1002" y="510">Graysense desktop</text>
+    <text class="detail" x="1002" y="534">React UI + Tauri / Rust</text>
+    <text class="detail" x="1002" y="556">Copilot SDK, shell and files</text>
+
+    <g fill="#102a23" stroke="#28584b">
+      <rect x="48" y="597" width="300" height="70" rx="10"/>
+      <rect x="450" y="597" width="300" height="70" rx="10"/>
+      <rect x="852" y="597" width="300" height="70" rx="10"/>
+    </g>
+    <text class="label output" x="198" y="626">Decrypt and render</text>
+    <text x="198" y="651">Rebuild the host view</text>
+    <text class="code output" x="600" y="626">response</text>
+    <text x="600" y="651">View, revision and ACK</text>
+    <text class="label output" x="1002" y="626">Filter and encrypt</text>
+    <text x="1002" y="651">UI changes and terminal cells</text>
+    <path class="update" d="M1002 568V594"/>
+    <path class="update" d="M851 632H753"/>
+    <path class="update" d="M449 632H351"/>
+    <path class="update" d="M198 596V570"/>
+
+    <text class="label" x="600" y="722">Access enforced by the host</text>
+    <path class="rule" d="M32 715h410M758 715h410M399 742v72M801 742v72"/>
+    <text class="label" x="198" y="760">One session</text>
+    <text class="detail" x="198" y="786">One fixed chat or terminal.</text>
+    <text class="detail" x="198" y="809">Closing it revokes the link.</text>
+    <text class="label" x="600" y="760">Workspace</text>
+    <text class="detail" x="600" y="786">All open non-incognito chats.</text>
+    <text class="detail" x="600" y="809">Separate views, one optional shell.</text>
+    <text class="label" x="1002" y="760">Full app (browser only)</text>
+    <text class="detail" x="1002" y="786">Shared focus, drafts and uploads.</text>
+    <text class="detail" x="1002" y="809">Private views pause the mirror.</text>
+    <path class="rule" d="M32 832h1136"/>
+    <text x="600" y="862">
+      <tspan font-weight="600">Disconnect</tspan> removes one device.
+      <tspan dx="18" font-weight="600">Stop sharing</tspan> revokes the link for all devices.
+    </text>
+  </g>
+</svg>

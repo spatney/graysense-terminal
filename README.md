@@ -403,6 +403,37 @@ Graysense to revoke it. Work already started isn't cancelled.
   in full stay on the host. Resolve local attachments there before sending a remote prompt.
   Incognito conversations and Copilot sign-in terminals aren't offered for sharing.
 
+### Sharing architecture
+
+The host PC runs the shell and the Copilot SDK. Firebase Hosting serves the browser UI,
+while Realtime Database relays encrypted messages. The [diagram](docs/images/remote-sharing.svg)
+shows how the private link bypasses the relay.
+
+![Graysense Remote: both devices sign in with the same Google account. Encrypted requests travel through Firebase to the host, which checks the sharing scope and sends encrypted updates back.](docs/images/remote-sharing.svg)
+
+1. **Pair.** The [host](src/remote/RemoteDialog.tsx) creates a random room ID and key.
+   The [browser](src/remote/browser.tsx) reads both from the URL fragment, then removes
+   the fragment from the address bar. Hosting never receives it. [Database rules](database.rules.json)
+   require the owner's verified Google sign-in and deny listing rooms.
+2. **Connect.** The [client](src/remote/relay.ts) reads the room's current generation
+   (`epoch`), creates a fresh peer ID and sends an encrypted hello. The host replies
+   with a challenge and the initial view. Both ends use [Web Crypto (AES-GCM)](src/remote/pairing.ts)
+   to bind each packet to the room, generation, peer and direction.
+3. **Run on the PC.** The host checks each action against the selected
+   [session or workspace](src/remote/source.ts) or the [Full app allowlist](src/remote/app/host.ts).
+   It rejects stale or out-of-order input. A keystroke goes to the existing host shell;
+   [terminal cells](src/remote/app/terminals.ts) travel back to xterm.js on the device.
+   Joining doesn't start a second shell.
+4. **Stay in sync.** Host-side changes also trigger updates without a request. Full app
+   runs the [desktop React UI](src/remote/app/Desktop.tsx) with a [remote backend](src/remote/app/client.ts)
+   instead of native IPC. It applies [incremental changes](src/remote/app/protocol.ts) in
+   order. Pausing blocks input and clears the mirrored view; resuming starts with a fresh snapshot.
+
+Under `remote/{uid}/{room}/peers/{peer}`, each new `request` or `response` replaces the
+previous one. The relay doesn't keep a command log. Firebase can see connection metadata
+and traffic sizes, but the pairing key stays on the devices. Both ends register `onDisconnect`
+cleanup so Firebase removes a disconnected client's peer or the entire room if the host drops.
+
 ### Set up Firebase for a build
 
 The Graysense deployment uses `graysense-remote` and hosts the browser client at
@@ -432,20 +463,14 @@ npm run build:remote
 npx --yes firebase-tools@16.0.1 deploy --only "database,hosting" --project YOUR_PROJECT_ID
 ```
 
-Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`. Its full-app view uses
-the same React components as the PC, with a remote backend instead of Tauri IPC.
+Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
 The browser uses Firebase session persistence and keeps the successful pairing fragment
 in that tab's `sessionStorage`, tied to the Firebase project and user. With tab storage
 blocked, reopen the private link after a refresh. The desktop keeps authentication and
 its sharing link in memory only. Desktop sign-in uses a temporary loopback page
 in the system browser. It returns a Google ID token over a single local connection, not
 in the URL or through the relay. The listener closes on completion, cancellation or after
-three minutes. Rules restrict each room to the owner's verified Google sign-in and deny
-listing rooms. The link fragment carries a random key; the clients encrypt
-requests and screen snapshots with Web Crypto (AES-GCM) before writing to Firebase.
-The relay replaces the last request and response per device rather than keeping a log.
-Firebase can see connection metadata and traffic sizes. Disconnected devices and rooms are
-removed with `onDisconnect`. Monitor Realtime Database bandwidth for busy terminals.
+three minutes. Monitor Realtime Database bandwidth for busy terminals.
 
 For local development, run `firebase emulators:start --only "auth,database" --project demo-graysense`
 and, in another PowerShell window, `$env:VITE_FIREBASE_PROJECT_ID = 'demo-graysense'; npm run tauri dev`.
