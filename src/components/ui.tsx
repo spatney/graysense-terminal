@@ -2,18 +2,9 @@ import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { toast } from '../lib/store';
+import { Icon } from './Icon';
 
-export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg className={className} width="24" height="24" viewBox="0 0 24 24" stroke="var(--accent)" aria-hidden>
-      <use href="/graysense.svg#mark" />
-    </svg>
-  );
-}
-
-export function Icon({ name, className = '', style }: { name: string; className?: string; style?: React.CSSProperties }) {
-  return <i className={`codicon codicon-${name} ${className}`} style={style} aria-hidden />;
-}
+export { BrandMark, Icon } from './Icon';
 
 export function Kbd({ keys }: { keys: string[] }) {
   return (
@@ -522,14 +513,19 @@ export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, va
     const el = ref.current;
     if (!el) return;
     let width = el.offsetWidth;
+    let frame = 0;
     const ro = new ResizeObserver(() => {
       if (el.offsetWidth !== width) {
         width = el.offsetWidth;
-        fit();
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(fit);
       }
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref, max]);
 }

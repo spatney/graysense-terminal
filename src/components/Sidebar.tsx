@@ -6,6 +6,7 @@ import { useFileDrag } from '../lib/drop';
 import { plural } from '../lib/format';
 import { needsReview } from '../lib/notes';
 import { openOverlay, useUi } from '../lib/store';
+import { disconnectRemote, web } from '../lib/platform';
 import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
 import { AccountButton, PerfLine } from './AccountMenu';
@@ -22,7 +23,7 @@ export const SIDEBAR_WIDTH = 264;
 export function newMenu(anchor: Element) {
   const items: MenuItem[] = [
     { label: 'New session', icon: 'comment-discussion', hint: 'Ctrl+Shift+N', onSelect: () => void newSession() },
-    { label: 'New incognito session', icon: 'eye-closed', onSelect: () => void newSession(undefined, true) },
+    ...(!web ? [{ label: 'New incognito session', icon: 'eye-closed', onSelect: () => void newSession(undefined, true) }] : []),
     folderSubmenu('New agent in folder', 'folder-opened', (dir) => void newAgent(dir), () => void newAgentIn()),
     folderSubmenu('New agent in a separate copy', 'git-branch', (dir) => void newAgent(dir, true), () => void newAgentInWorktreeOf()),
     { sep: true },
@@ -96,6 +97,39 @@ export function Sidebar({ rail, onExpand }: { rail: boolean; onExpand?: () => vo
   return rail ? <SidebarRail onExpand={onExpand} /> : <SidebarFull />;
 }
 
+function Sharing({ rail = false }: { rail?: boolean }) {
+  const share = useUi((s) => s.sharing);
+  const bay = share?.scope.kind === 'single' ? share.scope.bay : null;
+  const title = useUi((s) => bay == null ? (share?.scope.kind === 'app' ? 'Full app' : 'Workspace') : s.bays.find((b) => b.id === bay)?.title);
+  if (web) return (
+    <button type="button" className={rail ? 'sb-icon' : 'sb-alert'} aria-label="Disconnect" data-tip="Disconnect from the host" onClick={disconnectRemote}>
+      <Icon name="debug-disconnect" className="warn" />{!rail && 'Disconnect'}
+    </button>
+  );
+  if (!share) return null;
+  const label = share.devices == null ? share.reconnecting ? 'Reconnecting…' : 'Preparing link…'
+    : share.paused ? `Paused · ${plural(share.devices, 'device')}` : share.devices ? `${plural(share.devices, 'device')} connected` : 'Link ready · 0 devices';
+  const tip = `Sharing ${title ?? 'one session'} · ${label}`;
+  const show = () => openOverlay({ kind: 'remote' });
+  const stop = <button type="button" className={rail ? 'sb-icon sb-sharing-stop' : 'icon-btn'} aria-label="Stop sharing" data-tip="Stop sharing and revoke the link" onClick={share.stop}><Icon name="debug-stop" /></button>;
+  return rail ? (
+    <>
+      <button type="button" className="sb-icon" aria-label={tip} data-tip={tip} onClick={show}>
+        <Icon name={share.paused ? 'debug-pause' : 'broadcast'} className="warn" />
+      </button>
+      {stop}
+    </>
+  ) : (
+    <div className="sb-sharing">
+      <button type="button" className="sb-alert" data-tip={`${tip} · Manage sharing`} onClick={show}>
+        <Icon name={share.paused ? 'debug-pause' : 'broadcast'} />
+        <span className="ellipsis">Sharing · {title}<small role="status" className="ellipsis">{label}</small></span>
+      </button>
+      {stop}
+    </div>
+  );
+}
+
 function SidebarFull() {
   const page = useUi((s) => pageOf(s.settings?.side_panel));
   const [copies, setCopies] = useState(false);
@@ -143,6 +177,7 @@ function SidebarFull() {
           </button>
         ))}
       </nav>
+      <Sharing />
       {waiting > 0 && (
         <button type="button" className="sb-alert" data-tip="Go to what needs you" data-keys="Ctrl+Shift+A" onClick={goToWaiting}>
           <Icon name="bell-dot" />
@@ -165,6 +200,9 @@ function SidebarFull() {
         <PerfLine />
         <div className="sb-account-row">
           <AccountButton />
+          <button type="button" className="icon-btn" aria-label="Remote access" data-tip={web ? 'Remote connection' : 'Remote access · Share this PC or connect'} onClick={() => openOverlay({ kind: 'remote' })}>
+            <Icon name="remote" />
+          </button>
           <SettingsButton active={page === 'settings'} />
         </div>
       </div>
@@ -261,6 +299,7 @@ function SidebarRail({ onExpand }: { onExpand?: () => void }) {
           </button>
         );
       })}
+      <Sharing rail />
       {waiting > 0 && (
         <button type="button" className="sb-icon" aria-label="Go to what needs you" data-tip={waiting === 1 ? '1 session needs you' : `${waiting} sessions need you`} data-keys="Ctrl+Shift+A" onClick={goToWaiting}>
           <Icon name="bell-dot" className="warn" />

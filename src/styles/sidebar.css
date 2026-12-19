@@ -190,6 +190,42 @@
   font-size: var(--fs-3);
 }
 
+.sb-sharing {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin: 0 10px 4px;
+  padding-right: 4px;
+  background: var(--warn-soft);
+  border-radius: var(--radius-md);
+}
+
+.sb-sharing .sb-alert {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  margin: 0;
+  background: transparent;
+}
+
+.sb-sharing small {
+  display: block;
+  color: var(--text-dim);
+  font-size: var(--fs-4);
+  font-weight: 400;
+}
+
+.sb-sharing .icon-btn,
+.sidebar.rail .sb-icon.sb-sharing-stop {
+  color: var(--danger);
+}
+
+.sb-sharing .icon-btn:hover:not(:disabled),
+.sidebar.rail .sb-icon.sb-sharing-stop:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 /* Something needs you: an approval, an answer. */
 .sb-alert {
   display: flex;

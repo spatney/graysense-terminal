@@ -213,10 +213,10 @@ pub enum ItemDto {
     Reasoning { text: String, done: bool },
     Tool(Box<ToolDto>),
     Permission(Box<PermissionDto>),
-    Elicit { message: String, url: Option<String>, source: Option<String>, fields: Vec<Field>, pending: bool, outcome: Option<String> },
-    Ask { question: String, choices: Vec<String>, freeform: bool, pending: bool, outcome: Option<String> },
-    Plan { summary: String, plan: Option<String>, actions: Vec<String>, recommended: String, pending: bool, outcome: Option<String> },
-    Switch { text: String, pending: bool, outcome: Option<String> },
+    Elicit { request_id: String, message: String, url: Option<String>, source: Option<String>, fields: Vec<Field>, pending: bool, outcome: Option<String> },
+    Ask { request_id: String, question: String, choices: Vec<String>, freeform: bool, pending: bool, outcome: Option<String> },
+    Plan { request_id: String, summary: String, plan: Option<String>, actions: Vec<String>, recommended: String, pending: bool, outcome: Option<String> },
+    Switch { request_id: String, text: String, pending: bool, outcome: Option<String> },
     Notice { level: &'static str, text: String },
     Subagent { name: String, description: String, done: Option<bool>, tools: u32, current: Option<String> },
     Memory { ids: Vec<u64>, text: String, learned: bool, undone: bool },
@@ -264,6 +264,7 @@ pub struct DiffDto {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionDto {
+    pub request_id: String,
     pub kind: String,
     /// "Run a command", "Edit a file", …
     pub what: String,
@@ -391,6 +392,7 @@ fn permission_dto(p: &agent::PermissionPrompt) -> PermissionDto {
         (shown.to_owned(), cut)
     });
     PermissionDto {
+        request_id: p.request_id.clone(),
         what,
         summary,
         headline,
@@ -448,6 +450,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
         }
         Item::Permission(p) => ItemDto::Permission(Box::new(permission_dto(p))),
         Item::Elicit(e) => ItemDto::Elicit {
+            request_id: e.request_id.clone(),
             message: e.message.clone(),
             url: e.url.clone(),
             source: e.source.clone(),
@@ -455,8 +458,9 @@ pub fn item_dto(item: &Item) -> ItemDto {
             pending: e.reply.is_some(),
             outcome: e.outcome.clone(),
         },
-        Item::Ask(a) => ItemDto::Ask { question: a.question.clone(), choices: a.choices.clone(), freeform: a.freeform, pending: a.reply.is_some(), outcome: a.outcome.clone() },
+        Item::Ask(a) => ItemDto::Ask { request_id: a.request_id.clone(), question: a.question.clone(), choices: a.choices.clone(), freeform: a.freeform, pending: a.reply.is_some(), outcome: a.outcome.clone() },
         Item::Plan(p) => ItemDto::Plan {
+            request_id: p.request_id.clone(),
             summary: p.summary.clone(),
             plan: p.plan.clone(),
             actions: if p.actions.is_empty() { vec!["interactive".into(), "autopilot".into()] } else { p.actions.clone() },
@@ -464,7 +468,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
             pending: p.reply.is_some(),
             outcome: p.outcome.clone(),
         },
-        Item::Switch(s) => ItemDto::Switch { text: s.text.clone(), pending: s.reply.is_some(), outcome: s.outcome.clone() },
+        Item::Switch(s) => ItemDto::Switch { request_id: s.request_id.clone(), text: s.text.clone(), pending: s.reply.is_some(), outcome: s.outcome.clone() },
         Item::Notice { level, text } => ItemDto::Notice { level: level_str(*level), text: text.clone() },
         Item::Subagent(s) => ItemDto::Subagent { name: s.name.clone(), description: s.description.clone(), done: s.done, tools: s.tools, current: s.current.clone() },
         Item::Memory { ids, text, learned, undone } => ItemDto::Memory { ids: ids.clone(), text: text.clone(), learned: *learned, undone: *undone },
@@ -511,22 +515,27 @@ pub fn fingerprint(item: &Item) -> u64 {
             c.intention.hash(&mut h);
         }
         Item::Permission(p) => {
+            p.request_id.hash(&mut h);
             p.reply.is_some().hash(&mut h);
             p.outcome.hash(&mut h);
         }
         Item::Elicit(e) => {
+            e.request_id.hash(&mut h);
             e.reply.is_some().hash(&mut h);
             e.outcome.hash(&mut h);
         }
         Item::Ask(a) => {
+            a.request_id.hash(&mut h);
             a.reply.is_some().hash(&mut h);
             a.outcome.hash(&mut h);
         }
         Item::Plan(p) => {
+            p.request_id.hash(&mut h);
             p.reply.is_some().hash(&mut h);
             p.outcome.hash(&mut h);
         }
         Item::Switch(s) => {
+            s.request_id.hash(&mut h);
             s.reply.is_some().hash(&mut h);
             s.outcome.hash(&mut h);
         }
@@ -850,6 +859,7 @@ pub struct RewindFileDto {
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RewindDto {
+    pub request_id: String,
     /// The message's place in the transcript.
     pub index: usize,
     /// "undo", "edit" or "retry".
@@ -880,6 +890,7 @@ fn rewind_dto(v: &AgentView) -> Option<RewindDto> {
     };
     let preview = r.preview.as_ref();
     Some(RewindDto {
+        request_id: r.request_id.clone(),
         index: r.index,
         then,
         model,
@@ -899,6 +910,7 @@ fn rewind_dto(v: &AgentView) -> Option<RewindDto> {
 #[serde(rename_all = "camelCase")]
 pub struct BayDto {
     pub id: BayId,
+    pub private_shell: bool,
     pub kind: &'static str,
     pub title: String,
     pub cwd: String,
@@ -1642,7 +1654,7 @@ mod tests {
 
     #[test]
     fn only_the_bays_that_changed_go_out_until_bays_come_go_or_move() {
-        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None, copy_branch: None, owner: None };
+        let bay = |id: BayId, title: &str| BayDto { id, kind: "shell", title: title.into(), cwd: "C:\\app".into(), folder: "app".into(), agent: None, shell: None, private_shell: false, copy_branch: None, owner: None };
         let mut sent = SentBays::default();
         let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two")], false);
         assert_eq!((all.map(|b| b.len()), changed.len()), (Some(2), 0));

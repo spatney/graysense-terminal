@@ -43,6 +43,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build the browser client
+        run: npm run build:remote
+
   core:
     name: Core (Windows)
     runs-on: windows-latest

@@ -67,8 +67,10 @@ impl Core {
             return Err("Wait for the agent to finish first.".into());
         }
         let (event_id, text, files) = v.rewind_point(index)?;
-        v.rewind = Some(Rewind { index, event_id: event_id.clone(), text, files, then, preview: None, running: false });
-        self.backend.send(Cmd::RewindPreview { bay, event_id });
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let latest = v.last_user_event().map(str::to_owned);
+        v.rewind = Some(Rewind { request_id: request_id.clone(), latest, index, event_id: event_id.clone(), text, files, then, preview: None, running: false });
+        self.backend.send(Cmd::RewindPreview { bay, event_id, request_id });
         Ok(())
     }
 
@@ -76,6 +78,10 @@ impl Core {
     pub(super) fn rewind_confirm(&mut self, bay: BayId, restore_files: bool, text: Option<String>) -> Result<(), String> {
         let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
         let ready = v.can_rewind();
+        if v.rewind.as_ref().is_some_and(|r| r.latest.as_deref() != v.last_user_event()
+            || !matches!(v.items.get(r.index), Some(Item::User { event_id: Some(id), .. }) if *id == r.event_id)) {
+            return Err("The conversation changed. Cancel and try again.".into());
+        }
         let r = v.rewind.as_mut().ok_or("Nothing to rewind.")?;
         if r.running {
             return Ok(());
@@ -105,9 +111,9 @@ impl Core {
     }
 
     /// The runtime said what rewinding would do to files.
-    pub(super) fn rewind_previewed(&mut self, bay: BayId, event_id: String, result: Result<RewindPreview, String>) {
+    pub(super) fn rewind_previewed(&mut self, bay: BayId, request_id: String, result: Result<RewindPreview, String>) {
         let Some(v) = self.agent_mut(bay) else { return };
-        let Some(r) = v.rewind.as_mut().filter(|r| r.event_id == event_id && r.preview.is_none()) else { return };
+        let Some(r) = v.rewind.as_mut().filter(|r| r.request_id == request_id && r.preview.is_none()) else { return };
         match result {
             Ok(preview) => {
                 // Retrying a turn that changed no files needs no confirming.

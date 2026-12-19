@@ -24,6 +24,7 @@ export type Overlay =
   | { kind: 'palette'; mode?: 'commands' | 'folders-agent' | 'folders-shell' | 'sessions' | 'tabs' }
   | { kind: 'shortcuts' }
   | { kind: 'setup' }
+  | { kind: 'remote'; bay?: BayId }
   | { kind: 'agents' }
   /** A version's notes (this one's when left out). */
   | { kind: 'whatsNew'; version?: string }
@@ -45,6 +46,23 @@ export type Overlay =
 
 export interface LocalToast extends ToastDto {
   born: number;
+}
+
+export type ShareScope = { kind: 'single'; bay: BayId } | { kind: 'workspace'; terminal: BayId | null } | { kind: 'app' };
+
+export interface Sharing {
+  scope: ShareScope;
+  devices: number | null;
+  reconnecting: boolean;
+  paused: boolean;
+  stop: () => void;
+}
+
+export interface ReviewDraft {
+  bay: BayId;
+  requestId: string;
+  text: string;
+  restore: boolean;
 }
 
 export interface DockState {
@@ -77,6 +95,8 @@ interface UiState {
   toasts: LocalToast[];
 
   overlay: Overlay | null;
+  sharing: Sharing | null;
+  reviewDraft: ReviewDraft | null;
   /** Unsent text per bay (kept when switching bays). */
   drafts: Record<BayId, string>;
   /** Session ids only, newest first; the draft itself stays in local storage until reopened. */
@@ -166,6 +186,8 @@ export const useUi = create<UiState>(() => ({
   activity: [],
   toasts: [],
   overlay: null,
+  sharing: null,
+  reviewDraft: null,
   drafts: {},
   savedDraftSessions: [],
   dock: {},
@@ -220,6 +242,9 @@ export function applyUpdate(u: UiUpdate) {
       next.bays = s.bays.map((b) => changed.get(b.id) ?? b);
     }
     if (u.missions) next.missions = u.missions;
+    if (next.bays && s.reviewDraft && !next.bays.some((b) => b.id === s.reviewDraft?.bay && b.agent?.rewind?.requestId === s.reviewDraft.requestId)) {
+      next.reviewDraft = null;
+    }
     if (u.sessions) next.sessions = u.sessions;
     if (u.memory) next.memory = u.memory;
     if (u.sync) next.sync = u.sync;

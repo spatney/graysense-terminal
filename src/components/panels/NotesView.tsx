@@ -1,4 +1,4 @@
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { openUrl } from '../../lib/platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { act, focusBay, goTo, openSession, pickFiles } from '../../lib/api';
 import { agoLong, ago, bytes, plural } from '../../lib/format';

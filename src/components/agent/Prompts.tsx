@@ -478,7 +478,7 @@ export function PromptDock({ bay, items, cwd }: { bay: number; items: (ItemDto |
   return (
     <div className={`prompt-dock${waiting.length > 1 ? ' many' : ''}`} role="region" aria-label="Waiting for you">
       {waiting.map(({ i, item }) => (
-        <div key={i} className="find-wrap" data-find={i}>
+        <div key={'requestId' in item ? item.requestId ?? i : i} className="find-wrap" data-find={i}>
           <PromptCard bay={bay} index={i} item={item} cwd={cwd} />
         </div>
       ))}

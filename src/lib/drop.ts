@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { invoke, native } from './platform';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { act, focusBay } from './api';
@@ -39,9 +38,10 @@ function overBay(position: { x: number; y: number }): BayId | null {
 /** OS file drops: onto an agent they're attached, onto a terminal their paths are typed. */
 export function useFileDrop() {
   useEffect(() => {
+    if (!native) return;
     let unlisten: (() => void) | undefined;
     let alive = true;
-    void getCurrentWebview()
+    void native.getCurrentWebview()
       .onDragDropEvent((e) => {
         const p = e.payload;
         if (p.type === 'enter' || p.type === 'over') {

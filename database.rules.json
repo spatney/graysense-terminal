@@ -1,0 +1,27 @@
+{
+  "rules": {
+    "remote": {
+      "$uid": {
+        "$room": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && $room.matches(/^[a-f0-9]{32}$/)",
+          ".write": "auth != null && auth.uid === $uid && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && $room.matches(/^[a-f0-9]{32}$/)",
+          ".validate": "newData.hasChildren(['epoch'])",
+          "epoch": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+          },
+          "peers": {
+            ".validate": "newData.hasChildren()",
+            "$peer": {
+              ".validate": "$peer.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['epoch', 'request']) && newData.child('epoch').val() === newData.parent().parent().child('epoch').val()",
+              "epoch": { ".validate": "newData.isString()" },
+              "request": { ".validate": "newData.isString() && newData.val().length <= 98304" },
+              "response": { ".validate": "newData.isString() && newData.val().length <= 524288" },
+              "$other": { ".validate": false }
+            }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

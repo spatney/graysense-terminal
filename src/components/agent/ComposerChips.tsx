@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { act, setAutoApprove, setMode } from '../../lib/api';
 import { human } from '../../lib/format';
+import { web } from '../../lib/platform';
 import { quotaStatus, requestCount, resetLabel } from '../../lib/quota';
 import { focusComposer, openOverlay, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, ModeId } from '../../lib/types';
@@ -72,11 +73,11 @@ export function ModeChip({ bay, agent }: { bay: BayDto; agent: AgentDto }) {
             </button>
           ))}
           <div className="menu-sep" />
-          <button type="button" className="mode-item" role="menuitemcheckbox" aria-checked={agent.autoApprove} onClick={() => void setAutoApprove(bay.id, !agent.autoApprove)}>
+          <button type="button" className="mode-item" role="menuitemcheckbox" disabled={web} aria-checked={agent.autoApprove} onClick={() => void setAutoApprove(bay.id, !agent.autoApprove)}>
             <Icon name="shield" />
             <b>Approve all tool calls</b>
             <span className={`toggle${agent.autoApprove ? ' on' : ''}`} aria-hidden />
-            <small>Runs commands and changes files without asking, in this session</small>
+            <small>{web ? 'Change automatic approvals on the host' : 'Runs commands and changes files without asking, in this session'}</small>
           </button>
           {agents.length > 0 && (
             <>

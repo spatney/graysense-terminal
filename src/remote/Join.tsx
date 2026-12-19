@@ -1,0 +1,121 @@
+import { beforeAuthStateChanged } from 'firebase/auth';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Icon } from '../components/Icon';
+import type { AppScreen } from './app/protocol';
+import { base, type Account } from './Account';
+import { isPrivateLink, readLink } from './pairing';
+import { type Client, joinRelay, type Screen } from './relay';
+import { Connected } from './Connected';
+
+export function Join({ account, initial = '', onActive, desktop }: {
+  account: Account;
+  initial?: string;
+  onActive?: (connected: boolean) => void;
+  desktop?: (view: AppScreen, client: Client, disconnect: () => void) => ReactNode;
+}) {
+  const [link, setLink] = useState(() => isPrivateLink(base, initial) ? initial : '');
+  const [connecting, setConnecting] = useState(false);
+  const [screen, setScreen] = useState<Screen>();
+  const [error, setError] = useState(initial && !link ? 'That link is incomplete. Copy a new private link from your PC.' : '');
+  const active = useRef<Client | null>(null);
+  const { auth, user, db } = account;
+  useEffect(() => {
+    if (!connecting) return;
+    let live = true;
+    const end = (reason: string) => {
+      if (!live) return;
+      setScreen(undefined);
+      setError(reason);
+      setConnecting(false);
+    };
+    void readLink(base, link).then((pair) => {
+      if (live) active.current = joinRelay(db, user.uid, pair, (view) => {
+        if (!live) return;
+        if (view.kind !== 'app') return setScreen(view);
+        if (!desktop) return end('Open this full-app link in a web browser.');
+        // The regular desktop frontend expects updates before command results.
+        flushSync(() => setScreen(view));
+      }, end);
+    }).catch(() => end('Couldn’t open that private link. Copy it again from your PC.'));
+    const leave = () => {
+      active.current?.close();
+      end('');
+    };
+    // Remove the device while the current account can still write its room.
+    const off = beforeAuthStateChanged(auth, (next) => {
+      if (next?.uid !== user.uid) leave();
+    });
+    window.addEventListener('pagehide', leave);
+    return () => {
+      live = false;
+      off();
+      window.removeEventListener('pagehide', leave);
+      active.current?.close();
+      active.current = null;
+    };
+  }, [connecting, link, auth, db, user.uid, desktop]);
+  const connected = !!screen;
+  useEffect(() => {
+    onActive?.(connected);
+    return () => onActive?.(false);
+  }, [connected, onActive]);
+  const disconnect = useCallback(() => {
+    active.current?.close();
+    setScreen(undefined);
+    setConnecting(false);
+  }, []);
+  if (screen && active.current) {
+    if (screen.kind === 'app') return desktop?.(screen, active.current, disconnect);
+    return <Connected screen={screen} client={active.current} disconnect={disconnect} />;
+  }
+  const ready = isPrivateLink(base, link);
+  const invalid = 'Use the full private link from Remote access on your PC.';
+  const paste = async () => {
+    try {
+      const value = await navigator.clipboard.readText();
+      if (!isPrivateLink(base, value)) return setError(invalid);
+      setLink(value.trim());
+      setError('');
+    } catch {
+      setError('Clipboard access is blocked. Paste the link into the field instead.');
+    }
+  };
+  return (
+    <form className="remote-body remote-stack remote-join" onSubmit={(e) => {
+      e.preventDefault();
+      if (!ready) return setError(invalid);
+      setError('');
+      setConnecting(true);
+    }}>
+      <h3>Connect to {desktop ? 'your PC' : 'another PC'}</h3>
+      {ready ? (
+        <>
+          <p>Use the same Google account on both devices. Only connect to a PC you trust.</p>
+          <div className={`remote-ready${error ? ' retry' : ''}`} role="status">
+            <Icon name={error ? 'link' : 'pass-filled'} /> {error ? 'Private link' : 'Private link ready'}
+            {!connecting && <button type="button" className="btn sm ghost" onClick={() => { setLink(''); setError(''); }}>Change</button>}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>On the other PC, open <b>Remote access</b> from your account menu. Choose <b>Share this PC</b>, start sharing and copy the private link.</p>
+          <div className="remote-field">
+            <label htmlFor="remote-link">Private link</label>
+            <span className="remote-paste">
+              <input id="remote-link" className="input remote-link" autoComplete="off" autoCapitalize="none" spellCheck={false} required placeholder="Paste your private link" aria-invalid={!!error}
+                value={link} onChange={(e) => { setLink(e.target.value); setError(''); }} />
+              {typeof navigator.clipboard?.readText === 'function' && <button type="button" className="btn" onClick={() => void paste()}><Icon name="clippy" /> Paste</button>}
+            </span>
+          </div>
+        </>
+      )}
+      {error && <div className="remote-error" role="alert">{error}</div>}
+      {connecting ? (
+        <div className="remote-wait" role="status"><span className="spinner sm" /> Connecting… <button type="button" className="btn" onClick={disconnect}>Cancel</button></div>
+      ) : (
+        <button type="submit" className="btn primary lg" disabled={!link.trim()}><Icon name="plug" /> {error && ready ? 'Reconnect' : 'Connect'}</button>
+      )}
+    </form>
+  );
+}

@@ -1,10 +1,12 @@
-import { createContext, memo, useContext, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { openLink } from '../lib/api';
 import { splitBlocks } from '../lib/blocks';
 import { highlight, useHighlighter } from '../lib/highlight';
-import { Icon, copyText } from './ui';
+import { Icon } from './Icon';
+
+// The browser client shares the renderer, never the desktop IPC bridge.
+export const MarkdownActions = createContext<{ openLink: (url: string) => void; copyText: (text: string) => Promise<void> } | null>(null);
 
 const LANG_NAMES: Record<string, string> = {
   ts: 'TypeScript',
@@ -40,22 +42,47 @@ const LANG_NAMES: Record<string, string> = {
 /** Inside the block of an answer that's still streaming in: its code shows plain until the block is done. */
 const Growing = createContext(false);
 
+export function CopyButton({ text }: { text: string }) {
+  const desktop = useContext(MarkdownActions);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 2400);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  const copy = async () => {
+    if (desktop) return desktop.copyText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Copy failed');
+    }
+  };
+  return (
+    <>
+      {feedback && <span role="status">{feedback}</span>}
+      <button type="button" className="icon-btn sm" aria-label="Copy" data-tip="Copy" title={desktop ? undefined : 'Copy'} onClick={() => void copy()}>
+        <Icon name="copy" />
+      </button>
+    </>
+  );
+}
+
 export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: string; maxHeight?: number }) {
   const growing = useContext(Growing);
   const ready = useHighlighter();
   const html = useMemo(() => (growing || !ready ? null : highlight(code, lang)), [code, lang, growing, ready]);
-  const [wrap, setWrap] = useState(false);
+  const [wrap, setWrap] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 600px)').matches);
   return (
     <div className="codeblock">
       <div className="codeblock-head">
-        <span>{lang ? (LANG_NAMES[lang.toLowerCase()] ?? lang) : 'Text'}</span>
+        <span className="ellipsis">{lang ? (LANG_NAMES[lang.toLowerCase()] ?? lang) : 'Text'}</span>
         <span className="grow" />
         <button type="button" className="icon-btn sm" aria-label="Wrap lines" aria-pressed={wrap} data-tip={wrap ? 'No wrap' : 'Wrap lines'} onClick={() => setWrap(!wrap)}>
           <Icon name="word-wrap" />
         </button>
-        <button type="button" className="icon-btn sm" aria-label="Copy" data-tip="Copy" onClick={() => void copyText(code)}>
-          <Icon name="copy" />
-        </button>
+        <CopyButton text={code} />
       </div>
       <pre className={`selectable hljs ${wrap ? 'wrap' : ''}`} style={maxHeight ? { maxHeight } : undefined}>
         {html != null ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{code}</code>}
@@ -65,18 +92,17 @@ export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: stri
 }
 
 const components: Components = {
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      onClick={(e) => {
+  a: function Link({ href, children }) {
+    const desktop = useContext(MarkdownActions);
+    if (!href || !/^https?:\/\//i.test(href)) return <>{children}</>;
+    if (!desktop) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    return (
+      <a href={href} data-tip={href} onClick={(e) => {
         e.preventDefault();
-        if (href) openLink(href);
-      }}
-      data-tip={href}
-    >
-      {children}
-    </a>
-  ),
+        desktop.openLink(href);
+      }}>{children}</a>
+    );
+  },
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children }) => {
     const text = String(children ?? '');

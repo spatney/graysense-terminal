@@ -17,7 +17,9 @@ import './styles/panels/settings.css';
 import './styles/panels/sync.css';
 import './styles/pages.css';
 import { App } from './App';
-import { act, connect } from './lib/api';
+import { MarkdownActions } from './components/Markdown';
+import { copyText } from './components/ui';
+import { act, connect, openLink } from './lib/api';
 import { installDrafts } from './lib/drafts';
 import { installKeyClock } from './lib/focus';
 import { focusComposer, useUi } from './lib/store';
@@ -37,7 +39,9 @@ window.addEventListener('keydown', (e) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <MarkdownActions.Provider value={{ openLink, copyText }}>
+      <App />
+    </MarkdownActions.Provider>
   </StrictMode>,
 );
 

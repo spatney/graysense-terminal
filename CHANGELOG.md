@@ -3,6 +3,24 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.14.0 — 2026-12-19
+
+- **Take Graysense with you.** Open **Remote access** next to Settings in the sidebar.
+  Sign in with Google, choose what to share, then copy a private link or show a QR code
+  to scan on your phone. Use the same Google account on both devices. Your Copilot
+  sign-in stays separate.
+- **Share one session or a workspace.** Control a single terminal or chat, or switch
+  between open chats and start new ones without moving the host’s focus. A workspace
+  can include one terminal you choose. Read Markdown, expand tool output and respond
+  to individual approval requests.
+- **Mirror the full app in a browser.** With your explicit permission, both devices
+  follow the same session, drafts, terminals and pages. Retry on another model,
+  edit a message or review file changes before undoing a turn. Incognito views,
+  sign-in screens and the Remote access dialog pause the mirror.
+- **Stay in control.** Sharing is off by default. The sidebar shows connected devices
+  and lets you revoke the link with **Stop sharing**. Only pair devices you trust:
+  a shared terminal or full app can run commands with your privileges.
+
 ## 0.13.1 — 2026-12-18
 
 - **Try changes in a separate copy.** Choose a Git project, then work directly in the project

@@ -50,6 +50,10 @@ pub enum Action {
     // agents
     /// `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it.
     Send { bay: BayId, text: String, #[serde(default)] queue: bool },
+    /// No path from the client: an open chat's folder, or the host's default.
+    RemoteNewSession { folder: Option<BayId> },
+    RemoteSend { bay: BayId, text: String },
+    RemoteReply { bay: BayId, request_id: String, reply: Reply },
     Abort { bay: BayId },
     /// Switch model, thinking effort and/or context window (one left out keeps the current one when the model offers it).
     SetModel {
@@ -98,10 +102,10 @@ pub enum Action {
     /// Rewind the conversation to the message at `index` and then `then` it: "undo" (back in the
     /// message box), "edit" (send it changed) or "retry" (send it again, on `model` if given).
     /// The user confirms with `RewindConfirm`.
-    RewindStart { bay: BayId, index: usize, then: String, #[serde(default)] model: Option<String> },
+    RewindStart { bay: BayId, index: usize, then: String, #[serde(default)] model: Option<String>, event_id: Option<String> },
     /// `text`: the changed message, when editing.
-    RewindConfirm { bay: BayId, restore_files: bool, #[serde(default)] text: Option<String> },
-    RewindCancel { bay: BayId },
+    RewindConfirm { bay: BayId, restore_files: bool, #[serde(default)] text: Option<String>, request_id: Option<String> },
+    RewindCancel { bay: BayId, request_id: Option<String> },
     /// Copy the session into a new one: up to the message at `index` (put in the copy's message
     /// box), or all of it. `worktree`: the copy works in a worktree of its own.
     Fork { bay: BayId, #[serde(default)] index: Option<usize>, #[serde(default)] worktree: bool },
@@ -243,6 +247,24 @@ pub enum Reply {
 }
 
 const READ_ALREADY: &str = "Copilot has read that message already.";
+
+// The transcript can be cleared or rewound between showing a remote prompt and
+// answering it. Bind the answer to the original one-shot sender, never a slot.
+fn remote_request(items: &[Item], id: &str, reply: &Reply) -> Result<usize, String> {
+    items
+        .iter()
+        .position(|item| match (item, reply) {
+            (Item::Permission(p), Reply::Permission { decision, .. }) => p.reply.is_some() && p.request_id == id && matches!(decision.as_str(), "once" | "reject"),
+            (Item::Ask(a), Reply::Ask { answer, freeform }) => a.reply.is_some() && a.request_id == id && if *freeform { a.freeform } else { a.choices.contains(answer) },
+            (Item::Elicit(e), Reply::Elicit { action, content }) => {
+                e.reply.is_some() && e.request_id == id && e.url.is_none() && (action == "decline" || (action == "accept" && content.as_ref().is_some_and(Value::is_object)))
+            }
+            (Item::Plan(p), Reply::Plan { .. }) => p.reply.is_some() && p.request_id == id,
+            (Item::Switch(s), Reply::Switch { choice }) => s.reply.is_some() && s.request_id == id && matches!(choice.as_str(), "yes" | "no" | "always"),
+            _ => false,
+        })
+        .ok_or_else(|| "That request is no longer waiting or can't be answered this way.".into())
+}
 
 fn mode_of(s: &str) -> Result<Mode, String> {
     Mode::parse(if s.eq_ignore_ascii_case("ask") { "interactive" } else { s }).ok_or_else(|| format!("Unknown mode “{s}”. Use ask, plan or autopilot."))
@@ -393,6 +415,38 @@ impl Core {
                 ok
             }
             Action::Send { bay, text, queue } => self.send(bay, text, !queue).map(|_| Value::Null),
+            Action::RemoteNewSession { folder } => {
+                let dir = match folder {
+                    Some(id) if self.agent(id).is_some_and(|v| !v.incognito && !v.deferred && v.worktree_busy.is_none()) => self.terminal_folder(id)?,
+                    Some(_) => return Err("That session folder is no longer available.".into()),
+                    None => self.settings.default_dir(),
+                };
+                if !dir.is_dir() {
+                    return Err("That folder is no longer available.".into());
+                }
+                // A phone starting a chat mustn't move the keyboard on the host.
+                let front = (self.focused, self.maximized);
+                let bay = self.open_agent(dir, None, None, None, false, |v| v.auto_approve.store(false, std::sync::atomic::Ordering::Relaxed));
+                if front.0.is_some() {
+                    (self.focused, self.maximized) = front;
+                }
+                self.note_overlap(bay);
+                Ok(json!(bay))
+            }
+            Action::RemoteSend { bay, text } => {
+                let v = self.agent(bay).filter(|v| !v.incognito).ok_or("That session is not available.")?;
+                if !v.attachments.is_empty() {
+                    return Err("Send or remove the attachments on the host first.".into());
+                }
+                self.send(bay, text, true)?;
+                ok
+            }
+            Action::RemoteReply { bay, request_id, reply } => {
+                let v = self.agent(bay).filter(|v| !v.incognito).ok_or("That session is not available.")?;
+                let index = remote_request(&v.items, &request_id, &reply)?;
+                self.reply(bay, index, reply)?;
+                ok
+            }
             Action::Abort { bay } => {
                 if self.agent(bay).is_some_and(|v| !v.deferred) {
                     self.backend.send(Cmd::Abort { bay });
@@ -513,9 +567,23 @@ impl Core {
                 }
                 ok
             }
-            Action::RewindStart { bay, index, then, model } => self.rewind_start(bay, index, &then, model).map(|_| Value::Null),
-            Action::RewindConfirm { bay, restore_files, text } => self.rewind_confirm(bay, restore_files, text).map(|_| Value::Null),
-            Action::RewindCancel { bay } => {
+            Action::RewindStart { bay, index, then, model, event_id } => {
+                if let Some(expected) = event_id {
+                    let v = self.agent(bay).filter(|v| !v.incognito && v.rewind.is_none()).ok_or("That session is not available.")?;
+                    if v.rewind_point(index)?.0 != expected || (then == "retry" && v.last_user_event() != Some(&expected)) {
+                        return Err("The conversation changed. Try again.".into());
+                    }
+                }
+                self.rewind_start(bay, index, &then, model)?;
+                ok
+            }
+            Action::RewindConfirm { bay, restore_files, text, request_id } => {
+                self.check_rewind(bay, request_id)?;
+                self.rewind_confirm(bay, restore_files, text)?;
+                ok
+            }
+            Action::RewindCancel { bay, request_id } => {
+                self.check_rewind(bay, request_id)?;
                 self.rewind_cancel(bay);
                 ok
             }
@@ -953,6 +1021,14 @@ impl Core {
         }
     }
 
+    fn check_rewind(&self, bay: BayId, request_id: Option<String>) -> Result<(), String> {
+        if let Some(id) = request_id
+            && !self.agent(bay).and_then(|v| v.rewind.as_ref()).is_some_and(|r| r.request_id == id) {
+            return Err("That review is no longer active.".into());
+        }
+        Ok(())
+    }
+
     fn plugin(&mut self, cmd: PluginCmd) -> Result<Value, String> {
         self.backend.send(Cmd::Plugin(cmd));
         Ok(Value::Null)
@@ -1157,5 +1233,32 @@ impl Core {
         }
         v.refresh_waiting();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{AskPrompt, PermissionPrompt};
+    use tokio::sync::oneshot;
+
+    #[test]
+    fn remote_replies_bind_to_a_live_request_and_never_grant_a_session() {
+        let mut items = vec![
+            Item::Permission(PermissionPrompt { request_id: "current".into(), raw: json!({}), reply: Some(oneshot::channel().0), outcome: None, feedback: String::new() }),
+            Item::Ask(AskPrompt { request_id: "question".into(), question: "Pick".into(), choices: vec!["A".into()], freeform: false, reply: Some(oneshot::channel().0), outcome: None }),
+        ];
+        let decide = |s: &str| Reply::Permission { decision: s.into(), feedback: None };
+        assert_eq!(remote_request(&items, "current", &decide("once")), Ok(0));
+        assert_eq!(remote_request(&items, "current", &decide("reject")), Ok(0));
+        assert!(remote_request(&items, "replaced", &decide("once")).is_err());
+        assert!(remote_request(&items, "current", &decide("session")).is_err());
+        assert!(remote_request(&items, "question", &decide("once")).is_err());
+        assert!(remote_request(&items, "question", &Reply::Ask { answer: "B".into(), freeform: true }).is_err());
+        assert_eq!(remote_request(&items, "question", &Reply::Ask { answer: "A".into(), freeform: false }), Ok(1));
+        if let Item::Permission(p) = &mut items[0] {
+            p.reply.take();
+        }
+        assert!(remote_request(&items, "current", &decide("once")).is_err());
     }
 }

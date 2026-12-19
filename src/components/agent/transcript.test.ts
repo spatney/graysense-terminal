@@ -257,6 +257,16 @@ describe('rewinding', () => {
     expect(act).toHaveBeenCalledWith({ type: 'rewindStart', bay: 1, index: 2, then: 'undo' });
   });
 
+  it('can quote either side of a conversation without posting or losing the draft', () => {
+    render(createElement(Transcript, { bay: settled(true), items, visible: true }));
+    fireEvent.click(tips('Quote in reply')[1]);
+    expect(useUi.getState().drafts[1]).toBe('> one\n\n');
+    fireEvent.click(tips('Quote in reply')[0]);
+    expect(useUi.getState().drafts[1]).toContain('> first');
+    expect(useUi.getState().drafts[1]).toContain('> one');
+    expect(act).not.toHaveBeenCalled();
+  });
+
   it('only copies a message to the message box when the conversation can’t be rewound', () => {
     render(createElement(Transcript, { bay: settled(false), items, visible: true }));
     expect(tips('Retry')).toHaveLength(0);

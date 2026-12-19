@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { native } from './platform';
 import type { ITheme } from '@xterm/xterm';
 import type { ThemeId } from './types';
 
@@ -14,7 +14,7 @@ export function cssVar(name: string): string {
 /** Switch the page's palette and paint the native title bar to match. */
 export function applyTheme(theme: ThemeId) {
   document.documentElement.dataset.theme = theme;
-  void invoke('window_theme', { caption: cssVar('--chrome'), text: cssVar('--text'), border: cssVar('--border'), dark: theme !== 'paper' }).catch(() => {});
+  if (native) void native.invoke('window_theme', { caption: cssVar('--chrome'), text: cssVar('--text'), border: cssVar('--border'), dark: theme !== 'paper' }).catch(() => {});
 }
 
 const DARK_ANSI = {

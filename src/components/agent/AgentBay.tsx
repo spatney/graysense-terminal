@@ -106,6 +106,7 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
     const sid = agent.sessionId;
     const items: MenuItem[] = [
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(bay.title) },
+      { label: 'Remote access…', icon: 'remote', disabled: agent.incognito, onSelect: () => openOverlay({ kind: 'remote', bay: bay.id }) },
       ...(sid && !agent.deferred ? [{ label: pinned ? 'Unpin' : 'Pin', icon: pinned ? 'pinned' : 'pin', onSelect: () => void act({ type: 'pinSession', id: sid, pinned: !pinned }) }] : []),
       ...besideItem(bay),
       { sep: true },
@@ -311,7 +312,7 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
           </Suspense>
         )}
       </div>
-      {agent.rewind && <RewindDialog key={`${agent.rewind.index}:${agent.rewind.then}:${agent.rewind.model ?? ''}`} bay={bay} rewind={agent.rewind} />}
+      {agent.rewind && <RewindDialog key={agent.rewind.requestId} bay={bay} rewind={agent.rewind} />}
     </InBay.Provider>
   );
 }

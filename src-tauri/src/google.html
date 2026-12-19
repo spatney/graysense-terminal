@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in to Graysense Remote</title>
+    <style>
+      :root { color-scheme: dark; --bg: #050608; --card: #0c0e10; --line: #292e33; --ink: #edf1f4; --dim: #b7bfc7; --accent: #68d8ff; }
+      @media (prefers-color-scheme: light) {
+        :root { color-scheme: light; --bg: #f0f2f8; --card: #fcfcfe; --line: #d9deea; --ink: #191d30; --dim: #424a61; --accent: #4345ba; }
+      }
+      body { margin: 0; display: grid; min-height: 100dvh; place-items: center; background: var(--bg); color: var(--ink); font: 14px/1.5 'Segoe UI', system-ui, sans-serif; }
+      main { background: var(--card); border: 1px solid var(--line); border-radius: 12px; max-width: 336px; margin: 16px; padding: 28px; }
+      strong { color: var(--accent); }
+      h1 { margin: 16px 0 6px; font-size: 22px; letter-spacing: -.02em; }
+      p { margin: 0; color: var(--dim); }
+      button { width: 100%; margin-top: 24px; background: white; color: #1f1f1f; font: 500 14px 'Segoe UI', sans-serif; height: 42px; border: 1px solid #747775; border-radius: 6px; cursor: pointer; }
+      svg { margin-right: 10px; vertical-align: -4px; }
+      button:hover { background: #f2f6fc; }
+      button:disabled { cursor: progress; opacity: .65; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <strong>Graysense Remote</strong>
+      <h1>Sign in on this PC</h1>
+      <p role="status">Connecting to Graysense...</p>
+      <button hidden>__GOOGLE_MARK__Sign in with Google</button>
+    </main>
+    <script type="module" nonce="__NONCE__">
+      const state = location.hash.slice(1);
+      history.replaceState(null, '', '/');
+      const button = document.querySelector('button');
+      const message = document.querySelector('p');
+      const finish = (heading, text) => {
+        button.hidden = true;
+        document.querySelector('h1').textContent = heading;
+        message.textContent = text;
+      };
+      const closed = () => finish('Sign-in closed', 'Start again from Remote access in Graysense.');
+      if (/^[0-9a-f]{32}$/.test(state)) {
+        const channel = new WebSocket(`ws://${location.host}/sign-in`, state);
+        channel.onclose = closed;
+        channel.onmessage = async ({ data }) => {
+          if (data === 'done') {
+            channel.onclose = null;
+            finish('Return to Graysense', 'Finish connecting in the desktop app. You can close this tab.');
+            return;
+          }
+          try {
+            const config = JSON.parse(data);
+            const { initializeApp } = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+            const firebase = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+            const app = initializeApp({ ...config, authDomain: `${config.projectId}.web.app` });
+            const auth = firebase.initializeAuth(app, { persistence: firebase.inMemoryPersistence });
+            if (config.projectId === 'demo-graysense') firebase.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+            const provider = new firebase.GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            if (channel.readyState !== WebSocket.OPEN) return;
+            message.textContent = 'Use the same Google account on both devices. Signing in does not turn on sharing.';
+            button.hidden = false;
+            button.onclick = async () => {
+              button.disabled = true;
+              try {
+                const result = await firebase.signInWithPopup(auth, provider, firebase.browserPopupRedirectResolver);
+                const id = firebase.GoogleAuthProvider.credentialFromResult(result)?.idToken;
+                await firebase.signOut(auth);
+                if (!id) throw new Error();
+                if (channel.readyState === WebSocket.OPEN) channel.send(id);
+              } catch (e) {
+                if (channel.readyState !== WebSocket.OPEN) return;
+                message.textContent = e.code === 'auth/popup-blocked' ? 'Allow pop-ups in this browser and try again.' : 'Google sign-in did not finish. Try again.';
+                button.disabled = false;
+              }
+            };
+          } catch {
+            channel.onclose = null;
+            channel.close();
+            finish('Google is unavailable', 'Check your connection, then try again in Graysense.');
+          }
+        };
+      } else closed();
+    </script>
+  </body>
+</html>

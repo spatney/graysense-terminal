@@ -1,4 +1,4 @@
-import { Channel, invoke } from '@tauri-apps/api/core';
+import { attachTerminal, invoke, native } from '../../lib/platform';
 import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -7,15 +7,17 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type IDecoration, type IMarker, Terminal } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
-import { act, closeBay, closePane, detachShell, focusBay, maximizeBay, newShell, openLink } from '../../lib/api';
+import { act, closeBay, closePane, detachShell, focusBay, maximizeBay, newShell, openLink, writeTerminal } from '../../lib/api';
 import { topBays } from '../../lib/bays';
-import { fillDraft, focusComposer, setDrawer, useUi } from '../../lib/store';
+import { fillDraft, focusComposer, openOverlay, setDrawer, toast, useUi } from '../../lib/store';
+import { registerTerminal, shellControls } from '../../remote/terminals';
 import { terminalTheme } from '../../lib/theme';
 import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
 import type { BayDto, TerminalEvent, TerminalInfo } from '../../lib/types';
 import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 import { CopyLocation } from './CopyLocation';
+import { TerminalKeys } from './TerminalKeys';
 
 const HIGH_WATER = 256 * 1024;
 const LOW_WATER = 32 * 1024;
@@ -65,6 +67,7 @@ class Session {
   private sending = false;
   private resizeTimer = 0;
   private generation = 0;
+  private unregister?: () => void;
   private hidden = false;
   disposed = false;
   /** In a session's drawer: Ctrl+J (show or hide it) goes to the app. */
@@ -227,24 +230,53 @@ class Session {
   }
 
   async start() {
+    this.unregister?.();
     const gen = ++this.generation;
     this.running = false;
+    if (!native) {
+      // A second renderer, not a second PTY. Size and lifetime belong to the host.
+      let attached = '';
+      this.unregister = attachTerminal(this.bay, (frame) => {
+        if (this.disposed || gen !== this.generation) return;
+        if (frame.generation !== attached) {
+          this.outbox = '';
+          attached = frame.generation;
+          this.onStart({ id: attached, shellId: 'remote', shellName: frame.name, cwd: this.cwd, pid: null, windowsBuild: null });
+        }
+        this.running = !frame.exited;
+        this.term.resize(frame.cols, frame.rows);
+        this.term.write(`\x1bc${frame.screen}`, () => {
+          const area = this.term.element?.parentElement;
+          const grid = area?.querySelector<HTMLElement>('.xterm-screen');
+          if (!grid || !area) return;
+          const x = grid.clientWidth * this.term.buffer.active.cursorX / frame.cols;
+          const y = grid.clientHeight * this.term.buffer.active.cursorY / frame.rows;
+          if (x < area.scrollLeft || x + 20 > area.scrollLeft + area.clientWidth) area.scrollLeft = x - area.clientWidth / 2;
+          if (y < area.scrollTop || y + 32 > area.scrollTop + area.clientHeight) area.scrollTop = y - area.clientHeight + 48;
+        });
+        if (frame.exited) this.onExit(null);
+      });
+      return;
+    }
     this.fitNow();
-    const channel = new Channel<TerminalEvent>();
+    const channel = new native.Channel<TerminalEvent>();
     channel.onmessage = (ev) => {
       if (gen !== this.generation || this.disposed) return;
       if (ev.kind === 'output') this.output(ev.data);
       else {
+        this.unregister?.();
+        this.generation++;
         this.running = false;
         this.onExit(ev.code);
       }
     };
     try {
-      const info = await invoke<TerminalInfo>('terminal_spawn', { bay: this.bay, cols: this.term.cols, rows: this.term.rows, onEvent: channel });
+      const info = await native.invoke<TerminalInfo>('terminal_spawn', { bay: this.bay, cols: this.term.cols, rows: this.term.rows, onEvent: channel });
       if (gen !== this.generation || this.disposed) return;
       if (info.windowsBuild) this.term.options.windowsPty = { backend: 'conpty', buildNumber: info.windowsBuild };
       this.onStart(info);
       this.running = true;
+      if (info.shellId !== 'copilot-login') this.unregister = registerTerminal(this.bay, this.term, { name: info.shellName, restart: () => this.restart() });
       void this.send();
     } catch (e) {
       this.term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`);
@@ -253,6 +285,10 @@ class Session {
   }
 
   restart() {
+    if (!native) {
+      void invoke('terminal_restart', { bay: this.bay }).catch((e) => toast('error', String(e)));
+      return;
+    }
     this.term.reset();
     void this.start();
   }
@@ -287,7 +323,12 @@ class Session {
       while (this.outbox && this.running) {
         const data = this.outbox;
         this.outbox = '';
-        await invoke('terminal_write', { bay: this.bay, data }).catch(() => {});
+        await writeTerminal(this.bay, data).catch((e) => {
+          if (!native) {
+            this.outbox = '';
+            toast('error', String(e));
+          }
+        });
       }
     } finally {
       this.sending = false;
@@ -295,6 +336,7 @@ class Session {
   }
 
   private resized(cols: number, rows: number) {
+    if (!native) return;
     window.clearTimeout(this.resizeTimer);
     this.resizeTimer = window.setTimeout(() => {
       if (this.running) void invoke('terminal_resize', { bay: this.bay, cols, rows }).catch(() => {});
@@ -302,6 +344,7 @@ class Session {
   }
 
   fitNow() {
+    if (!native) return;
     try {
       const el = this.term.element;
       if (el && el.offsetWidth > 0 && el.offsetHeight > 0) this.fit.fit();
@@ -391,6 +434,8 @@ class Session {
   }
 
   dispose() {
+    if (native) shellControls.delete(this.bay);
+    this.unregister?.();
     this.disposed = true;
     this.generation++;
     window.clearTimeout(this.resizeTimer);
@@ -432,6 +477,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
     let signingIn = false;
     s.onStart = ({ shellId, shellName }) => {
       signingIn = shellId === 'copilot-login';
+      setExit(null);
       setShellName(shellName);
     };
     s.onExit = (code) => {
@@ -568,8 +614,9 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       { label: 'Paste', icon: 'clippy', hint: 'Ctrl+V', onSelect: () => s.paste() },
       { label: 'Select all', icon: 'list-selection', onSelect: () => s.term.selectAll() },
       { label: 'Find', icon: 'search', hint: 'Ctrl+F', onSelect: () => setFind('') },
-      { label: 'Clear', icon: 'clear-all', onSelect: () => s.term.clear() },
+      { label: 'Clear', icon: 'clear-all', onSelect: () => native ? s.term.clear() : void invoke('terminal_clear', { bay: bay.id }).catch((e) => toast('error', String(e))) },
       { sep: true },
+      { label: 'Remote access…', icon: 'remote', onSelect: () => openOverlay({ kind: 'remote', bay: bay.id }) },
       { label: 'Restart shell', icon: 'debug-restart', onSelect: restart },
       ...(owner == null ? [{ label: 'Ask an agent here', icon: 'copilot', onSelect: () => void act({ type: 'newAgent', dir: s.cwd }) }] : []),
     ];
@@ -582,6 +629,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       anchor,
       [
         { label: 'New terminal here', icon: 'add', onSelect: () => void newShell(session.current?.cwd ?? bay.cwd) },
+        { label: 'Remote access…', icon: 'remote', onSelect: () => openOverlay({ kind: 'remote', bay: bay.id }) },
         { label: 'Restart shell', icon: 'debug-restart', onSelect: restart },
         { label: 'Reveal folder', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path: bay.cwd }) },
         ...besideItem(bay),
@@ -729,6 +777,10 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
           </div>
         )}
       </div>
+      {!native && <TerminalKeys send={(data) => {
+        session.current?.input(data);
+        session.current?.term.focus();
+      }} />}
     </>
   );
 }

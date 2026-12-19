@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { act, restartToUpdate, setSide, showSettings } from '../lib/api';
 import { agoLong, bytes, hostName, plural } from '../lib/format';
+import { web } from '../lib/platform';
 import { showSyncSettings } from '../lib/nav';
 import { type PagePerf, readPage, watchPage } from '../lib/perf';
 import { quotaStatus, requestCount, resetLabel } from '../lib/quota';
@@ -119,6 +120,7 @@ function AccountMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: () => 
   const sync = useUi((s) => s.sync);
   const update = useUi((s) => s.update);
   const learning = useUi((s) => s.memory.learning);
+  const sharing = useUi((s) => s.sharing);
   if (!app || !settings) return null;
   const run = (fn: () => unknown) => () => {
     onClose();
@@ -161,6 +163,7 @@ function AccountMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: () => 
       {update?.phase === 'downloading' && <Item icon="cloud-download" label="Downloading an update" status={`${Math.round((update.progress ?? 0) * 100)}%`} onClick={run(() => showSettings('updates'))} />}
       {s && sync && <Item icon={s.warn ? 'warning' : 'cloud'} label={sync.pending || sync.lastError ? 'GitHub sync' : 'Sync now'} status={s.text} warn={s.warn} onClick={run(() => (sync.pending || sync.lastError || sync.busy ? showSyncSettings() : act({ type: 'syncNow' })))} />}
       <Item icon="lightbulb-sparkle" label="Memory" status={memoryOn ? (learning > 0 ? 'On · learning' : 'On') : 'Off'} warn={!memoryOn} onClick={run(() => setSide('memory'))} />
+      <Item icon="remote" label="Remote access" status={web ? 'Connected' : sharing ? sharing.paused ? 'Paused' : 'Sharing' : 'Share or connect'} warn={!!sharing} onClick={run(() => openOverlay({ kind: 'remote' }))} />
       <div className="menu-sep" />
       <Item icon="settings-gear" label="Settings" hint="Ctrl+," onClick={run(() => setSide('settings'))} />
       <Item icon="keyboard" label="Keyboard shortcuts" hint="Ctrl+/" onClick={run(() => openOverlay({ kind: 'shortcuts' }))} />

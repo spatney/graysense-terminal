@@ -270,6 +270,7 @@ pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals
     if !cwd.is_dir() {
         return Err(format!("Can't start the terminal: {} is no longer a folder.", cwd.display()));
     }
+    let login = matches!(command, Some(ShellCommand::CopilotLogin));
     let command = match command {
         // Extract outside the core lock. Run the full CLI directly in the PTY, not the agent
         // runtime or a command resolved by the user's shell (which might even be WSL).
@@ -287,7 +288,11 @@ pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals
     if integrated {
         shell = crate::terminal::integration::integrate(shell, std::env::var("PROMPT").ok().as_deref());
     }
-    terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows, command }, on_event)
+    let mut info = terminals.spawn(Launch { id: terminal_id(bay), cwd, shell, cols, rows, command }, on_event)?;
+    if login {
+        info.shell_id = "copilot-login".into();
+    }
+    Ok(info)
 }
 
 /// What each path is: "file", "dir" or null (not there), for links in terminals.

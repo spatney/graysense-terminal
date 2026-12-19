@@ -4,6 +4,7 @@ mod agent;
 mod canvas;
 mod commands;
 mod engine;
+mod google;
 mod memory;
 mod missions;
 mod notify;
@@ -78,6 +79,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(summon::plugin())
+        .manage(google::BrowserLogin::default())
         .manage(terminals.clone())
         // Terminals live on the page: a page that loads again (a reload) starts its shells anew.
         .on_page_load(move |webview, payload| {
@@ -101,6 +103,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
+            google::remote_google_sign_in,
+            google::cancel_google_sign_in,
             commands::act,
             commands::search,
             commands::app_view,

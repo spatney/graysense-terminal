@@ -1,6 +1,11 @@
 /target
 /node_modules
 /dist
+/remote/dist
+/.firebase
+/.env
+/.env.*.local
+/.env.local
 /src-tauri/target
 /src-tauri/gen
 *.log

@@ -1,163 +1,28 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { act, captureNote, revealMemory } from '../../lib/api';
-import { agoLong, baseName, duration, human, plural } from '../../lib/format';
+import { agoLong, baseName, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
 import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, setDock, useUi } from '../../lib/store';
-import type { AgentDto, AssistantItem, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
+import type { AgentDto, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
 import { filesChanged, missingFrom } from './diff';
-import { DiffView, Stats } from './DiffView';
+import { DiffView } from './DiffView';
 import { FilesChanged } from './FilesChanged';
-import { findHits, matcher, paint, rangesIn, reveal, stepRow } from './find';
-import { isPrompt } from './Prompts';
+import { findHits, matcher, paint, rangesIn, reveal } from './find';
+import { type AgentTurn, group } from './turns';
+import { FindReveal, Notice, Well, WorkLog } from './WorkLog';
 
-// ------------------------------------------------------------------ grouping
+export { type Block, group } from './turns';
 
-type Part = {
-  t: 'step' | 'note' | 'prompt' | 'notice' | 'memory';
-  i: number;
-  item: ItemDto;
-  /** How many times a notice came in a row (it shows once, counted). */
-  n?: number;
-};
-
-interface AgentTurn {
-  kind: 'agent';
-  key: string;
-  parts: Part[];
-  /** Canvas instances this turn opened; link only to ones still available in this session. */
-  canvasIds?: string[];
-  answer: { i: number; item: AssistantItem } | null;
-  live: boolean;
-  /** How long the agent worked on the message before it (ms), when known. */
-  took: number | null;
-  /** The tokens its model calls used, in and out. */
-  tokens: number;
-}
-
-interface UserTurn {
-  kind: 'user';
-  key: string;
-  i: number;
-  item: UserItem;
-}
-
-export type Block = AgentTurn | UserTurn;
-
-/** The step a find is on: its work log opens, and so does the step when the match is inside it. */
-const FindReveal = createContext<{ i: number; detail: boolean } | null>(null);
 const AvailableCanvases = createContext<CanvasDto[]>([]);
 
-/** Fold a transcript into turns: your message, then the agent's steps, prompts and answer. */
-export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): Block[] {
-  const blocks: Block[] = [];
-  let cur: AgentTurn | null = null;
-  let took: number | null = null;
-  let tokens = 0;
-  const turn = (i: number): AgentTurn => {
-    if (!cur) {
-      cur = { kind: 'agent', key: `a${i}`, parts: [], answer: null, live: false, took, tokens };
-      blocks.push(cur);
-    }
-    return cur;
-  };
-  // Text the agent wrote before more steps followed is narration, not the answer.
-  const narrate = (t: AgentTurn) => {
-    if (t.answer) {
-      t.parts.push({ t: 'note', i: t.answer.i, item: t.answer.item });
-      t.answer = null;
-    }
-  };
-  items.forEach((item, i) => {
-    if (item.type === 'user') {
-      blocks.push({ kind: 'user', key: `u${i}`, i, item });
-      cur = null;
-      took = item.took ?? null;
-      tokens = item.tokens ?? 0;
-      return;
-    }
-    const t = turn(i);
-    switch (item.type) {
-      case 'assistant':
-        if (!item.text.trim()) return;
-        narrate(t);
-        t.answer = { i, item };
-        return;
-      case 'reasoning':
-        if (!showReasoning || !item.text.trim()) return;
-        narrate(t);
-        t.parts.push({ t: 'step', i, item });
-        return;
-      case 'tool':
-      case 'subagent':
-        narrate(t);
-        t.parts.push({ t: 'step', i, item });
-        if (item.type === 'tool' && item.name === 'open_canvas' && item.state !== 'failed' && typeof item.args?.instanceId === 'string') {
-          (t.canvasIds ??= []).push(item.args.instanceId);
-        }
-        return;
-      case 'notice': {
-        // A long turn can compact its context several times: a notice that comes again is counted, not repeated.
-        const prev = t.parts.findLast((p) => p.t === 'notice');
-        if (prev?.item.type === 'notice' && prev.item.text === item.text && prev.item.level === item.level) prev.n = (prev.n ?? 1) + 1;
-        else t.parts.push({ t: 'notice', i, item });
-        return;
-      }
-      case 'memory':
-      case 'recall':
-        t.parts.push({ t: 'memory', i, item });
-        return;
-      default:
-        if (isPrompt(item)) {
-          // An approval that went through is the step itself; only a denial is worth a row.
-          if (item.type === 'permission' && !item.pending && item.outcome !== 'denied') return;
-          narrate(t);
-          t.parts.push({ t: item.pending ? 'prompt' : 'step', i, item });
-        }
-    }
-  });
-  const last = blocks[blocks.length - 1];
-  if (busy) {
-    if (last?.kind === 'agent') last.live = true;
-    else blocks.push({ kind: 'agent', key: `a${items.length}`, parts: [], answer: null, live: true, took: null, tokens });
-  }
-  return blocks;
-}
-
 // ------------------------------------------------------------------ small parts
-
-/** Re-render every second while `on`. */
-function useNow(on: boolean): number {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [on]);
-  return now;
-}
-
-const FAMILY_ICON: Record<ToolDto['family'], string> = {
-  read: 'eye',
-  edit: 'edit',
-  create: 'new-file',
-  shell: 'terminal',
-  search: 'search',
-  web: 'globe',
-  task: 'hubot',
-  canvas: 'layout',
-  memory: 'lightbulb-sparkle',
-  skill: 'mortar-board',
-  sql: 'database',
-  graysense: 'settings-gear',
-  other: 'tools',
-};
 
 /** old → new as removed and added lines (before the edit reports its diff). */
 function Diff({ before, after }: { before: string; after: string }) {
@@ -177,23 +42,6 @@ function Diff({ before, after }: { before: string; after: string }) {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-function Well({ title, text, cmd, actions }: { title?: string; text: string; cmd?: boolean; actions?: React.ReactNode }) {
-  return (
-    <div className="well">
-      {(title || actions) && (
-        <div className="well-head">
-          <span className="ellipsis grow">{title}</span>
-          {actions}
-          <button type="button" className="icon-btn sm" aria-label="Copy" data-tip="Copy" onClick={() => void copyText(text)}>
-            <Icon name="copy" />
-          </button>
-        </div>
-      )}
-      <pre className={cmd ? 'cmd' : ''}>{text}</pre>
     </div>
   );
 }
@@ -272,210 +120,6 @@ function ToolDetail({ tool, cwd }: { tool: ToolDto; cwd: string | null }) {
   if (chips.length) blocks.push(<FileChips key="files" files={chips} />);
   if (!blocks.length) blocks.push(<div key="none" className="faint no-find">No details.</div>);
   return <div className="step-detail">{blocks}</div>;
-}
-
-function Step({ part, now, cwd }: { part: Part; now: number; cwd: string | null }) {
-  const [userOpen, setOpen] = useState(false);
-  const found = useContext(FindReveal);
-  const revealed = found?.i === part.i && found.detail;
-  useEffect(() => {
-    if (revealed) setOpen(true);
-  }, [revealed]);
-  const open = userOpen || revealed;
-  const it = part.item;
-  if (part.t === 'note' && it.type === 'assistant') {
-    return (
-      <div className="worklog-note" data-find={part.i}>
-        <Markdown text={it.text} streaming={!it.done} />
-      </div>
-    );
-  }
-  const { label, target } = stepRow(it);
-  // What the agent thought, or a subagent's task, reads as words; paths and commands as code.
-  const prose = it.type === 'reasoning' || it.type === 'subagent';
-  let icon = 'circle-small';
-  let meta: string | null = null;
-  let metaTip: string | undefined;
-  let stats: React.ReactNode = null;
-  let state: 'running' | 'ok' | 'failed' = 'ok';
-  let detail: React.ReactNode = null;
-  let sub: React.ReactNode = null;
-  switch (it.type) {
-    case 'tool':
-      icon = FAMILY_ICON[it.family];
-      state = it.state;
-      meta = it.state === 'running' ? duration(now - it.started) : it.state === 'failed' ? 'failed' : it.elapsed != null && it.elapsed >= 1 ? duration(it.elapsed * 1000) : null;
-      if (it.diff) stats = <Stats added={it.diff.added} removed={it.diff.removed} />;
-      detail = <ToolDetail tool={it} cwd={cwd} />;
-      break;
-    case 'reasoning':
-      icon = 'lightbulb';
-      state = it.done ? 'ok' : 'running';
-      detail = (
-        <div className="step-detail">
-          <Markdown className="worklog-note" text={it.text} streaming={!it.done} />
-        </div>
-      );
-      break;
-    case 'subagent':
-      icon = 'hubot';
-      state = it.done == null ? 'running' : it.done ? 'ok' : 'failed';
-      meta = plural(it.tools, 'step');
-      if (it.done == null && it.current) sub = <div className="step-sub mono ellipsis">{it.current}</div>;
-      break;
-    case 'permission':
-      icon = 'shield';
-      meta = it.outcome;
-      state = it.outcome === 'denied' ? 'failed' : 'ok';
-      break;
-    case 'ask':
-      icon = 'question';
-      meta = it.outcome;
-      metaTip = it.outcome ?? undefined;
-      break;
-    case 'elicit':
-      icon = 'edit';
-      meta = it.outcome;
-      metaTip = it.outcome ?? undefined;
-      break;
-    case 'plan':
-      icon = 'checklist';
-      meta = it.outcome;
-      detail = (
-        <div className="step-detail">
-          <Markdown className="worklog-note" text={it.plan ?? it.summary} />
-        </div>
-      );
-      break;
-    case 'switch':
-      icon = 'arrow-swap';
-      meta = it.outcome;
-      break;
-  }
-  return (
-    <div className={`step ${state} ${open ? 'open' : ''}`} data-find={part.i}>
-      <button type="button" className="step-row" onClick={() => detail && setOpen(!open)} aria-expanded={detail ? open : undefined}>
-        <span className="step-ico">{state === 'running' ? <span className="spinner sm" /> : <Icon name={state === 'failed' ? 'error' : icon} />}</span>
-        <span className="step-label">{label}</span>
-        {target && <span className={`step-target${prose ? ' prose' : ''}`}>{target}</span>}
-        {stats}
-        {meta && <span className="step-meta" data-tip={metaTip}>{meta}</span>}
-        {detail && <Icon name="chevron-right" className="step-caret" />}
-      </button>
-      {sub}
-      {open && detail}
-    </div>
-  );
-}
-
-function kinds(steps: Part[]): { icon: string; n: number; tip: string }[] {
-  const count = (f: (it: ItemDto) => boolean) => steps.filter((p) => f(p.item)).length;
-  const out = [
-    { icon: 'edit', n: count((it) => it.type === 'tool' && (it.family === 'edit' || it.family === 'create')), tip: 'files changed' },
-    { icon: 'terminal', n: count((it) => it.type === 'tool' && it.family === 'shell'), tip: 'commands' },
-    { icon: 'eye', n: count((it) => it.type === 'tool' && (it.family === 'read' || it.family === 'search')), tip: 'reads and searches' },
-    { icon: 'globe', n: count((it) => it.type === 'tool' && it.family === 'web'), tip: 'web' },
-    { icon: 'hubot', n: count((it) => it.type === 'subagent'), tip: 'subagents' },
-  ];
-  return out.filter((k) => k.n > 0);
-}
-
-/** What a prompt waiting for you says on the timeline. */
-const WAITING: Partial<Record<ItemDto['type'], { icon: string; meta: string }>> = {
-  permission: { icon: 'shield', meta: 'Waiting for your approval' },
-  ask: { icon: 'question', meta: 'Waiting for your answer' },
-  elicit: { icon: 'edit', meta: 'Waiting for your answer' },
-  plan: { icon: 'checklist', meta: 'Waiting for your review' },
-  switch: { icon: 'arrow-swap', meta: 'Waiting for you' },
-};
-
-/** A prompt waiting for you, where it came in the work: it sits above the message box, and this goes to it. */
-function WaitingStep({ bay, part }: { bay: number; part: Part }) {
-  const it = part.item;
-  const row = stepRow(it);
-  const [label, target] = it.type === 'permission' ? [it.what || row.label, it.command ?? it.fileName ?? it.url ?? it.paths[0] ?? (it.what ? it.summary : null)] : [row.label, row.target];
-  const w = WAITING[it.type] ?? { icon: 'bell', meta: 'Waiting for you' };
-  return (
-    <div className="step waiting">
-      <button type="button" className="step-row" data-tip="Go to it" onClick={() => revealPrompt(bay, part.i)}>
-        <span className="step-ico">
-          <Icon name={w.icon} />
-        </span>
-        <span className="step-label">{label}</span>
-        {target && <span className="step-target">{target}</span>}
-        <span className="step-meta">{w.meta}</span>
-      </button>
-    </div>
-  );
-}
-
-function WorkLog({ bay, turn, agent, now, cwd }: { bay: number; turn: AgentTurn; agent: AgentDto | null; now: number; cwd: string | null }) {
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const [all, setAll] = useState(false);
-  const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note' || p.t === 'prompt');
-  const found = useContext(FindReveal);
-  const revealed = found != null && steps.some((p) => p.i === found.i);
-  useEffect(() => {
-    if (!revealed) return;
-    setUserOpen(true);
-    setAll(true);
-  }, [revealed]);
-  if (!steps.length && !turn.live) return null;
-  const open = revealed || (userOpen ?? turn.live);
-  const tools = steps.map((p) => p.item).filter((it): it is ToolDto => it.type === 'tool');
-  const startedAt = tools.length ? Math.min(...tools.map((t) => t.started)) : null;
-  const endedAt = tools.length ? Math.max(...tools.map((t) => t.started + (t.elapsed ?? 0) * 1000)) : null;
-  const running = [...tools].reverse().find((t) => t.state === 'running');
-  const waiting = turn.live && !!agent?.status.attention;
-  // A tool's status names the tool ("Running powershell"); its step says it better.
-  const phase = agent && agent.status.kind !== 'tool' ? agent.status.label : 'Working';
-  const title = waiting
-    ? 'Waiting for you'
-    : turn.live
-    ? // Open, the running step shows below: the head says what the turn is about.
-      open
-      ? (agent?.intent ?? phase)
-      : (running?.label ?? agent?.intent ?? phase)
-    : turn.took != null && turn.took > 1500
-      ? `Worked for ${duration(turn.took)}`
-      : startedAt && endedAt && endedAt - startedAt > 1500
-        ? `Worked for ${duration(endedAt - startedAt)}`
-        : 'Worked';
-  const n = steps.filter((p) => p.t === 'step').length;
-  const LIMIT = 8;
-  const shown = open && !all && !revealed && turn.live && steps.length > LIMIT ? steps.slice(-LIMIT) : steps;
-  return (
-    <div className={`worklog ${turn.live ? 'live' : ''} ${open ? 'open' : ''}`}>
-      <button type="button" className="worklog-head" onClick={() => setUserOpen(!open)} aria-expanded={open}>
-        {waiting ? <Icon name="debug-pause" className="worklog-wait" /> : turn.live ? <span className="spinner sm" /> : <Icon name="pass" />}
-        <span className={`worklog-title ${turn.live && !waiting ? 'shimmer' : ''}`}>{title}</span>
-        {turn.live && agent?.busySince && <span className="live-time">{duration(now - agent.busySince)}</span>}
-        {n > 0 && <span className="worklog-count">{plural(n, 'step')}</span>}
-        {turn.tokens > 0 && <span className="worklog-count" data-tip="Tokens its model calls used, in and out">{human(turn.tokens)} tokens</span>}
-        {!turn.live && (
-          <span className="worklog-kinds">
-            {kinds(steps).map((k) => (
-              <span key={k.icon} data-tip={`${k.n} ${k.tip}`}>
-                <Icon name={k.icon} />
-                {k.n}
-              </span>
-            ))}
-          </span>
-        )}
-        {n > 0 && <Icon name="chevron-right" className="worklog-caret" />}
-      </button>
-      {open && steps.length > 0 && (
-        <div className="worklog-body">
-          {shown.length < steps.length && (
-            <button type="button" className="worklog-earlier" onClick={() => setAll(true)}>
-              Show {plural(steps.length - shown.length, 'earlier step')}
-            </button>
-          )}
-          {shown.map((p) => (p.t === 'prompt' ? <WaitingStep key={p.i} bay={bay} part={p} /> : <Step key={p.i} part={p} now={now} cwd={cwd} />))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function RecallChip({ item }: { item: RecallItem }) {
@@ -583,17 +227,6 @@ function MemoryChip({ bay, i, item }: { bay: number; i: number; item: MemoryItem
   );
 }
 
-function Notice({ item, count = 1, find }: { item: NoticeItem; count?: number; find?: number }) {
-  const icon = { info: 'info', ok: 'pass', warn: 'warning', error: 'error' }[item.level];
-  return (
-    <div className={`notice ${item.level} selectable`} data-find={find}>
-      <Icon name={icon} />
-      <span>{item.text}</span>
-      {count > 1 && <span className="notice-count">×{count}</span>}
-    </div>
-  );
-}
-
 interface AgentTurnProps {
   bayId: number;
   turn: AgentTurn;
@@ -627,8 +260,16 @@ const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
   a.turn.parts.length === b.turn.parts.length &&
   a.turn.parts.every((p, i) => p.item === b.turn.parts[i].item && p.t === b.turn.parts[i].t && p.n === b.turn.parts[i].n);
 
+function QuoteMessage({ bay, text }: { bay: number; text: string }) {
+  return (
+    <button type="button" className="icon-btn sm" data-tip="Quote in reply" aria-label="Quote in reply"
+      onClick={() => fillDraft(bay, quoteFor(text, false) + (useUi.getState().drafts[bay]?.trim() ? '' : '\n\n'))}>
+      <Icon name="quote" />
+    </button>
+  );
+}
+
 const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, last, fresh }: AgentTurnProps) {
-  const now = useNow(turn.live);
   const notices = turn.parts.filter((p) => p.t === 'notice');
   const memories = turn.parts.filter((p) => p.t === 'memory');
   const answer = turn.answer;
@@ -646,7 +287,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
   // Prompts waiting for you show above the message box (PromptDock); the work log marks where they came.
   return (
     <div className={`turn${last ? ' turn--last' : ''}${fresh ? ' turn--new' : ''}`}>
-      <WorkLog bay={bayId} turn={turn} agent={agent} now={now} cwd={cwd} />
+      <WorkLog turn={turn} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)} />
       {answer && (
         <div className="answer" data-find={answer.i}>
           <Answer text={answer.item.text} done={answer.item.done} />
@@ -668,6 +309,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
               <button type="button" className="icon-btn sm" data-tip="Copy" aria-label="Copy" onClick={() => void copyText(answer.item.text)}>
                 <Icon name="copy" />
               </button>
+              <QuoteMessage bay={bayId} text={answer.item.text} />
               <button type="button" className="icon-btn sm" data-tip="Save to notes" aria-label="Save to notes" onClick={() => captureNote({ text: answer.item.text, session: sessionId, title: sessionTitle })}>
                 <Icon name="bookmark" />
               </button>
@@ -781,6 +423,7 @@ const UserTurnView = memo(function UserTurnView({
         <button type="button" className="icon-btn sm" data-tip="Copy" aria-label="Copy" onClick={() => void copyText(it.text)}>
           <Icon name="copy" />
         </button>
+        <QuoteMessage bay={bayId} text={it.text} />
         <button
           type="button"
           className="icon-btn sm"

@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { native } from './lib/platform';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { MissionDragGhost, preloadRest } from './components/lazy';
 import { Overlays } from './components/Overlays';
@@ -48,7 +47,7 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (zoom) void getCurrentWebview().setZoom(zoom).catch(() => {});
+    if (zoom && native) void native.getCurrentWebview().setZoom(zoom).catch(() => {});
   }, [zoom]);
 
   // Going somewhere, or the window growing, puts the peeking sidebar away.
@@ -60,7 +59,7 @@ export function App() {
     // Show the window once the first real frame is on screen, then load the rest of the app.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        void invoke('window_reveal', { background: cssVar('--bg') }).catch(() => {});
+        if (native) void native.invoke('window_reveal', { background: cssVar('--bg') }).catch(() => {});
         preloadRest();
       }),
     );

@@ -1,0 +1,69 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { loadHighlighter } from '../lib/highlight';
+import { Connected } from './Connected';
+import { RemoteAgent } from './RemoteAgent';
+import type { Screen } from './relay';
+
+const chat: Extract<Screen, { kind: 'agent' }> = {
+  kind: 'agent', title: 'My chat', status: 'Ready', autoApprove: false,
+  messages: [{ role: 'user', text: 'Show **this**' }, { role: 'assistant', text: '### Result\n\n**Done** [Docs](https://example.org)\n\n|name|value|\n|-|-|\n|x|1|\n\n```ts\nconst x = 1;\n```' }],
+};
+const client = { send: vi.fn(async () => {}), close: vi.fn() };
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+it('formats older hosts’ replies, keeps input literal, and never embeds remote images or local links', async () => {
+  await loadHighlighter();
+  const view = { ...chat, messages: [...chat.messages, { role: 'assistant' as const, text: '![icon](https://example.org/logo.png) [path](file:///private) <iframe></iframe>' }] };
+  const { container } = render(<RemoteAgent view={view} client={client} message="" setMessage={vi.fn()} />);
+  expect(screen.getByText('Show **this**')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Result' })).toBeTruthy();
+  expect(screen.getByRole('table').textContent).toContain('value');
+  expect(container.querySelector('.hljs-keyword')?.textContent).toBe('const');
+  const link = screen.getByRole('link');
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toContain('noreferrer');
+  expect(container.querySelector('img, iframe')).toBeNull();
+});
+
+it('shows live thinking, expandable tool output and the exact approval independently of Markdown', () => {
+  const view: typeof chat = {
+    ...chat,
+    messages: [{ role: 'assistant', text: '', work: { live: true, took: null, tokens: 0, parts: [
+      { i: 1, t: 'step', item: { type: 'reasoning', text: '**Reading** the project', done: false } },
+      { i: 2, t: 'step', item: { type: 'tool', family: 'shell', state: 'ok', label: 'Run tests', target: null, started: 0, elapsed: 1, diff: null, command: 'npm test', output: 'All passed' } },
+    ] } }],
+    request: { type: 'permission', id: 'choice', what: 'Run', details: 'echo **literal**', warning: null },
+  };
+  render(<RemoteAgent view={view} client={client} message="" setMessage={vi.fn()} />);
+  expect(screen.getByText('Reading').tagName).toBe('STRONG');
+  fireEvent.click(screen.getByRole('button', { name: /Run tests/ }));
+  expect(screen.getByText('npm test')).toBeTruthy();
+  expect(screen.getByText('All passed')).toBeTruthy();
+  expect(screen.getByText('echo **literal**').tagName).toBe('PRE');
+  expect(client.send).not.toHaveBeenCalled();
+});
+
+it('routes the controls to the displayed chat, keeping drafts separate when moving between sessions', async () => {
+  const tabs = [1, 2].map((id) => ({ id, kind: 'agent' as const, title: `Chat ${id}`, folder: 'repo', state: 'idle', status: 'Ready' }));
+  const workspace = { active: 1, tabs, folders: [{ id: null, label: 'Default' }, { id: 2, label: 'Other' }] };
+  const controls = { model: 'quick', effort: 'low', models: [{ id: 'quick', name: 'Quick', efforts: ['low', 'high'], defaultEffort: 'low', multiplier: 1 }], canStop: true };
+  const show = (active: number) => <Connected screen={{ ...chat, workspace: { ...workspace, active }, controls }} client={client} disconnect={vi.fn()} />;
+  const { rerender } = render(show(1));
+  const draft = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Copilot' });
+  fireEvent.change(await screen.findByLabelText('Message Copilot'), { target: { value: 'Only for chat 1' } });
+  const nav = within(screen.getByRole('complementary'));
+  fireEvent.click(nav.getByText('Chat 2'));
+  expect(client.send).toHaveBeenCalledWith({ type: 'select', id: 2, target: 1 });
+  rerender(show(2));
+  expect(draft().value).toBe('');
+  await vi.waitFor(() => expect(nav.getByRole<HTMLButtonElement>('button', { name: 'New session' }).disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Thinking effort'), { target: { value: 'high' } });
+  expect(client.send).toHaveBeenCalledWith({ type: 'model', model: 'quick', effort: 'high', target: 2 });
+  rerender(show(1));
+  expect(draft().value).toBe('Only for chat 1');
+});

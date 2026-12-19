@@ -29,11 +29,10 @@ export const ProjectCopies = lazy(() => load.copies().then((m) => ({ default: m.
 
 /** Load the rest of the app while nothing else is going on. */
 export function preloadRest() {
-  window.requestIdleCallback(
-    () => {
-      for (const l of Object.values(load)) void l().catch(() => {});
-      void loadHighlighter();
-    },
-    { timeout: 4000 },
-  );
+  const preload = () => {
+    for (const l of Object.values(load)) void l().catch(() => {});
+    void loadHighlighter();
+  };
+  if (window.requestIdleCallback) window.requestIdleCallback(preload, { timeout: 4000 });
+  else window.setTimeout(preload, 500);
 }

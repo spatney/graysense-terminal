@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { native } from '../../lib/platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { act, attachTo, listDir, openLink, readText } from '../../lib/api';
 import { ago, baseName, bytes } from '../../lib/format';
@@ -247,7 +246,11 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
   const version = useUi((s) => s.app?.version ?? '0');
 
   useEffect(() => {
-    invoke<AppViewData>('app_view', { view })
+    if (!native) {
+      setFailed('Interactive MCP apps are available on the host.');
+      return;
+    }
+    native.invoke<AppViewData>('app_view', { view })
       .then(setApp)
       .catch((e) => setFailed(String(e)));
   }, [view]);
@@ -325,7 +328,8 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
     };
     window.addEventListener('message', onMessage);
     let unlisten: (() => void) | undefined;
-    void listen<{ view: number; message: unknown }>('app-reply', (e) => {
+    if (!native) return;
+    void native.listen<{ view: number; message: unknown }>('app-reply', (e) => {
       if (e.payload.view === view) post(e.payload.message);
     }).then((u) => (unlisten = u));
     return () => {

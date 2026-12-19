@@ -192,7 +192,7 @@ pub enum Cmd {
     /// Run the memory curator over a conversation excerpt (already formatted).
     Learn { bay: BayId, model: Option<String>, message: String },
     /// Ask what rewinding the conversation to a `user.message` event would do to files.
-    RewindPreview { bay: BayId, event_id: String },
+    RewindPreview { bay: BayId, event_id: String, request_id: String },
     /// Rewind the conversation to a `user.message` event (dropping it and everything after it),
     /// putting the files the dropped turns changed back as they were too when `restore_files`.
     Rewind { bay: BayId, event_id: String, restore_files: bool },
@@ -576,7 +576,7 @@ pub enum Evt {
     /// The model finished comparing memories for tidying (raw JSON text, or an error).
     Tidied { job: u64, result: Result<String, String> },
     /// What rewinding the conversation to `event_id` would do to files.
-    RewindPreview { bay: BayId, event_id: String, result: Result<super::RewindPreview, String> },
+    RewindPreview { bay: BayId, request_id: String, result: Result<super::RewindPreview, String> },
     /// The runtime rewound the conversation to `event_id` (or didn't: see the report).
     Rewound { bay: BayId, event_id: String, result: Result<super::RewindReport, String> },
     /// A session was copied into a new one (its id), or couldn't be.
@@ -684,8 +684,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                 const OFFLINE: &str = "This agent session is not connected.";
                 if starting.contains(&bay) {
                     parked.entry(bay).or_default().push(cmd);
-                } else if let Cmd::RewindPreview { event_id, .. } = cmd {
-                    ui.send(Evt::RewindPreview { bay, event_id, result: Err(OFFLINE.into()) });
+                } else if let Cmd::RewindPreview { request_id, .. } = cmd {
+                    ui.send(Evt::RewindPreview { bay, request_id, result: Err(OFFLINE.into()) });
                 } else if let Cmd::Rewind { event_id, .. } = cmd {
                     ui.send(Evt::Rewound { bay, event_id, result: Err(OFFLINE.into()) });
                 } else if !matches!(cmd, Cmd::Close { .. } | Cmd::SessionCost { .. } | Cmd::Resync { .. }) {
@@ -1114,13 +1114,13 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                     ui.send(Evt::Tidied { job, result });
                 });
             }
-            Cmd::RewindPreview { bay, event_id } => {
+            Cmd::RewindPreview { bay, event_id, request_id } => {
                 let s = sessions[&bay].clone();
                 let ui = ui.clone();
                 tokio::spawn(async move {
-                    let req = HistoryPreviewRewindRequest { event_id: event_id.clone() };
+                    let req = HistoryPreviewRewindRequest { event_id };
                     let result = s.rpc().history().preview_rewind(req).await.map(rewind_preview).map_err(|e| e.to_string());
-                    ui.send(Evt::RewindPreview { bay, event_id, result });
+                    ui.send(Evt::RewindPreview { bay, request_id, result });
                 });
             }
             Cmd::Rewind { bay, event_id, restore_files } => {
@@ -1767,7 +1767,8 @@ impl PermissionHandler for Bridge {
             return PermissionResult::approve_once();
         }
         let (tx, rx) = oneshot::channel();
-        self.ui.send(Evt::Permission { bay: self.bay, prompt: PermissionPrompt { raw: raw.clone(), reply: Some(tx), outcome: None, feedback: String::new() } });
+        let prompt = PermissionPrompt { request_id: uuid::Uuid::new_v4().to_string(), raw: raw.clone(), reply: Some(tx), outcome: None, feedback: String::new() };
+        self.ui.send(Evt::Permission { bay: self.bay, prompt });
         match rx.await {
             Ok(PermDecision::Once) => approved_once(),
             Ok(PermDecision::Session) => session_decision(&raw).unwrap_or_else(approved_once),
@@ -1783,6 +1784,7 @@ impl ElicitationHandler for Bridge {
         let (tx, rx) = oneshot::channel();
         let url = if request.mode == Some(ElicitationMode::Url) { request.url.clone() } else { None };
         let prompt = ElicitPrompt {
+            request_id: uuid::Uuid::new_v4().to_string(),
             form: forms::FormState::new(request.requested_schema.as_ref()),
             message: request.message,
             url,
@@ -1799,7 +1801,7 @@ impl ElicitationHandler for Bridge {
 impl UserInputHandler for Bridge {
     async fn handle(&self, _sid: SessionId, _rid: Option<RequestId>, question: String, choices: Option<Vec<String>>, allow_freeform: Option<bool>) -> Option<UserInputResponse> {
         let (tx, rx) = oneshot::channel();
-        let prompt = AskPrompt { question, choices: choices.unwrap_or_default(), freeform: allow_freeform.unwrap_or(true), reply: Some(tx), outcome: None };
+        let prompt = AskPrompt { request_id: uuid::Uuid::new_v4().to_string(), question, choices: choices.unwrap_or_default(), freeform: allow_freeform.unwrap_or(true), reply: Some(tx), outcome: None };
         self.ui.send(Evt::Ask { bay: self.bay, prompt });
         rx.await.ok().flatten().map(|(answer, was_freeform)| UserInputResponse { answer, was_freeform })
     }
@@ -1809,7 +1811,7 @@ impl UserInputHandler for Bridge {
 impl ExitPlanModeHandler for Bridge {
     async fn handle(&self, _sid: SessionId, _rid: Option<RequestId>, data: ExitPlanModeData) -> ExitPlanModeResult {
         let (tx, rx) = oneshot::channel();
-        let prompt = PlanPrompt { summary: data.summary, plan: data.plan_content, actions: data.actions, recommended: data.recommended_action, reply: Some(tx), outcome: None };
+        let prompt = PlanPrompt { request_id: uuid::Uuid::new_v4().to_string(), summary: data.summary, plan: data.plan_content, actions: data.actions, recommended: data.recommended_action, reply: Some(tx), outcome: None };
         self.ui.send(Evt::Plan { bay: self.bay, prompt });
         rx.await.unwrap_or(ExitPlanModeResult { approved: false, selected_action: None, feedback: Some("Dismissed".into()) })
     }
@@ -1827,7 +1829,7 @@ impl AutoModeSwitchHandler for Bridge {
             text.push_str(&format!(", retry in {:.0}s", secs));
         }
         text.push_str(". Switch to Auto so the agent can keep working?");
-        self.ui.send(Evt::Switch { bay: self.bay, prompt: SwitchPrompt { text, reply: Some(tx), outcome: None } });
+        self.ui.send(Evt::Switch { bay: self.bay, prompt: SwitchPrompt { request_id: uuid::Uuid::new_v4().to_string(), text, reply: Some(tx), outcome: None } });
         rx.await.unwrap_or(AutoModeSwitchResponse::No)
     }
 }

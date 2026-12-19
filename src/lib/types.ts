@@ -212,6 +212,7 @@ export interface RewindFileDto {
 }
 
 export interface RewindDto {
+  requestId: string;
   /** The message's place in the transcript. */
   index: number;
   /** Undo: back in the message box. Edit: sent changed. Retry: sent again (on `model` if set). */
@@ -243,6 +244,7 @@ export interface QueuedMessage {
 
 export interface BayDto {
   id: BayId;
+  privateShell?: boolean;
   kind: 'agent' | 'shell';
   title: string;
   cwd: string;
@@ -318,6 +320,7 @@ export interface ToolDiff {
 
 export interface PermissionDto {
   type: 'permission';
+  requestId?: string;
   kind: string;
   what: string;
   summary: string;
@@ -364,6 +367,7 @@ export interface ReasoningItem {
 }
 export interface ElicitItem {
   type: 'elicit';
+  requestId?: string;
   message: string;
   url: string | null;
   source: string | null;
@@ -373,6 +377,7 @@ export interface ElicitItem {
 }
 export interface AskItem {
   type: 'ask';
+  requestId?: string;
   question: string;
   choices: string[];
   freeform: boolean;
@@ -381,6 +386,7 @@ export interface AskItem {
 }
 export interface PlanItem {
   type: 'plan';
+  requestId?: string;
   summary: string;
   plan: string | null;
   actions: string[];
@@ -390,6 +396,7 @@ export interface PlanItem {
 }
 export interface SwitchItem {
   type: 'switch';
+  requestId?: string;
   text: string;
   pending: boolean;
   outcome: string | null;
@@ -891,6 +898,11 @@ export type Reply =
   | { kind: 'plan'; approved: boolean; action?: string | null; feedback?: string | null }
   | { kind: 'switch'; choice: 'yes' | 'always' | 'no' };
 
+export type RemoteReply =
+  | { kind: 'permission'; decision: 'once' | 'reject'; feedback?: string }
+  | Extract<Reply, { kind: 'ask' }>
+  | { kind: 'elicit'; action: 'accept' | 'decline'; content?: Record<string, unknown> };
+
 /** Everything the core can do (Rust `Action`). */
 export type Action =
   | { type: 'newSession'; prompt?: string | null; incognito?: boolean }
@@ -919,6 +931,9 @@ export type Action =
   | { type: 'transcriptWindow'; bay: BayId; from: number }
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   | { type: 'send'; bay: BayId; text: string; queue?: boolean }
+  | { type: 'remoteNewSession'; folder: BayId | null }
+  | { type: 'remoteSend'; bay: BayId; text: string }
+  | { type: 'remoteReply'; bay: BayId; requestId: string; reply: Reply }
   | { type: 'abort'; bay: BayId }
   | { type: 'setModel'; bay: BayId; model: string; effort?: string | null; context?: string | null }
   | { type: 'setMode'; bay: BayId; mode: string }
@@ -947,9 +962,9 @@ export type Action =
   | { type: 'queueSendNow'; bay: BayId; key: number }
   | { type: 'clearTranscript'; bay: BayId }
   /** Rewind the conversation to the message at `index` (confirmed with `rewindConfirm`). */
-  | { type: 'rewindStart'; bay: BayId; index: number; then: 'undo' | 'edit' | 'retry'; model?: string | null }
-  | { type: 'rewindConfirm'; bay: BayId; restoreFiles: boolean; text?: string | null }
-  | { type: 'rewindCancel'; bay: BayId }
+  | { type: 'rewindStart'; bay: BayId; index: number; then: 'undo' | 'edit' | 'retry'; model?: string | null; eventId?: string }
+  | { type: 'rewindConfirm'; bay: BayId; restoreFiles: boolean; text?: string | null; requestId?: string }
+  | { type: 'rewindCancel'; bay: BayId; requestId?: string }
   | { type: 'fork'; bay: BayId; index?: number; worktree?: boolean }
   /** Merge the session's worktree branch into the branch it came from; `close`: then close the session and remove the worktree. */
   | { type: 'worktreeMerge'; bay: BayId; message?: string; close?: boolean }

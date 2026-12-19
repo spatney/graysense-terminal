@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
 import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
 import { rankNotes } from '../lib/notes';
@@ -18,6 +18,20 @@ import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { CopySetupDialog, WorktreeDialog } from './lazy';
+import { disconnectRemote, web } from '../lib/platform';
+
+// Keep the mode check at the import site so Vite omits the host-only chunk.
+const RemoteDialog = import.meta.env.MODE === 'remote' || web ? RemoteConnection : lazy(() => import('../remote/RemoteDialog'));
+
+function RemoteConnection({ onClose }: { onClose: () => void }) {
+  return <Modal onClose={onClose} labelledBy="remote-title">
+    <div className="modal-body"><h3 id="remote-title">Remote access</h3><p>Connected to a shared Graysense app. Sharing is managed on the host.</p></div>
+    <div className="modal-foot">
+      <button type="button" className="btn" onClick={onClose}>Back</button>
+      <button type="button" className="btn danger" onClick={disconnectRemote}>Disconnect</button>
+    </div>
+  </Modal>;
+}
 
 export function Overlays() {
   const overlay = useUi((s) => s.overlay);
@@ -32,6 +46,8 @@ export function Overlays() {
       return <Shortcuts onClose={close} />;
     case 'setup':
       return <SetupOverlay onClose={close} />;
+    case 'remote':
+      return <Suspense fallback={null}><RemoteDialog bay={overlay.bay} onClose={close} /></Suspense>;
     case 'agents':
       return <AgentsOverview onClose={close} />;
     case 'whatsNew':
@@ -826,11 +842,12 @@ function useCommands(): Command[] {
   const paned = !!focused && split.length > 1 && split.includes(focused.id);
   const cmds: Command[] = [
     { id: 'new', label: 'New session', icon: 'comment-discussion', group: 'Start', keys: ['Ctrl', 'Shift', 'N'], run: () => void newSession() },
-    { id: 'new-incognito', label: 'New incognito session (no memory)', icon: 'eye-closed', group: 'Start', run: () => void newSession(undefined, true) },
+    ...(!web ? [{ id: 'new-incognito', label: 'New incognito session (no memory)', icon: 'eye-closed', group: 'Start', run: () => void newSession(undefined, true) }] : []),
     { id: 'new-in', label: 'New agent in folder…', icon: 'folder-opened', group: 'Start', run: () => void newAgentIn() },
     { id: 'new-worktree', label: 'New agent in a separate copy (Git worktree)…', icon: 'git-branch', group: 'Start', run: () => void newAgentInWorktreeOf() },
     { id: 'term', label: 'New terminal', icon: 'terminal', group: 'Start', keys: ['Ctrl', 'Shift', 'T'], run: () => void newShell() },
     { id: 'term-in', label: 'New terminal in folder…', icon: 'folder', group: 'Start', run: () => void newShellIn() },
+    { id: 'remote', label: 'Remote access…', icon: 'remote', group: 'Graysense', run: () => setTimeout(() => openOverlay({ kind: 'remote' })) },
     { id: 'idea', label: 'Capture an idea', icon: 'rocket', group: 'Start', keys: ['Ctrl', 'Shift', 'I'], run: () => captureIdea() },
     { id: 'note', label: 'Save a note', icon: 'bookmark', group: 'Start', keys: ['Ctrl', 'Shift', 'S'], run: () => setTimeout(() => captureNote()) },
     { id: 'p-notes', label: 'Show notes', icon: 'archive', group: 'Go', run: () => void showMemory('notes') },
@@ -891,7 +908,7 @@ function useCommands(): Command[] {
         { id: 'drawer', label: drawer ? 'Hide the terminal' : agent.worktree?.pending ? 'Create copy and open terminal' : 'Show session terminal', icon: 'terminal', group: here, keys: ['Ctrl', 'J'], run: () => setTimeout(() => void toggleDrawer(focused.id)) },
         { id: 'cd', label: agent.deferred ? 'Start this session in a folder…' : 'Change folder…', icon: 'arrow-swap', group: here, run: () => void changeFolder(focused.id) },
         ...(agent.status.busy ? [{ id: 'stop', label: 'Stop the agent', icon: 'debug-stop', group: here, keys: ['Esc'], run: () => void act({ type: 'abort', bay: focused.id }) }] : []),
-        { id: 'approve-all', label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', group: here, run: () => void setAutoApprove(focused.id, !agent.autoApprove) },
+        ...(!web ? [{ id: 'approve-all', label: agent.autoApprove ? 'Ask before running tools' : 'Approve all tool calls', icon: 'shield', group: here, run: () => void setAutoApprove(focused.id, !agent.autoApprove) }] : []),
         ...(['interactive', 'plan', 'autopilot'] as const)
           .filter((m) => m !== agent.mode)
           .map((m) => ({ id: `mode-${m}`, label: `Mode: ${{ interactive: 'Ask', plan: 'Plan', autopilot: 'Autopilot' }[m]}`, icon: { interactive: 'comment', plan: 'checklist', autopilot: 'rocket' }[m], group: here, keys: ['Shift', 'Tab'], run: () => void setMode(focused.id, m) })),

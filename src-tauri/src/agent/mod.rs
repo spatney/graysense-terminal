@@ -97,6 +97,7 @@ pub enum PermDecision {
 }
 
 pub struct PermissionPrompt {
+    pub request_id: String,
     pub raw: Value,
     pub reply: Option<oneshot::Sender<PermDecision>>,
     pub outcome: Option<String>,
@@ -104,6 +105,7 @@ pub struct PermissionPrompt {
 }
 
 pub struct ElicitPrompt {
+    pub request_id: String,
     pub message: String,
     pub url: Option<String>,
     pub source: Option<String>,
@@ -113,6 +115,7 @@ pub struct ElicitPrompt {
 }
 
 pub struct AskPrompt {
+    pub request_id: String,
     pub question: String,
     pub choices: Vec<String>,
     pub freeform: bool,
@@ -121,6 +124,7 @@ pub struct AskPrompt {
 }
 
 pub struct PlanPrompt {
+    pub request_id: String,
     pub summary: String,
     pub plan: Option<String>,
     pub actions: Vec<String>,
@@ -130,6 +134,7 @@ pub struct PlanPrompt {
 }
 
 pub struct SwitchPrompt {
+    pub request_id: String,
     pub text: String,
     pub reply: Option<oneshot::Sender<AutoModeSwitchResponse>>,
     pub outcome: Option<String>,
@@ -344,6 +349,8 @@ pub enum RewindThen {
 /// Rewinding the conversation to a message (dropping it and everything after it), while the
 /// user confirms it and the runtime does it.
 pub struct Rewind {
+    pub request_id: String,
+    pub latest: Option<String>,
     /// The message's place in the transcript.
     pub index: usize,
     pub event_id: String,
@@ -1012,6 +1019,13 @@ impl AgentView {
             Some(Item::User { event_id: Some(id), text, files, .. }) => Ok((id.clone(), text.clone(), files.clone())),
             Some(Item::User { .. }) => Err("Copilot hasn't got this message yet.".into()),
             _ => Err("That message is gone.".into()),
+        }
+    }
+
+    pub fn last_user_event(&self) -> Option<&str> {
+        match self.items.iter().rfind(|it| matches!(it, Item::User { .. })) {
+            Some(Item::User { event_id, .. }) => event_id.as_deref(),
+            _ => None,
         }
     }
 
@@ -2034,7 +2048,7 @@ mod tests {
         let notices = |v: &AgentView| v.items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
         let mut v = working();
         let (tx, mut rx) = oneshot::channel();
-        v.push(Item::Permission(PermissionPrompt { raw: json!({}), reply: Some(tx), outcome: None, feedback: String::new() }));
+        v.push(Item::Permission(PermissionPrompt { request_id: "permission".into(), raw: json!({}), reply: Some(tx), outcome: None, feedback: String::new() }));
         v.apply(&ev("2", "abort", json!({ "reason": "user_initiated" })));
         v.apply(&ev("3", "session.info", json!({ "infoType": "notification", "message": "Operation cancelled by user" })));
         v.apply(&ev("4", "session.idle", json!({ "aborted": true })));
@@ -2052,7 +2066,7 @@ mod tests {
         // new turn asks alone; a session that ends while asking leaves nothing waiting.
         let mut v = working();
         let (tx, _rx) = oneshot::channel();
-        v.push(Item::Ask(AskPrompt { question: "Tabs or spaces?".into(), choices: Vec::new(), freeform: true, reply: Some(tx), outcome: None }));
+        v.push(Item::Ask(AskPrompt { request_id: "question".into(), question: "Tabs or spaces?".into(), choices: Vec::new(), freeform: true, reply: Some(tx), outcome: None }));
         v.apply(&ev("0", "abort", json!({ "reason": "user_initiated" })));
         assert_eq!(v.pending_prompts(), 1);
         v.settle();

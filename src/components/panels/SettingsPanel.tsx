@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../lib/platform';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { act, exportMemory, forgetLearned, importMemory, openLink, pickFolder, restartToUpdate, setProjectLearning, setSide } from '../../lib/api';
 import { agoLong, baseName, effortLabel, hostName, modelLabel, plural } from '../../lib/format';

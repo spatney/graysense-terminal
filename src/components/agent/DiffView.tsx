@@ -5,19 +5,11 @@ import { highlightLines, langOf, useHighlighter } from '../../lib/highlight';
 import { Icon, copyText } from '../ui';
 import { InBay } from './bay';
 import { DIFF_PREVIEW as PREVIEW, parseUnifiedDiff, shownPath, type DiffFile, type DiffHunk } from './diff';
+import { Stats } from './WorkLog';
+
+export { Stats } from './WorkLog';
 
 const STATUS: Record<DiffFile['status'], string | null> = { added: 'New file', deleted: 'Deleted', renamed: 'Renamed', modified: null };
-
-/** Lines added and removed: "+12 −3". */
-export function Stats({ added, removed }: { added?: number | null; removed?: number | null }) {
-  if (!added && !removed) return null;
-  return (
-    <span className="diff-stats">
-      {!!added && <span className="stat-add">+{added}</span>}
-      {!!removed && <span className="stat-del">−{removed}</span>}
-    </span>
-  );
-}
 
 /** Each of a hunk's lines as highlighted HTML (null for plain text), read on its own side: the old file for a removed line, the new one otherwise. */
 function useHunkHtml(hunk: DiffHunk, lang: string | undefined): (string | null)[] {

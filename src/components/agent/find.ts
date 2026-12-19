@@ -3,7 +3,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { ItemDto, ToolDto } from '../../lib/types';
 import { diffText } from './diff';
-import type { Block } from './Transcript';
+import { type Block, stepRow } from './turns';
 
 // Find in a conversation: matches come from the items, so a find reaches turns that aren't
 // on screen yet; the page then shows the one you're on (its turn, work log and step opened)
@@ -81,30 +81,6 @@ export function plain(md: string): string {
     plainCache.set(md, out);
   }
   return out;
-}
-
-/** A work-log step's row: what it did, and to what. */
-export function stepRow(it: ItemDto): { label: string; target: string | null } {
-  switch (it.type) {
-    case 'tool':
-      return { label: it.label, target: it.target };
-    case 'reasoning':
-      return { label: it.done ? 'Thought it through' : 'Thinking', target: it.text.split('\n').find((l) => l.trim())?.replace(/^[#*\s]+|[*\s]+$/g, '').slice(0, 120) ?? null };
-    case 'subagent':
-      return { label: it.name, target: it.description || null };
-    case 'permission':
-      return { label: it.summary, target: null };
-    case 'ask':
-      return { label: it.question.split('\n')[0], target: null };
-    case 'elicit':
-      return { label: it.message.split('\n')[0], target: null };
-    case 'plan':
-      return { label: 'Plan', target: null };
-    case 'switch':
-      return { label: 'Model fallback', target: null };
-    default:
-      return { label: '', target: null };
-  }
 }
 
 /** What a tool's step opens to (in step with ToolDetail). */

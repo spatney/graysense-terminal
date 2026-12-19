@@ -1,7 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { invoke, native, openUrl } from './platform';
 import { applyUpdate, focusComposer, focusTerminal, holdApp, type MemoryTab, moveDraft, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
 import { closePaneSplit, type CustomizeTab, isCustomizeTab, openBesideSplit, ownedShell, type PageId, pageOf } from './bays';
 import { plural, shortPath } from './format';
@@ -27,9 +24,10 @@ export function tryAct<T = unknown>(action: Action): Promise<T> {
 
 /** Subscribe to the core's updates, then load the whole state. */
 export async function connect() {
+  if (!native) throw new Error('Only the desktop connects directly to the core.');
   const early: UiUpdate[] = [];
   let synced = false;
-  await listen<UiUpdate>('ui', (e) => {
+  await native.listen<UiUpdate>('ui', (e) => {
     if (!synced) early.push(e.payload);
     else if (e.payload.seq > useUi.getState().seq) {
       const t = performance.now();
@@ -445,17 +443,20 @@ export function togglePage(page: PageId) {
 }
 
 export async function pickFolder(title = 'Choose a folder', defaultPath?: string): Promise<string | null> {
-  const r = await openDialog({ directory: true, multiple: false, title, defaultPath });
+  if (!native) return invoke<string | null>('pick_folder', { title, defaultPath });
+  const r = await native.open({ directory: true, multiple: false, title, defaultPath });
   return typeof r === 'string' ? r : null;
 }
 
 export async function pickFiles(title = 'Attach files', defaultPath?: string): Promise<string[]> {
-  const r = await openDialog({ multiple: true, title, defaultPath });
+  if (!native) return invoke<string[]>('pick_files', { title, defaultPath });
+  const r = await native.open({ multiple: true, title, defaultPath });
   return Array.isArray(r) ? r : r ? [r] : [];
 }
 
 export async function pickSave(title: string, defaultPath: string): Promise<string | null> {
-  return (await saveDialog({ title, defaultPath })) ?? null;
+  if (!native) return invoke<string | null>('pick_save', { title, defaultPath });
+  return (await native.save({ title, defaultPath })) ?? null;
 }
 
 /** New session (deferred: its folder is made with the first message). */
@@ -525,6 +526,8 @@ export async function newShell(dir?: string | null, command?: string) {
   if (bay != null) closePage();
   return bay;
 }
+
+export const writeTerminal = (bay: BayId, data: string) => invoke<void>('terminal_write', { bay, data });
 
 export async function newShellIn() {
   const dir = await pickFolder('Open a terminal in a folder', useUi.getState().app?.defaultDir);

@@ -269,6 +269,8 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - Real terminals (PowerShell, Command Prompt, Git Bash or WSL) through ConPTY with xterm.js and
   WebGL: find, copy and paste, clickable links, and flow control so floods of output never freeze
   the app. Drop files on a terminal to type their paths.
+- [**Remote access**](#remote-access): share one session, a workspace or the full desktop
+  interface with a phone or another computer. Sharing is off by default.
 - **Terminals and agents work together**: with shell integration (PowerShell and Command Prompt;
   **Settings > Terminal > Shell integration**, on by default), a terminal follows the folder you
   `cd` to and marks each command: Ctrl+↑/↓ jumps between them, and failed ones show red beside the
@@ -327,6 +329,105 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - For the keyboard and screen readers: every button has a name a screen reader can announce,
   menus opened from the keyboard start on their first item, and Tab goes through the window in the
   order you see it.
+
+## Remote access
+
+1. On the host PC, open **Remote access** next to Settings in the sidebar, from your
+   account menu or from a session's **⋯** menu. Choose **Sign in with Google** and
+   finish in your default browser. This is separate from GitHub Copilot. Signing in
+   does not turn on sharing.
+2. Under **Share this PC**, choose a scope below and start sharing. Use **Copy private
+   link** or **Show QR code**. The QR code is generated locally, only when requested.
+3. Open the link or scan the code on your other device. Sign in with the **same Google
+   account** and choose **Connect**. Keep Graysense open and online on the host. For
+   one session or a workspace, you can also paste the link into another Graysense desktop
+   under **Remote access > Connect**.
+
+**Choose what the other device can control**
+
+- **One session** (the default) shares exactly one chat or terminal. Closing the session
+  or restarting that terminal revokes the link.
+- **Workspace** includes all open non-incognito chats, including ones opened later.
+  Optionally pick **one** terminal. Closing or restarting it removes it from the workspace;
+  no other terminal takes its place.
+- **Full app** runs the desktop interface in a browser against this PC. Confirm full
+  control, choose **Share full app**, then **Close and resume** once you've copied the link
+  or scanned the code. The same chat, unsent messages, terminals, Missions, Memory, Customize
+  and Settings follow you across devices. Both devices can type and act. Use the regular
+  composer, message actions and file-change previews for Retry, Edit and Undo.
+  **Only use this with a trusted device**: it can see your work, change files and run
+  commands as you. The mirror pauses for incognito and sign-in views and while the host's
+  Remote access dialog is open. Sharing controls, sign-in, approval escalation, sensitive
+  integration configuration, native dialogs and app installation stay on the host.
+
+**Keep the link and QR code private.** Closing the dialog or disconnecting a client
+doesn't revoke the link. Reconnect with the same link after a network interruption.
+Use **Stop sharing** in the host sidebar, sign out of Remote access on the host or quit
+Graysense to revoke it. Work already started isn't cancelled.
+
+**Working in a shared session**
+
+- In a **workspace**, use the sidebar (the **Sessions** button on a phone) to switch chats
+  without changing the host's focus or another device's selection. **New session** starts
+  a chat in the host's default folder or an active chat's folder, with Approve all off.
+  Pick a model and thinking effort in the message box, or stop a running reply.
+- A shared **terminal** accepts keystrokes with your full privileges on the host. It mirrors
+  the host's screen and recent scrollback. The host controls the terminal size.
+- With **One session** or **Workspace**, a conversation shows recent messages, Markdown and a foldable
+  work log. Thinking follows **Show agent reasoning** on the host. Expand tool steps for
+  command, output and diff previews. These can contain sensitive information; long previews
+  and older steps are cut to keep the relay bounded. Send text, answer questions and forms,
+  and allow **once** or deny individual tool requests. Existing Copilot permissions apply.
+  Plan reviews, URL prompts, automatic model switch requests and approvals too large to show
+  in full stay on the host. Resolve local attachments there before sending a remote prompt.
+  Incognito conversations and Copilot sign-in terminals aren't offered for sharing.
+
+### Set up Firebase for a build
+
+The Graysense deployment uses `graysense-remote` and hosts the browser client at
+https://graysense-remote.web.app/. For a separate deployment use a **dedicated** Firebase
+project: the command below replaces the default site's content and Realtime Database
+rules. Without configuration, local use needs no Firebase
+account and remote access is unavailable.
+
+1. Register a Firebase web app and create a **Realtime Database** in locked mode. Use the
+   project's default Hosting site.
+2. In **Authentication > Sign-in method**, enable **Google** with the project's support
+   address. Disable **Email/Password** and other providers. This is a project setting,
+   not part of the public deployment config. Under **Settings > Authorized domains**,
+   include `YOUR_PROJECT_ID.web.app`, `YOUR_PROJECT_ID.firebaseapp.com` and `127.0.0.1`
+   (desktop). In Google Cloud's OAuth web client for Firebase, allow both
+   `https://YOUR_PROJECT_ID.web.app/__/auth/handler` and
+   `https://YOUR_PROJECT_ID.firebaseapp.com/__/auth/handler` as redirect URIs.
+3. Copy `.env.example` to `.env.local`. Fill in the four public web app values, including
+   the exact database URL from the console. Never include service account keys. For release
+   builds, set the same four names as GitHub Actions repository **variables**.
+4. Run the following with the Firebase CLI signed in to the dedicated project. Build the
+   desktop with the same configuration (`npm run build:desktop` or `npm run tauri dev`).
+
+```powershell
+npm ci
+npm run build:remote
+npx --yes firebase-tools@16.0.1 deploy --only "database,hosting" --project YOUR_PROJECT_ID
+```
+
+Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`. Its full-app view uses
+the same React components as the PC, with a remote backend instead of Tauri IPC.
+Firebase Authentication runs in memory. Desktop sign-in uses a temporary loopback page
+in the system browser. It returns a Google ID token over a single local connection, not
+in the URL or through the relay. The listener closes on completion, cancellation or after
+three minutes. Rules restrict each room to the owner's verified Google sign-in and deny
+listing rooms. The link fragment carries a random key; the clients encrypt
+requests and screen snapshots with Web Crypto (AES-GCM) before writing to Firebase.
+The relay replaces the last request and response per device rather than keeping a log.
+Firebase can see connection metadata and traffic sizes. Disconnected devices and rooms are
+removed with `onDisconnect`. Monitor Realtime Database bandwidth for busy terminals.
+
+For local development, run `firebase emulators:start --only "auth,database" --project demo-graysense`
+and, in another PowerShell window, `$env:VITE_FIREBASE_PROJECT_ID = 'demo-graysense'; npm run tauri dev`.
+The development-only pairing links open `http://localhost:1420/remote/`. Use the same
+mock Google identity in the Auth emulator on both devices. To exercise the relay and rules separately, with the emulators
+stopped, run `firebase emulators:exec --only database --project demo-graysense "npm test -- relay.test.ts"`.
 
 ## How it's built
 
@@ -394,6 +495,9 @@ GitHub Actions makes the releases (`.github/workflows/release.yml`):
 2. Tag that commit and push the tag: `git tag v<version>; git push origin v<version>`. The workflow
    runs the CI checks, builds, signs and publishes the release (about 20 minutes). Its notes are the
    CHANGELOG section.
+
+The workflow builds but does not publish the browser client. For changes to Remote access,
+deploy the matching browser build and database rules as described under **Set up Firebase for a build**.
 
 To try the pipeline without releasing, run **Actions › Release › Run workflow** with mode
 `dry-run`: it builds and signs, and attaches the packages to the run. Mode `publish` (or `draft`)

@@ -55,6 +55,7 @@ pub enum ShellCommand {
 
 pub struct ShellBay {
     pub cwd: PathBuf,
+    pub private: bool,
     /// The managed copy at the shell's last reported folder, including standalone terminals.
     pub copy_branch: Option<String>,
     /// The shell it runs (an id from `terminal_shells`), or the default.
@@ -986,7 +987,8 @@ impl Core {
         self.remember_dir(&cwd);
         let (front, zoomed) = (self.focused, self.maximized);
         let copy_branch = crate::worktree::detect(&cwd).map(|w| w.branch);
-        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, copy_branch, shell, title: None, command, owner }) });
+        let private = matches!(command, Some(ShellCommand::CopilotLogin)) || owner.is_some_and(|id| self.agent(id).is_some_and(|v| v.incognito));
+        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, private, copy_branch, shell, title: None, command, owner }) });
         if owner.is_some() {
             self.focused = front;
             self.maximized = zoomed;
@@ -1698,7 +1700,7 @@ impl Core {
             Evt::Learned { bay, result } => self.finish_learning(bay, result),
             Evt::Reconciled { job, result } => self.sync_reconciled(job, result),
             Evt::Tidied { job, result } => self.tidied(job, result),
-            Evt::RewindPreview { bay, event_id, result } => self.rewind_previewed(bay, event_id, result),
+            Evt::RewindPreview { bay, request_id, result } => self.rewind_previewed(bay, request_id, result),
             Evt::Rewound { bay, event_id, result } => self.rewound(bay, event_id, result),
             Evt::Forked { job, result } => self.forked(job, result),
             Evt::McpChanged => self.refresh_mcp(),
@@ -2002,6 +2004,7 @@ impl Core {
                     BayKind::Shell(_) => "shell",
                 },
                 title: b.title(),
+                private_shell: matches!(&b.kind, BayKind::Shell(s) if s.private),
                 cwd: b.cwd().display().to_string(),
                 folder: sessions::display_path(b.cwd(), &root),
                 agent: match &b.kind {

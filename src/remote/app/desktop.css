@@ -1,0 +1,147 @@
+.web-desktop {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.web-desktop .app {
+  height: 100%;
+}
+
+.web-desktop .term-host {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.web-desktop .term-host .xterm {
+  width: max-content;
+  height: max-content;
+}
+
+.web-desktop .remote-keys {
+  display: none;
+}
+
+.web-desktop .md-table table {
+  min-width: 100%;
+  width: max-content;
+}
+
+.web-desktop .md-table :is(th, td) {
+  max-width: clamp(16ch, 55cqi, 48ch);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .web-desktop .remote-keys {
+    display: flex;
+  }
+
+  .web-desktop .app.rail {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+
+  .web-desktop .sidebar.rail {
+    overflow-y: auto;
+    gap: 0;
+  }
+
+  .web-desktop .sidebar.rail .sb-icon {
+    flex: none;
+  }
+
+  .web-desktop .sess-actions .icon-btn.sm {
+    min-width: clamp(32px, 9vw, 38px);
+    height: 38px;
+  }
+
+  .web-desktop .composer-bar :is(.icon-btn, .send-btn) {
+    width: 36px;
+    height: 36px;
+  }
+
+  .web-desktop .composer-bar :is(.mode-chip, .model-chip) {
+    min-height: 36px;
+  }
+
+  .web-desktop .chat-scroll {
+    scrollbar-gutter: auto;
+  }
+
+  .web-desktop .user-msg {
+    max-width: 96%;
+  }
+
+  .web-desktop .chat-feed {
+    gap: 14px;
+    padding-inline: 12px;
+  }
+
+  .web-desktop .turn .msg-actions {
+    opacity: 1;
+  }
+
+  .web-desktop .turn > .msg-actions:last-child {
+    margin-bottom: 0;
+  }
+
+  .web-desktop .turn {
+    gap: 6px;
+  }
+
+  .web-desktop .msg-actions .icon-btn.sm,
+  .web-desktop .msg-actions .msg-retry .icon-btn.sm + .icon-btn.sm {
+    width: 36px;
+    height: 36px;
+    margin-left: 0;
+  }
+
+  .web-desktop .step-caret {
+    opacity: 1;
+  }
+
+  .web-desktop .step-row,
+  .web-desktop .worklog-head,
+  .web-desktop .remote-keys .btn {
+    min-height: 38px;
+  }
+
+  .web-desktop .composer textarea,
+  .web-desktop :is(.input, .textarea, .select),
+  [data-remote] :is(.modal, .mp) :is(textarea, input, select) {
+    font-size: 16px;
+  }
+
+  [data-remote] :is(.mp, .popover, .mode-pop) {
+    max-width: calc(100vw - 16px);
+    max-height: calc(var(--remote-height, 100dvh) - 16px);
+    overflow-y: auto;
+  }
+
+  [data-remote] .scrim {
+    top: var(--remote-top, 0);
+    height: var(--remote-height, 100dvh);
+    padding-top: 5vh;
+  }
+
+  [data-remote] .modal {
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    max-height: 92%;
+  }
+
+  [data-remote] .modal-body {
+    padding: 16px;
+  }
+
+  [data-remote] .modal-foot {
+    padding-inline: 16px;
+    flex-wrap: wrap;
+  }
+
+  .web-desktop .bay.drawer {
+    max-height: 68%;
+  }
+
+  .web-desktop .bay.has-drawer {
+    padding-bottom: min(var(--drawer-h), 60dvh);
+  }
+}
