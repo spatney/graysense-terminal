@@ -99,7 +99,8 @@ impl Core {
     }
 
     pub fn copy_in_use(&self, path: &Path) -> bool {
-        self.copy_job(path) || self.bays.iter().any(|b| sessions::is_under(b.cwd(), path))
+        let root = crate::util::canonical(path);
+        self.copy_job(path) || self.bays.iter().any(|b| sessions::is_under(b.cwd(), path) || sessions::is_under(&crate::util::canonical(b.cwd()), &root))
     }
 
     /// Reopen the latest session in this checkout. Don't resume in the original project

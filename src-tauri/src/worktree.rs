@@ -1113,7 +1113,9 @@ mod tests {
         let path = &info.path;
         let other = path.with_file_name("mine");
         ok(&lab.repo, &["worktree", "add", "-q", "-b", "mine", other.to_str().unwrap()]);
-        let list = manager::list(vec![lab.repo.join("src"), path.join("src"), lab.repo.clone()]).unwrap();
+        // Exercise two spellings even on volumes that don't generate Windows 8.3 names.
+        let alias = lab.repo.join("..").join("app");
+        let list = manager::list(vec![lab.repo.join("src"), path.join("src"), lab.repo.clone(), alias]).unwrap();
         assert_eq!(list, [info.clone()]);
         let details = manager::details(path).unwrap();
         assert!(details.unused && details.bytes > 0 && !details.partial && details.modified > 0);

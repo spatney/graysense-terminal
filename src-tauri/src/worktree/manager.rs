@@ -15,6 +15,8 @@ pub fn list(folders: Vec<PathBuf>) -> Result<Vec<Info>, String> {
     let mut roots = BTreeMap::new();
     for dir in folders {
         let repo = repo_of_removed(&dir).unwrap_or_else(|| main_root(&top_of(&dir)));
+        // Windows can supply an 8.3 name while Git reports the long path for the same project.
+        let repo = crate::util::canonical(&repo);
         roots.insert(project_key(&repo), repo);
     }
     let mut copies = Vec::new();

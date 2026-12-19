@@ -3,7 +3,7 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
-## 0.13.0 — 2026-12-18
+## 0.13.1 — 2026-12-18
 
 - **Try changes in a separate copy.** Choose a Git project, then work directly in the project
   folder or start from the last commit in a separate copy (a Git worktree). Graysense recommends

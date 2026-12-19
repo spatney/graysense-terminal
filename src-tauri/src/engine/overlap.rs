@@ -3,13 +3,14 @@
 //! the session hasn't had a message, its home screen offers to start it over in a worktree of its
 //! own ([`Core::restart_in_worktree`]); one that started with a message gets a toast.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::dto::OverlapDto;
 use super::{BayKind, Core, plural};
 use crate::agent::{AgentView, BayId, Level, Overlap, Status};
 use crate::memory::project_key;
 use crate::sessions;
+use crate::util::canonical;
 use crate::worktree;
 
 /// The agent is at work on a message, or waiting on the user to go on with it.
@@ -29,19 +30,6 @@ fn changing(v: &AgentView) -> bool {
 /// The busiest first: those at work, then those that changed the most files.
 fn busiest_first(agents: &mut [&AgentView]) {
     agents.sort_by_key(|v| (!working(v), std::cmp::Reverse(v.files.len())));
-}
-
-/// `path` as the file system knows it (links and `.` resolved), without Windows' `\\?\` prefix.
-fn canonical(path: &Path) -> PathBuf {
-    let Ok(full) = std::fs::canonicalize(path) else { return path.to_path_buf() };
-    let text = full.display().to_string();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => match rest.strip_prefix(r"UNC\") {
-            Some(share) => PathBuf::from(format!(r"\\{share}")),
-            None => PathBuf::from(rest),
-        },
-        None => full,
-    }
 }
 
 /// Where an agent working in `dir` changes files, as a key: the git work tree it's in (a worktree

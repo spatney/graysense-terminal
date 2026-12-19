@@ -138,6 +138,19 @@ pub fn read_image(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(failed)
 }
 
+/// `path` as the file system knows it (links and short names resolved), without Windows' `\\?\` prefix.
+pub fn canonical(path: &Path) -> PathBuf {
+    let Ok(full) = std::fs::canonicalize(path) else { return path.to_path_buf() };
+    let text = full.display().to_string();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(rest),
+        },
+        None => full,
+    }
+}
+
 /// `path` with `.` and `..` worked out without touching the disk, so it reads the way it was typed.
 pub fn tidy_path(path: &Path) -> PathBuf {
     use std::path::Component;
