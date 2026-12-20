@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ComposerTools, mobileChatInput, useMobileComposer } from '../components/agent/ComposerTools';
 import { Notice, Well, WorkLog } from '../components/agent/WorkLog';
 import { Icon } from '../components/Icon';
 import { CodeBlock, CopyButton, Markdown } from '../components/Markdown';
@@ -175,6 +176,7 @@ function ModelControls({ controls, send, busy }: { controls: Controls; send: (in
 }
 
 export function RemoteAgent({ view, client, message, setMessage }: { view: AgentScreen; client: Client; message: string; setMessage: (text: string) => void }) {
+  const compact = useMobileComposer();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState('');
@@ -224,6 +226,7 @@ export function RemoteAgent({ view, client, message, setMessage }: { view: Agent
             if (message.trim() && !busy) void send({ type: 'message', text: message });
           }}>
             <textarea aria-label="Message Copilot" placeholder="Message Copilot" rows={2} value={message} maxLength={8192} readOnly={busy} onChange={(e) => setMessage(e.target.value)}
+              {...(compact ? mobileChatInput : {})}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -231,8 +234,13 @@ export function RemoteAgent({ view, client, message, setMessage }: { view: Agent
                 }
               }} />
             <div className="composer-bar">
-              {view.controls && <ModelControls controls={view.controls} busy={busy} send={(input) => void send(input)} />}
-              <span className="grow" />{stop}
+              {view.controls?.models.length ? (
+                <ComposerTools>
+                  <ModelControls controls={view.controls} busy={busy} send={(input) => void send(input)} />
+                  <span className="grow" />
+                </ComposerTools>
+              ) : <span className="grow" />}
+              {stop}
               <button type="submit" disabled={busy || !message.trim()} className="send-btn" aria-label="Send" title="Send"><Icon name="arrow-up" /></button>
             </div>
           </form>

@@ -348,6 +348,13 @@ the link again. Refresh opens a fresh connection and never resends commands. **D
 turns off automatic reconnect for that tab. **Sign out** also clears the Google sign-in
 in Graysense Remote. A new tab needs the private link.
 
+**More screen space on your phone.** To open without a browser address bar, visit
+https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
+**Open as Web App** on. On Android, choose **Install app** or **Add to Home screen** in the
+browser menu. Launch from the icon and sign in and pair again if prompted. The shortcut
+opens the site, not your private link. The keyboard and its accessory bar remain under
+your device’s control.
+
 **Choose what the other device can control**
 
 - **One session** (the default) shares exactly one chat or terminal. Closing the session
@@ -385,8 +392,10 @@ Graysense to revoke it. Work already started isn't cancelled.
 
 **Working in a shared session**
 
-- In **Full app** on a phone, the message box expands as you type. While Copilot is working,
-  tap the arrow to steer it now or choose **+ > Queue for after this turn** to send it later.
+- With the phone keyboard open, tap the up chevron beside Send to show the model and
+  other chat tools. Mobile chat asks the keyboard not to autocorrect or suggest text.
+  In **Full app**, tap the send arrow while Copilot is working to steer it now, or choose
+  **+ > Queue for after this turn** to send it later.
 - In a **workspace**, use the sidebar (the **Sessions** button on a phone) to switch chats
   without changing the host's focus or another device's selection. **New session** starts
   a chat in the host's default folder or an active chat's folder, with Approve all off.

@@ -2371,7 +2371,7 @@ button.file-chip:hover {
     flex-wrap: wrap;
   }
 
-  .composer-bar > .grow {
+  .composer-bar .grow {
     flex: 0 0 100%;
     height: 0;
   }

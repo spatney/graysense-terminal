@@ -1,7 +1,9 @@
-import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Component, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
+import { web } from '../lib/platform';
 import { toast } from '../lib/store';
+import { MOBILE } from '../remote/viewport';
 import { Icon } from './Icon';
 
 export { BrandMark, Icon } from './Icon';
@@ -106,6 +108,7 @@ interface MenuState {
   items: MenuItem[];
   x: number;
   y: number;
+  anchor?: Element;
   /** Align the menu's right edge with x. */
   alignRight?: boolean;
   /** Open above y instead of below. */
@@ -114,11 +117,15 @@ interface MenuState {
 
 const useMenuStore = create<{ menu: MenuState | null }>(() => ({ menu: null }));
 
+function menuPoint(anchor: Element, { alignRight, above }: Pick<MenuState, 'alignRight' | 'above'>) {
+  const r = anchor.getBoundingClientRect();
+  return { x: alignRight ? r.right : r.left, y: above ? r.top - 4 : r.bottom + 4 };
+}
+
 /** Open a menu at the pointer (`MouseEvent`) or under an element. */
 export function showMenu(at: { clientX: number; clientY: number } | Element, items: MenuItem[], opts: { alignRight?: boolean; above?: boolean } = {}) {
   if (at instanceof Element) {
-    const r = at.getBoundingClientRect();
-    useMenuStore.setState({ menu: { items, x: opts.alignRight ? r.right : r.left, y: opts.above ? r.top - 4 : r.bottom + 4, ...opts } });
+    useMenuStore.setState({ menu: { items, ...menuPoint(at, opts), anchor: web ? at : undefined, ...opts } });
   } else {
     useMenuStore.setState({ menu: { items, x: at.clientX, y: at.clientY, ...opts } });
   }
@@ -126,6 +133,36 @@ export function showMenu(at: { clientX: number; clientY: number } | Element, ite
 
 export function closeMenu() {
   useMenuStore.setState({ menu: null });
+}
+
+/** Moving focus from a phone keyboard to a popup changes the visible area, not the user's intent. */
+export function usePopupViewport(close: (() => void) | null) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!close) return;
+    const width = window.innerWidth;
+    const mobile = web && window.matchMedia?.(MOBILE).matches;
+    const viewport = mobile ? window.visualViewport : null;
+    const resize = () => mobile && window.innerWidth === width ? redraw() : close();
+    window.addEventListener('blur', close);
+    window.addEventListener('resize', resize);
+    viewport?.addEventListener('resize', resize);
+    viewport?.addEventListener('scroll', resize);
+    return () => {
+      window.removeEventListener('blur', close);
+      window.removeEventListener('resize', resize);
+      viewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('scroll', resize);
+    };
+  }, [close]);
+  const v = web ? window.visualViewport : null;
+  return v?.scale === 1 ? { top: v.offsetTop, bottom: v.offsetTop + v.height } : { top: 0, bottom: window.innerHeight };
+}
+
+export function popupTop(anchor: DOMRect, height: number, gap: number, top: number, bottom: number) {
+  const above = anchor.top - height - gap >= top + gap || anchor.top - top > bottom - anchor.bottom;
+  const y = above ? anchor.top - height - gap : anchor.bottom + gap;
+  return Math.max(top + gap, Math.min(y, bottom - height - gap));
 }
 
 /** Rows that can be highlighted: actions and submenus that aren't disabled. */
@@ -176,6 +213,7 @@ const SUBMENU_SWITCH_MS = 220;
 
 export function MenuHost() {
   const menu = useMenuStore((s) => s.menu);
+  const { top: minY, bottom: maxY } = usePopupViewport(menu ? closeMenu : null);
   const host = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
@@ -190,19 +228,23 @@ export function MenuHost() {
   const fromKeyboard = useRef(false);
   const subAt = sub?.at ?? -1;
   useLayoutEffect(() => {
-    setHot(-1);
-    setSub(null);
-    window.clearTimeout(timer.current);
     if (!menu || !ref.current) return setPos(null);
     const w = ref.current.offsetWidth;
     const h = ref.current.offsetHeight;
-    let left = menu.alignRight ? menu.x - w : menu.x;
-    let top = menu.above ? menu.y - h : menu.y;
+    const { x, y } = menu.anchor?.isConnected ? menuPoint(menu.anchor, menu) : menu;
+    let left = menu.alignRight ? x - w : x;
+    let top = menu.above ? y - h : y;
     left = Math.min(Math.max(6, left), window.innerWidth - w - 6);
-    if (top + h > window.innerHeight - 6) top = Math.max(6, menu.y - h - 8);
-    top = Math.max(6, top);
+    if (top + h > maxY - 6) top = y - h - 8;
+    top = Math.max(minY + 6, Math.min(top, maxY - h - 6));
     setPos({ left, top });
-    ref.current.focus();
+  }, [menu, minY, maxY]);
+  useLayoutEffect(() => {
+    setHot(-1);
+    setSub(null);
+    window.clearTimeout(timer.current);
+    if (!menu || !ref.current) return;
+    ref.current.focus({ preventScroll: true });
     // Opened from the keyboard: start on the first row, as Windows menus do (the rows show where it is).
     if (fromKeyboard.current) setHot(stepRow(selectable(menu.items), -1, true));
   }, [menu]);
@@ -216,8 +258,8 @@ export function MenuHost() {
     // Beside the menu, over its border; on the left when the right has no room.
     let left = box.right - 3;
     if (left + w > window.innerWidth - 6) left = Math.max(6, box.left - w + 3);
-    setSubPos({ left, top: Math.max(6, Math.min(r.top - 6, window.innerHeight - h - 6)) });
-  }, [subAt, pos]);
+    setSubPos({ left, top: Math.max(minY + 6, Math.min(r.top - 6, maxY - h - 6)) });
+  }, [subAt, pos, minY, maxY]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     const key = () => {
@@ -238,15 +280,8 @@ export function MenuHost() {
     const down = (e: PointerEvent) => {
       if (!host.current?.contains(e.target as Node)) closeMenu();
     };
-    const blur = () => closeMenu();
     window.addEventListener('pointerdown', down, true);
-    window.addEventListener('blur', blur);
-    window.addEventListener('resize', blur);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('blur', blur);
-      window.removeEventListener('resize', blur);
-    };
+    return () => window.removeEventListener('pointerdown', down, true);
   }, [menu]);
   if (!menu) return null;
   const parent = sub ? menu.items[sub.at] : undefined;
@@ -444,6 +479,7 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
  */
 export function Popover({ anchor, onClose, align = 'left', label, className = '', onKeyDown, children }: { anchor: HTMLElement; onClose: () => void; align?: 'left' | 'right'; label: string; className?: string; onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const viewport = usePopupViewport(onClose);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // Placed again whenever it renders: what it shows can change its size.
   useLayoutEffect(() => {
@@ -453,8 +489,7 @@ export function Popover({ anchor, onClose, align = 'left', label, className = ''
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.round(Math.min(Math.max(6, align === 'right' ? r.right - w : r.left), window.innerWidth - w - 6));
-    const above = r.top - h - 6 >= 6 || r.top > window.innerHeight - r.bottom;
-    const top = Math.round(above ? Math.max(6, r.top - h - 6) : Math.min(r.bottom + 6, window.innerHeight - h - 6));
+    const top = Math.round(popupTop(r, h, 6, viewport.top, viewport.bottom));
     setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
   });
   useEffect(() => {
@@ -464,13 +499,7 @@ export function Popover({ anchor, onClose, align = 'left', label, className = ''
       if (!ref.current?.contains(t) && !anchor.contains(t)) onClose();
     };
     window.addEventListener('pointerdown', down, true);
-    window.addEventListener('blur', onClose);
-    window.addEventListener('resize', onClose);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('blur', onClose);
-      window.removeEventListener('resize', onClose);
-    };
+    return () => window.removeEventListener('pointerdown', down, true);
   }, [anchor, onClose]);
   return createPortal(
     <div

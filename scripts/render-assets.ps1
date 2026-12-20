@@ -24,7 +24,7 @@ $logoSize = 104
 $png = @{}
 $temp = [IO.Directory]::CreateTempSubdirectory('graysense-icons-')
 try {
-    $allSizes = $sizes + (512, 1024, $logoSize)
+    $allSizes = $sizes + (192, 512, 1024, $logoSize)
     $options = foreach ($size in $allSizes) { '--png'; $size }
     & $tauri icon $source --output $temp.FullName @options
     if ($LASTEXITCODE) { throw 'Tauri icon rendering failed.' }
@@ -40,6 +40,9 @@ foreach ($dir in $assets, $public) {
     foreach ($size in 64, 128) {
         [IO.File]::WriteAllBytes((Join-Path $dir "logo-$size.png"), $png[$size])
     }
+}
+foreach ($size in 192, 512) {
+    [IO.File]::WriteAllBytes((Join-Path $public "logo-$size.png"), $png[$size])
 }
 foreach ($size in 32, 64, 128) {
     [IO.File]::WriteAllBytes((Join-Path $icons "${size}x${size}.png"), $png[$size])

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, changeFolder, completePath, newSession, pickFiles, savePastedImage } from '../../lib/api';
 import { focusComposer, useUi } from '../../lib/store';
 import type { BayDto, DirEntry } from '../../lib/types';
+import { ComposerKeyboard } from '../../remote/viewport';
 import { showMenu } from '../ui';
 import { Composer } from './Composer';
 
@@ -156,6 +157,26 @@ describe('composer command completion', () => {
 describe('composer steering', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('reveals tools without submitting or replacing the mobile draft, then folds on the next keyboard opening', () => {
+    browser.web = true;
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+    const view = (open: boolean) => <ComposerKeyboard value={open}><Composer bay={bay} /></ComposerKeyboard>;
+    const { rerender } = render(view(false));
+    const box = type('Keep --exactCase');
+    expect(box.getAttribute('autocorrect')).toBe('off');
+    expect(box.getAttribute('writingsuggestions')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Show message tools' })).toBeNull();
+    rerender(view(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Show message tools' }));
+    expect(screen.getByRole('button', { name: 'Hide message tools' }).getAttribute('aria-expanded')).toBe('true');
+    rerender(view(false));
+    rerender(view(true));
+    expect(screen.getByRole('button', { name: 'Show message tools' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBe(box);
+    expect(box.value).toBe('Keep --exactCase');
+    expect(act).not.toHaveBeenCalled();
+  });
+
   it('offers a tap to queue without desktop shortcuts in the mobile hint', async () => {
     browser.web = true;
     const media = Object.assign(new EventTarget(), { matches: true });
@@ -174,6 +195,8 @@ describe('composer steering', () => {
     media.matches = false;
     reactAct(() => { media.dispatchEvent(new Event('change')); });
     expect(box.placeholder).toContain('Ctrl+Enter');
+    expect(box.hasAttribute('autocorrect')).toBe(false);
+    expect(box.getAttribute('spellcheck')).toBe('true');
   });
 
   it('steers a working agent with Enter and queues with Ctrl+Enter', async () => {

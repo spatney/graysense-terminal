@@ -4,7 +4,7 @@ import { act } from '../../lib/api';
 import { contextLabel, effortLabel, modelLabel } from '../../lib/format';
 import { useUi } from '../../lib/store';
 import type { BayDto, ContextSize, ModelCategory, ModelDto } from '../../lib/types';
-import { Icon } from '../ui';
+import { Icon, popupTop, usePopupViewport } from '../ui';
 
 const NO_MODELS: ModelDto[] = [];
 
@@ -65,6 +65,7 @@ export function ModelPicker({ anchor, bay, onClose }: { anchor: HTMLElement; bay
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const viewport = usePopupViewport(onClose);
 
   const q = query.trim().toLowerCase();
   const auto = models.find((m) => m.id === 'auto' && (!q || 'auto'.includes(q) || m.name.toLowerCase().includes(q)));
@@ -90,9 +91,8 @@ export function ModelPicker({ anchor, bay, onClose }: { anchor: HTMLElement; bay
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
-    const above = r.top - h - 8 >= 8 || r.top > window.innerHeight - r.bottom;
-    setPos({ left, top: above ? Math.max(8, r.top - h - 8) : Math.min(r.bottom + 8, window.innerHeight - h - 8) });
-  }, [anchor, groups.length, flat.length, !!model?.efforts.length, !!model?.contexts.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    setPos({ left, top: popupTop(r, h, 8, viewport.top, viewport.bottom) });
+  }, [anchor, viewport.top, viewport.bottom, groups.length, flat.length, !!model?.efforts.length, !!model?.contexts.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     (searchRef.current ?? ref.current)?.focus();
@@ -100,13 +100,7 @@ export function ModelPicker({ anchor, bay, onClose }: { anchor: HTMLElement; bay
       if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose();
     };
     window.addEventListener('pointerdown', down, true);
-    window.addEventListener('blur', onClose);
-    window.addEventListener('resize', onClose);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('blur', onClose);
-      window.removeEventListener('resize', onClose);
-    };
+    return () => window.removeEventListener('pointerdown', down, true);
   }, [anchor, onClose]);
 
   // The current model starts in the middle of the list; arrow keys then keep their row in view

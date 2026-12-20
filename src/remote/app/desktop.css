@@ -1,7 +1,3 @@
-.web-desktop {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-}
-
 .web-desktop .app {
   height: 100%;
 }
@@ -168,10 +164,16 @@
     font-size: 16px;
   }
 
-  [data-remote] :is(.mp, .popover, .mode-pop) {
-    max-width: calc(100vw - 16px);
+  [data-remote] :is(.mp, .menu) {
+    max-width: min(360px, 100vw - 16px);
     max-height: calc(var(--remote-height, 100dvh) - 16px);
     overflow-y: auto;
+  }
+
+  /* In a short viewport scroll the picker, not a list squeezed between its controls. */
+  [data-keyboard] .mp-list {
+    flex: none;
+    overflow: visible;
   }
 
   [data-remote] .scrim {

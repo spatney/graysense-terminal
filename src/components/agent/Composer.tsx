@@ -12,8 +12,9 @@ import { fileIcon } from '../../lib/notes';
 import { openOverlay, setDraft, toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, ContextSize, DirEntry, ModelDto } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
-import { Icon, showMenu, useAutosize, useMedia } from '../ui';
+import { Icon, showMenu, useAutosize } from '../ui';
 import { MODES, ModeChip, UsageButton } from './ComposerChips';
+import { ComposerTools, mobileChatInput, useMobileComposer } from './ComposerTools';
 import { ModelPicker, useModelChoice } from './ModelPicker';
 
 const NO_MODELS: ModelDto[] = [];
@@ -50,7 +51,7 @@ function pastedImages(data: DataTransfer): File[] {
 export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null; autoFocus?: boolean; fresh?: boolean; folder?: ReactNode }) {
   const id = bay?.id ?? 0;
   const agent = bay?.agent ?? null;
-  const compact = useMedia(web ? '(max-width: 760px), (pointer: coarse)' : null);
+  const compact = useMobileComposer();
   const text = useUi((s) => s.drafts[id] ?? '');
   const focusTick = useUi((s) => s.focusTick[id] ?? 0);
   // Tips show under the message box of the tab you're in (or the home screen's).
@@ -527,7 +528,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
 
   let hint = 'Reply to Copilot';
   if (steering) hint = compact ? 'Steer Copilot' : 'Steer Copilot, Ctrl+Enter to queue, Esc to stop';
-  else if (busy) hint = compact ? 'Queue a message' : 'Add to the queue, or press Esc to stop';
+  else if (busy) hint = compact ? 'Add to queue' : 'Add to the queue, or press Esc to stop';
   else if (fresh || !bay || agent?.deferred) hint = compact ? 'Describe a task' : 'Describe a task or type @ to include files';
 
   return (
@@ -627,7 +628,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
           rows={1}
           value={text}
           placeholder={hint}
-          spellCheck
+          {...(compact ? mobileChatInput : { spellCheck: true })}
           data-composer={id}
           role="combobox"
           aria-label="Message"
@@ -660,24 +661,26 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
           <button type="button" className="icon-btn" disabled={!!progress} data-tip={web ? 'Upload files or photos from this device · 10 MB each' : 'Attach files, type @ to mention a path, or paste an image'} aria-label="Attach" onClick={(e) => attachMenu(e.currentTarget)}>
             <Icon name="add" />
           </button>
-          {bay && agent && <ModeChip bay={bay} agent={agent} />}
-          {folder}
-          <span className="grow" />
-          <button
-            type="button"
-            className={`model-chip${picker ? ' open' : ''}`}
-            data-tip={picker ? undefined : `${choice.name}${choice.effort ? ` · thinking ${effortLabel(choice.effort).toLowerCase()}` : ''}${size ? ` · ${contextLabel(size)} context window` : ''}${bay ? '' : ' (for new sessions)'}`}
-            aria-haspopup="dialog"
-            aria-expanded={!!picker}
-            onClick={(e) => setPicker(picker ? null : e.currentTarget)}
-          >
-            <span className="ellipsis">{choice.label}</span>
-            {choice.effort && <span className="model-effort">{effortLabel(choice.effort, true)}</span>}
-            {size && <span className="model-ctx">{contextLabel(size)}</span>}
-            <Icon name="chevron-down" />
-          </button>
-          {picker && <ModelPicker anchor={picker} bay={bay} onClose={closePicker} />}
-          {bay && agent && <UsageButton bay={bay} agent={agent} />}
+          <ComposerTools approving={agent?.autoApprove}>
+            {bay && agent && <ModeChip bay={bay} agent={agent} />}
+            {folder}
+            <span className="grow" />
+            <button
+              type="button"
+              className={`model-chip${picker ? ' open' : ''}`}
+              data-tip={picker ? undefined : `${choice.name}${choice.effort ? ` · thinking ${effortLabel(choice.effort).toLowerCase()}` : ''}${size ? ` · ${contextLabel(size)} context window` : ''}${bay ? '' : ' (for new sessions)'}`}
+              aria-haspopup="dialog"
+              aria-expanded={!!picker}
+              onClick={(e) => setPicker(picker ? null : e.currentTarget)}
+            >
+              <span className="ellipsis">{choice.label}</span>
+              {choice.effort && <span className="model-effort">{effortLabel(choice.effort, true)}</span>}
+              {size && <span className="model-ctx">{contextLabel(size)}</span>}
+              <Icon name="chevron-down" />
+            </button>
+            {picker && <ModelPicker anchor={picker} bay={bay} onClose={closePicker} />}
+            {bay && agent && <UsageButton bay={bay} agent={agent} />}
+          </ComposerTools>
           {busy && !canSend ? (
             <button type="button" className="send-btn stop" aria-label="Stop" data-tip="Stop" data-keys="Esc" onClick={() => void act({ type: 'abort', bay: bay!.id })}>
               <Icon name="debug-stop" />

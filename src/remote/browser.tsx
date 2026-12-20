@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Client } from './relay';
@@ -12,6 +12,7 @@ import { base, RemoteAccount } from './Account';
 import { isPrivateLink } from './pairing';
 import { Join } from './Join';
 import { forgetShare } from './tab';
+import { ComposerKeyboard, watchRemoteViewport } from './viewport';
 
 function takeLink() {
   const link = location.hash ? location.href : '';
@@ -46,22 +47,11 @@ function desktop(view: AppScreen, client: Client, disconnect: () => void) {
   );
 }
 
-// iOS moves the visual viewport instead of resizing the page for its keyboard.
-const viewport = window.visualViewport;
-if (viewport) {
-  const size = () => {
-    if (viewport.scale !== 1) return;
-    document.documentElement.style.setProperty('--remote-height', `${viewport.height}px`);
-    document.documentElement.style.setProperty('--remote-top', `${viewport.offsetTop}px`);
-  };
-  size();
-  viewport.addEventListener('resize', size);
-  viewport.addEventListener('scroll', size);
-}
-
 function Browser() {
   const [initial, setInitial] = useState(takeLink);
   const [entry, setEntry] = useState(0);
+  const [composing, setComposing] = useState(false);
+  useLayoutEffect(() => watchRemoteViewport(setComposing), []);
   useEffect(() => {
     // Opening a different private link in this tab may change just the fragment.
     const changed = () => {
@@ -73,13 +63,15 @@ function Browser() {
     return () => window.removeEventListener('hashchange', changed);
   }, []);
   return (
-    <main className="remote-page">
-      <div className="remote-box">
-        <RemoteAccount hasLink={isPrivateLink(base, initial)} beforeSignOut={() => { forgetShare(); setInitial(''); }}>
-          {(account) => <Join key={`${account.user.uid}:${entry}`} account={account} initial={initial} desktop={desktop} />}
-        </RemoteAccount>
-      </div>
-    </main>
+    <ComposerKeyboard value={composing}>
+      <main className="remote-page">
+        <div className="remote-box">
+          <RemoteAccount hasLink={isPrivateLink(base, initial)} beforeSignOut={() => { forgetShare(); setInitial(''); }}>
+            {(account) => <Join key={`${account.user.uid}:${entry}`} account={account} initial={initial} desktop={desktop} />}
+          </RemoteAccount>
+        </div>
+      </main>
+    </ComposerKeyboard>
   );
 }
 
