@@ -1,7 +1,8 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, GoogleAuthProvider, initializeAuth, inMemoryPersistence,
-  getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type Auth, type User,
+  browserLocalPersistence, browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, getRedirectResult,
+  GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth, inMemoryPersistence, onAuthStateChanged,
+  signInWithPopup, signInWithRedirect, signOut, type Auth, type User,
 } from 'firebase/auth';
 import { connectDatabaseEmulator, forceWebSockets, getDatabase } from 'firebase/database';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -23,7 +24,9 @@ function setup() {
   if (!projectId || !apiKey || !appId || !databaseURL) return null;
   const authDomain = location.hostname === `${projectId}.firebaseapp.com` ? location.hostname : `${projectId}.web.app`;
   const app = initializeApp({ projectId, apiKey, appId, databaseURL, authDomain }, 'graysense-remote');
-  const auth = initializeAuth(app, { persistence: web ? browserSessionPersistence : inMemoryPersistence });
+  const auth = initializeAuth(app, {
+    persistence: web ? [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] : inMemoryPersistence,
+  });
   forceWebSockets();
   const db = getDatabase(app);
   if (demo) {
@@ -63,13 +66,13 @@ function problem(e: unknown) {
   }
 }
 
-export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, initialLink = '', onRedirectLink }: {
+export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, initialLink = '', onLinkChange }: {
   children: (account: Account) => ReactNode;
   beforeSignOut?: () => void;
   desktopLogin?: (auth: Auth, signal: AbortSignal) => Promise<void>;
   onClose?: () => void;
   initialLink?: string;
-  onRedirectLink?: (link: string) => void;
+  onLinkChange?: (link: string | null) => void;
 }) {
   const hasLink = isPrivateLink(base, initialLink);
   const redirect = !desktopLogin && web && isStandalone();
@@ -91,7 +94,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
           const result = await getRedirectResult(auth, browserPopupRedirectResolver);
           if (!live) return;
           if (!result) setMessage('Google sign-in didn’t finish. Try again or open Graysense Remote in a browser tab.');
-          else if (link && verifiedGoogle(result.user)) onRedirectLink?.(link);
+          else if (link && verifiedGoogle(result.user)) onLinkChange?.(link);
         } catch (e) {
           if (live) setMessage(problem(e));
         } finally {
@@ -99,8 +102,14 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
         }
       }
       if (!live) return;
+      let previousUid: string | undefined;
       off = onAuthStateChanged(auth, (next) => {
-        if (web && (!next || !verifiedGoogle(next))) forgetShare();
+        // A different tab can sign out or switch accounts without using this tab's Sign out button.
+        if (web && (!next || !verifiedGoogle(next) || (previousUid && previousUid !== next.uid))) {
+          forgetShare();
+          if (previousUid) onLinkChange?.(null);
+        }
+        previousUid = next?.uid;
         setUser(next);
       });
     };
@@ -110,7 +119,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       pending.current?.abort();
       off?.();
     };
-  }, [desktopLogin, onRedirectLink]);
+  }, [desktopLogin, onLinkChange]);
 
   useEffect(() => {
     if (!redirect) return;
@@ -206,7 +215,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
               <img width="18" height="18" src="/google.svg" alt="" /> Sign in with Google
             </button>
           )}
-          <small>{desktopLogin ? 'Opens your default browser. Your Copilot sign-in won’t change.' : 'Signing in here won’t change your Copilot account.'}</small>
+          <small>{desktopLogin ? 'Opens your default browser. Your Copilot sign-in won’t change.' : 'You’ll stay signed in here. Sign out on shared devices.'}</small>
         </div>
       ) : !verifiedGoogle(user) ? (
         <p className="remote-error" role="alert">Sign out and use a verified Google account to continue.</p>

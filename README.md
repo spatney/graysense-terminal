@@ -345,10 +345,11 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
    one session or a workspace, you can also paste the link into another Graysense desktop
    under **Remote access > Connect**.
 
-After connecting, refresh the same browser tab to resume without signing in or pasting
-the link again. Refresh opens a fresh connection and never resends commands. **Disconnect**
-turns off automatic reconnect for that tab. **Sign out** also clears the Google sign-in
-in Graysense Remote. A new tab needs the private link.
+The browser or Home Screen app remembers your Google sign-in across launches. A new
+tab or fresh launch still needs the private link or QR code. Refreshing a connected
+tab opens a fresh connection without resending commands. **Disconnect** turns off
+automatic reconnect for that tab but keeps you signed in. On a shared device, choose
+**Sign out** to clear the saved sign-in, including in other tabs that use it.
 
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
@@ -473,8 +474,9 @@ access is unavailable.
    Neither build publishes anything.
 
 Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
-The browser uses Firebase session persistence and keeps the successful pairing fragment
-in that tab's `sessionStorage`, tied to the Firebase project and user. The installed
+Firebase Auth remembers the web sign-in in IndexedDB, falling back to local storage,
+then session storage if persistent storage is unavailable. The successful pairing
+fragment stays in that tab's `sessionStorage`, tied to the Firebase project and user. The installed
 app also uses tab storage across Google sign-in. If opened from a private link, it
 removes the fragment before redirecting and can prefill it once on return within five
 minutes. That doesn't grant automatic reconnect. If storage is blocked, use a browser

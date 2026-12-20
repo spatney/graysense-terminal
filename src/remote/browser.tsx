@@ -48,7 +48,7 @@ function desktop(view: AppScreen, client: Client, disconnect: () => void) {
 
 function Browser() {
   const [initial, setInitial] = useState(takeLink);
-  const restoreLink = useCallback((link: string) => setInitial((current) => current || link), []);
+  const changeLink = useCallback((link: string | null) => setInitial((current) => link === null ? '' : current || link), []);
   const [entry, setEntry] = useState(0);
   const [composing, setComposing] = useState(false);
   useLayoutEffect(() => watchRemoteViewport(setComposing), []);
@@ -66,7 +66,7 @@ function Browser() {
     <ComposerKeyboard value={composing}>
       <main className="remote-page">
         <div className="remote-box">
-          <RemoteAccount initialLink={initial} onRedirectLink={restoreLink} beforeSignOut={() => { forgetShare(); setInitial(''); }}>
+          <RemoteAccount initialLink={initial} onLinkChange={changeLink}>
             {(account) => <Join key={`${account.user.uid}:${entry}`} account={account} initial={initial} desktop={desktop} />}
           </RemoteAccount>
         </div>
