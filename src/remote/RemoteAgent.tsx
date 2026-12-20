@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ComposerTools, mobileChatInput, useMobileComposer } from '../components/agent/ComposerTools';
 import { Notice, Well, WorkLog } from '../components/agent/WorkLog';
 import { Icon } from '../components/Icon';
@@ -6,6 +6,7 @@ import { CodeBlock, CopyButton, Markdown } from '../components/Markdown';
 import { effortLabel, modelLabel } from '../lib/format';
 import type { FormField, RemoteReply } from '../lib/types';
 import type { Client, Controls, Input, Preview, Request, Screen } from './relay';
+import { useChatResize } from './viewport';
 
 function Field({ f, name }: { f: FormField; name: string }) {
   const k = f.kind;
@@ -104,21 +105,17 @@ type AgentScreen = Extract<Screen, { kind: 'agent' }>;
 function Transcript({ view }: { view: AgentScreen }) {
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const resizing = useChatResize(log, follow);
   const [away, setAway] = useState(false);
   const latest = () => {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   };
   useLayoutEffect(latest, [view]);
-  useEffect(() => {
-    if (!log.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(latest);
-    observer.observe(log.current);
-    return () => observer.disconnect();
-  }, []);
   return (
     <div className="chat-pane">
       <div className="chat-scroll remote-log" ref={log} aria-label="Conversation" onScroll={(e) => {
         const el = e.currentTarget;
+        if (resizing(el)) return;
         follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 40;
         setAway(!follow.current);
       }}>

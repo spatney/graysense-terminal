@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { web } from '../lib/platform';
 import { toast } from '../lib/store';
-import { MOBILE } from '../remote/viewport';
+import { appPoint, appRect, MOBILE, popupViewport } from '../remote/viewport';
 import { Icon } from './Icon';
 
 export { BrandMark, Icon } from './Icon';
@@ -57,7 +57,7 @@ export function Tooltips() {
       target.current = el;
       timer.current = window.setTimeout(() => {
         if (!el.isConnected) return;
-        const r = el.getBoundingClientRect();
+        const r = appRect(el);
         const below = r.top < 48;
         setTip({ text, keys: (el.getAttribute('data-keys') ?? '').split('+').filter(Boolean), x: r.left + r.width / 2, y: below ? r.bottom + 6 : r.top - 6, below });
       }, 420);
@@ -118,7 +118,7 @@ interface MenuState {
 const useMenuStore = create<{ menu: MenuState | null }>(() => ({ menu: null }));
 
 function menuPoint(anchor: Element, { alignRight, above }: Pick<MenuState, 'alignRight' | 'above'>) {
-  const r = anchor.getBoundingClientRect();
+  const r = appRect(anchor);
   return { x: alignRight ? r.right : r.left, y: above ? r.top - 4 : r.bottom + 4 };
 }
 
@@ -127,7 +127,7 @@ export function showMenu(at: { clientX: number; clientY: number } | Element, ite
   if (at instanceof Element) {
     useMenuStore.setState({ menu: { items, ...menuPoint(at, opts), anchor: web ? at : undefined, ...opts } });
   } else {
-    useMenuStore.setState({ menu: { items, x: at.clientX, y: at.clientY, ...opts } });
+    useMenuStore.setState({ menu: { items, ...appPoint(at.clientX, at.clientY), ...opts } });
   }
 }
 
@@ -155,8 +155,7 @@ export function usePopupViewport(close: (() => void) | null) {
       viewport?.removeEventListener('scroll', resize);
     };
   }, [close]);
-  const v = web ? window.visualViewport : null;
-  return v?.scale === 1 ? { top: v.offsetTop, bottom: v.offsetTop + v.height } : { top: 0, bottom: window.innerHeight };
+  return web ? popupViewport() : { top: 0, bottom: window.innerHeight };
 }
 
 export function popupTop(anchor: DOMRect, height: number, gap: number, top: number, bottom: number) {
@@ -251,8 +250,8 @@ export function MenuHost() {
   useLayoutEffect(() => {
     const row = ref.current?.querySelector(`[data-row="${subAt}"]`);
     if (!row || !ref.current || !subRef.current) return setSubPos(null);
-    const r = row.getBoundingClientRect();
-    const box = ref.current.getBoundingClientRect();
+    const r = appRect(row);
+    const box = appRect(ref.current);
     const w = subRef.current.offsetWidth;
     const h = subRef.current.offsetHeight;
     // Beside the menu, over its border; on the left when the right has no room.
@@ -485,7 +484,7 @@ export function Popover({ anchor, onClose, align = 'left', label, className = ''
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = anchor.getBoundingClientRect();
+    const r = appRect(anchor);
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.round(Math.min(Math.max(6, align === 'right' ? r.right - w : r.left), window.innerWidth - w - 6));

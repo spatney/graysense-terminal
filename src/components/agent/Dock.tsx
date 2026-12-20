@@ -7,6 +7,7 @@ import { type Lines, linesText, selectedLinesIn } from '../../lib/lines';
 import { fillDraft, openOverlay, setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
+import { appDistance } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
@@ -565,7 +566,7 @@ export function Dock({ bay }: { bay: BayDto }) {
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
           start.current = { x: e.clientX, w: width };
         }}
-        onPointerMove={(e) => start.current && setWidth(Math.min(900, Math.max(280, start.current.w - (e.clientX - start.current.x))))}
+        onPointerMove={(e) => start.current && setWidth(Math.min(900, Math.max(280, start.current.w - appDistance(e.clientX - start.current.x))))}
         onPointerUp={() => {
           start.current = null;
           setDock(bay.id, { width });

@@ -27,6 +27,34 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('opens the camera only on request and stops a late stream after Cancel', async () => {
+  let allow!: () => void;
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(() => new Promise((resolve) => { allow = () => resolve({ getTracks: () => [{ stop }] }); }));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  open();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Scan QR code' }));
+  expect(getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await act(async () => allow());
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Private link')).toBeTruthy();
+  expect(join).not.toHaveBeenCalled();
+});
+
+it('keeps manual pairing available if the web app cannot use the camera', async () => {
+  const getUserMedia = vi.fn().mockRejectedValue(new DOMException('Blocked', 'NotAllowedError'));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  open();
+  fireEvent.click(screen.getByRole('button', { name: 'Scan QR code' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/paste the private link/i);
+  fireEvent.change(screen.getByLabelText('Private link'), { target: { value: newLink(base) } });
+  expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
+  expect(join).not.toHaveBeenCalled();
 });
 
 it('resumes only after a successful pairing, opens a fresh peer on refresh and forgets on disconnect', async () => {

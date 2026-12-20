@@ -9,6 +9,7 @@ import { reducedMotion, useSmoothText } from '../../lib/motion';
 import { web } from '../../lib/platform';
 import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, setDock, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
+import { appPoint, useChatResize } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
@@ -603,7 +604,7 @@ function QuoteSelection({ bay, scroller }: { bay: number; scroller: React.RefObj
     if (!el) return;
     const pick = () => {
       const q = quotable(el, window.getSelection());
-      setQuote(q ? { text: q.text, x: q.rect?.right ?? 0, y: q.rect?.bottom ?? 0 } : null);
+      setQuote(q ? { text: q.text, ...appPoint(q.rect?.right ?? 0, q.rect?.bottom ?? 0) } : null);
     };
     const changed = () => {
       const s = window.getSelection();
@@ -654,6 +655,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
   const scroller = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const resizing = useChatResize(scroller, stick, web);
   const saved = useRef(0);
   const [away, setAway] = useState(false);
 
@@ -767,8 +769,6 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
       if (stick.current) toBottom();
     });
     ro.observe(el);
-    // The phone keyboard and a growing draft resize the viewport, not the messages.
-    if (web && scroller.current) ro.observe(scroller.current);
     return () => ro.disconnect();
   }, []);
 
@@ -793,7 +793,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
 
   const onScroll = () => {
     const el = scroller.current;
-    if (!el || !visible) return;
+    if (!el || !visible || resizing(el)) return;
     saved.current = el.scrollTop;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     stick.current = atBottom;

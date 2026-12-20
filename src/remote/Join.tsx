@@ -8,6 +8,7 @@ import { isPrivateLink, readLink } from './pairing';
 import { type Client, joinRelay, type Screen } from './relay';
 import { forgetShare, rememberShare, resumeShare } from './tab';
 import { Connected } from './Connected';
+import { QrScanner, type ScanResult } from './QrScanner';
 
 export function Join({ account, initial = '', onActive, desktop }: {
   account: Account;
@@ -23,6 +24,12 @@ export function Join({ account, initial = '', onActive, desktop }: {
   const [connecting, setConnecting] = useState<'connect' | 'resume' | null>(link && !initial ? 'resume' : null);
   const [screen, setScreen] = useState<Screen>();
   const [error, setError] = useState(initial && !link ? 'That link is incomplete. Copy a new private link from your PC.' : '');
+  const [scanning, setScanning] = useState(false);
+  const finishScan = useCallback((result: ScanResult) => {
+    setScanning(false);
+    if (result && 'link' in result) setLink(result.link);
+    setError(result && 'error' in result ? result.error : '');
+  }, []);
   const active = useRef<Client | null>(null);
   useEffect(() => {
     if (!connecting) return;
@@ -80,6 +87,8 @@ export function Join({ account, initial = '', onActive, desktop }: {
     if (screen.kind === 'app') return desktop?.(screen, active.current, disconnect);
     return <Connected screen={screen} client={active.current} disconnect={disconnect} />;
   }
+  const canScan = (import.meta.env.MODE === 'remote' || import.meta.env.DEV) && !!desktop && typeof navigator.mediaDevices?.getUserMedia === 'function';
+  if (canScan && scanning) return <QrScanner base={base} onFinish={finishScan} />;
   const ready = isPrivateLink(base, link);
   const invalid = 'Use the full private link from Remote access on your PC.';
   const paste = async () => {
@@ -110,11 +119,16 @@ export function Join({ account, initial = '', onActive, desktop }: {
         </>
       ) : (
         <>
-          <p>On the other PC, open <b>Remote access</b> from your account menu. Choose <b>Share this PC</b>, start sharing and copy the private link.</p>
+          <p>On the other PC, open <b>Remote access</b> from your account menu. Choose <b>Share this PC</b>, start sharing and {canScan ? <>choose <b>Show QR code</b> or <b>Copy private link</b>.</> : 'copy the private link.'}</p>
+          {canScan && (
+            <button type="button" className={`btn lg${link.trim() ? '' : ' primary'}`} onClick={() => setScanning(true)}>
+              <Icon name="device-camera" /> Scan QR code
+            </button>
+          )}
           <div className="remote-field">
             <label htmlFor="remote-link">Private link</label>
             <span className="remote-paste">
-              <input id="remote-link" className="input remote-link" autoComplete="off" autoCapitalize="none" spellCheck={false} required placeholder="Paste your private link" aria-invalid={!!error}
+              <input id="remote-link" className="input remote-link" autoComplete="off" autoCapitalize="none" spellCheck={false} required placeholder="Paste your private link" aria-invalid={!!error && !!link.trim()}
                 value={link} onChange={(e) => { setLink(e.target.value); setError(''); }} />
               {typeof navigator.clipboard?.readText === 'function' && <button type="button" className="btn" onClick={() => void paste()}><Icon name="clippy" /> Paste</button>}
             </span>
@@ -124,7 +138,7 @@ export function Join({ account, initial = '', onActive, desktop }: {
       {error && <div className="remote-error" role="alert">{error}</div>}
       {connecting ? (
         <div className="remote-wait" role="status"><span className="spinner sm" /> {connecting === 'resume' ? 'Reconnecting…' : 'Connecting…'} <button type="button" className="btn" onClick={disconnect}>Cancel</button></div>
-      ) : (
+      ) : (!canScan || link.trim()) && (
         <button type="submit" className="btn primary lg" disabled={!link.trim()}><Icon name="plug" /> {error && ready ? 'Reconnect' : 'Connect'}</button>
       )}
     </form>

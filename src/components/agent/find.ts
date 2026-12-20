@@ -2,6 +2,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { ItemDto, ToolDto } from '../../lib/types';
+import { appRect } from '../../remote/viewport';
 import { diffText } from './diff';
 import { type Block, stepRow } from './turns';
 
@@ -247,13 +248,13 @@ export function reveal(what: Range | Element, scroller: HTMLElement) {
   const from = what instanceof Range ? what.startContainer.parentElement : what.parentElement;
   for (let el = from; el && el !== scroller && scroller.contains(el); el = el.parentElement) {
     const style = getComputedStyle(el);
-    const r = what.getBoundingClientRect();
-    const box = el.getBoundingClientRect();
+    const r = appRect(what);
+    const box = appRect(el);
     if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(style.overflowY) && (r.top < box.top || r.bottom > box.bottom)) el.scrollTop += r.top - box.top - (box.height - r.height) / 2;
     if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(style.overflowX) && (r.left < box.left || r.right > box.right)) el.scrollLeft += r.left - box.left - (box.width - r.width) / 2;
   }
-  const r = what.getBoundingClientRect();
-  const box = scroller.getBoundingClientRect();
+  const r = appRect(what);
+  const box = appRect(scroller);
   if (r.top < box.top + 48 || r.bottom > box.bottom - 48) scroller.scrollTop += r.top - box.top - box.height / 3;
 }
 

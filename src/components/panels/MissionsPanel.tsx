@@ -5,6 +5,7 @@ import { startMissionDrag, useDrag } from '../../lib/drag';
 import { ago, baseName } from '../../lib/format';
 import { toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
+import { appPoint } from '../../remote/viewport';
 import { PageHead, usePageNarrow } from '../PageHead';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
 
@@ -780,14 +781,15 @@ export function MissionDragGhost() {
   if (!drag) return null;
   const agent = over?.kind === 'agent' ? over.agent : null;
   const busy = !!agent && agent.status.busy && !agent.deferred;
-  const flipX = drag.x > window.innerWidth - 320;
-  const flipY = drag.y > window.innerHeight - 56;
+  const { x, y } = appPoint(drag.x, drag.y);
+  const flipX = x > window.innerWidth - 320;
+  const flipY = y > window.innerHeight - 56;
   return createPortal(
     <div
       className={`msn-ghost${agent ? (busy ? ' busy' : ' over') : ''}`}
       style={{
-        left: flipX ? drag.x - 12 : drag.x + 14,
-        top: flipY ? drag.y - 10 : drag.y + 16,
+        left: flipX ? x - 12 : x + 14,
+        top: flipY ? y - 10 : y + 16,
         translate: `${flipX ? '-100%' : '0'} ${flipY ? '-100%' : '0'}`,
       }}
       aria-hidden

@@ -4,6 +4,7 @@ import { act } from '../../lib/api';
 import { contextLabel, effortLabel, modelLabel } from '../../lib/format';
 import { useUi } from '../../lib/store';
 import type { BayDto, ContextSize, ModelCategory, ModelDto } from '../../lib/types';
+import { appRect } from '../../remote/viewport';
 import { Icon, popupTop, usePopupViewport } from '../ui';
 
 const NO_MODELS: ModelDto[] = [];
@@ -87,7 +88,7 @@ export function ModelPicker({ anchor, bay, onClose }: { anchor: HTMLElement; bay
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = anchor.getBoundingClientRect();
+    const r = appRect(anchor);
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);

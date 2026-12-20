@@ -4,6 +4,7 @@ import { ago, agoLong, baseName, plural } from '../../lib/format';
 import { needsReview as isReview } from '../../lib/notes';
 import { type MemoryTab, setMemoryTab, toast, useUi } from '../../lib/store';
 import type { MemoryDto, MemoryKind, MemoryStateDto, Settings } from '../../lib/types';
+import { appRect } from '../../remote/viewport';
 import { PageHead, PageTabs, usePageNarrow } from '../PageHead';
 import { Icon, type MenuItem, Seg, Toggle, copyText, showMenu, useAutosize } from '../ui';
 import { NotesView } from './NotesView';
@@ -404,8 +405,8 @@ export function MemoryPanel() {
     const body = bodyRef.current;
     const el = body?.querySelector<HTMLElement>(`[data-mem-id="${flash.id}"]`);
     if (body && el) {
-      const r = el.getBoundingClientRect();
-      const b = body.getBoundingClientRect();
+      const r = appRect(el);
+      const b = appRect(body);
       if (r.top < b.top || r.bottom > b.bottom) body.scrollBy({ top: r.top - b.top - Math.max(8, (b.height - r.height) / 2), behavior: 'smooth' });
     }
     const t = window.setTimeout(() => setFlash(null), 1600);

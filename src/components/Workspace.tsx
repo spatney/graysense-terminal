@@ -5,6 +5,7 @@ import { useDrag, useRowDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
 import { DRAWER_MIN, useUi } from '../lib/store';
 import type { BayDto, BayId } from '../lib/types';
+import { appDistance } from '../remote/viewport';
 import { AgentBay } from './agent/AgentBay';
 import { Hero } from './agent/Hero';
 import { TerminalBay } from './lazy';
@@ -60,13 +61,13 @@ function DrawerResize({ owner }: { owner: BayId }) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.classList.add('dragging');
-    const cell = document.querySelector(`[data-bay-drop="${owner}"]`)?.getBoundingClientRect().height ?? window.innerHeight;
+    const cell = document.querySelector<HTMLElement>(`[data-bay-drop="${owner}"]`)?.offsetHeight ?? window.innerHeight;
     start.current = { y: e.clientY, h: useUi.getState().drawerHeight, max: Math.max(DRAWER_MIN, cell - 220) };
   };
   const move = (e: React.PointerEvent) => {
     const s = start.current;
     if (!s) return;
-    useUi.setState({ drawerHeight: Math.round(Math.min(s.max, Math.max(DRAWER_MIN, s.h - (e.clientY - s.y)))) });
+    useUi.setState({ drawerHeight: Math.round(Math.min(s.max, Math.max(DRAWER_MIN, s.h - appDistance(e.clientY - s.y)))) });
   };
   const up = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!start.current) return;

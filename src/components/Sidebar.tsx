@@ -9,6 +9,7 @@ import { openOverlay, useUi } from '../lib/store';
 import { disconnectRemote, web } from '../lib/platform';
 import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
+import { appDistance } from '../remote/viewport';
 import { AccountButton, PerfLine } from './AccountMenu';
 import { folderSubmenu } from './folders';
 import { ProjectCopies } from './lazy';
@@ -228,7 +229,7 @@ function ResizeHandle() {
   };
   const move = (e: React.PointerEvent) => {
     if (!start.current) return;
-    width.current = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, start.current.w + e.clientX - start.current.x)));
+    width.current = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, start.current.w + appDistance(e.clientX - start.current.x))));
     // Straight on the page while dragging; saved when it ends.
     app()?.style.setProperty('--sb-w', `${width.current}px`);
   };

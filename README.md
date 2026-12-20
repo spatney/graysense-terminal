@@ -338,8 +338,10 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
    does not turn on sharing.
 2. Under **Share this PC**, choose a scope below and start sharing. Use **Copy private
    link** or **Show QR code**. The QR code is generated locally, only when requested.
-3. Open the link or scan the code on your other device. Sign in with the **same Google
-   account** and choose **Connect**. Keep Graysense open and online on the host. For
+3. On the other device, open the link or sign in to Graysense Remote with the **same Google
+   account** and choose **Scan QR code**. Point the camera at the code on your PC, then tap
+   **Connect**. Scanning happens on the device, without opening another browser or uploading
+   images. You can also paste the private link. Keep Graysense open and online on the host. For
    one session or a workspace, you can also paste the link into another Graysense desktop
    under **Remote access > Connect**.
 
@@ -351,10 +353,10 @@ in Graysense Remote. A new tab needs the private link.
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
 **Open as Web App** on. On Android, choose **Install app** or **Add to Home screen** in the
-browser menu. The shortcut opens the site, not your private link. The installed app
-opens Google sign-in in the same window rather than a popup. After returning, paste the
-private link if prompted and choose **Connect**. The keyboard and its accessory bar
-remain under your device’s control.
+browser menu. The shortcut opens the site, not your private link. After signing in,
+use **Scan QR code** inside the app instead of the phone’s Camera app to stay in the
+same window. When you unfold or rotate the phone, the app refits the available display
+without changing zoom on the PC. You can still pinch to zoom.
 
 **Choose what the other device can control**
 
