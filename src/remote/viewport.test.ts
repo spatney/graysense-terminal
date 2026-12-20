@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { appPoint, appRect, popupViewport, watchRemoteViewport } from './viewport';
+import { appPoint, appRect, MOBILE, popupViewport, watchRemoteViewport } from './viewport';
 
 const root = document.documentElement;
 let stop: (() => void) | undefined;
@@ -7,13 +7,16 @@ let stop: (() => void) | undefined;
 afterEach(() => {
   stop?.();
   document.body.replaceChildren();
+  document.querySelector('meta[name="viewport"]')?.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-function phone() {
-  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+function phone(standalone = false) {
+  vi.stubGlobal('matchMedia', (query: string) => Object.assign(new EventTarget(), { matches: query === MOBILE || standalone }));
   vi.stubGlobal('innerHeight', 720);
-  const viewport = Object.assign(new EventTarget(), { height: 720, offsetLeft: 0, offsetTop: 0, scale: 1 });
+  const viewport = Object.assign(new EventTarget(), { height: 720, offsetLeft: 0, offsetTop: 0, pageTop: 0, scale: 1 });
   vi.stubGlobal('visualViewport', viewport);
   const change = vi.fn();
   stop = watchRemoteViewport(change);
@@ -22,6 +25,88 @@ function phone() {
   box.appendChild(document.createElement('textarea')).focus();
   return { viewport, change };
 }
+
+function rotation(standalone = true) {
+  vi.useFakeTimers();
+  const meta = document.head.appendChild(document.createElement('meta'));
+  meta.name = 'viewport';
+  meta.content = 'width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover';
+  const writes = vi.spyOn(meta, 'content', 'set');
+  const clientHeight = vi.spyOn(root, 'clientHeight', 'get');
+  const { viewport } = phone(standalone);
+  const resize = (width: number, height: number, layoutHeight = height) => {
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('innerHeight', height);
+    clientHeight.mockReturnValue(layoutHeight);
+    viewport.height = layoutHeight;
+    window.dispatchEvent(new Event('resize'));
+  };
+  return { meta, writes, resize, viewport };
+}
+
+it('repairs the Home Screen viewport when the portrait offset settles late on return to landscape', () => {
+  const { meta, writes, resize, viewport } = rotation();
+  const original = meta.content;
+  resize(867, 669);
+  vi.runAllTimers();
+  resize(669, 951, 869);
+  window.dispatchEvent(new Event('orientationchange'));
+  vi.runAllTimers();
+  expect(writes).not.toHaveBeenCalled();
+
+  // During rotation WebKit first reports matching heights, then drops the old status strip twice.
+  resize(669, 587);
+  window.dispatchEvent(new Event('orientationchange'));
+  vi.advanceTimersByTime(950);
+  expect(writes).not.toHaveBeenCalled();
+  vi.stubGlobal('innerWidth', 867);
+  vi.stubGlobal('innerHeight', 669);
+  vi.stubGlobal('scrollY', -82);
+  Object.assign(viewport, { pageTop: -82, offsetTop: -82 });
+  vi.runAllTimers();
+  expect(writes.mock.calls.flat()).toEqual([original.replace('cover', 'contain'), original]);
+
+  vi.stubGlobal('scrollY', 0);
+  Object.assign(viewport, { height: 669, pageTop: 0, offsetTop: 0 });
+  window.dispatchEvent(new Event('scroll'));
+  expect(root.style.getPropertyValue('--remote-top')).toBe('0px');
+  expect(root.style.getPropertyValue('--remote-height')).toBe('669px');
+  expect(meta.content).toBe(original);
+});
+
+it('recovers from a short document even after the negative scroll offset disappears, and restores fit on cleanup', () => {
+  const { meta, resize } = rotation();
+  const original = meta.content;
+  resize(867, 669, 587);
+  vi.advanceTimersByTime(0);
+  vi.advanceTimersToNextTimer();
+  expect(meta.content).not.toBe(original);
+  stop?.();
+  expect(meta.content).toBe(original);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('leaves the viewport alone for a keyboard or pinch zoom', () => {
+  const { writes, resize, viewport } = rotation();
+  resize(867, 669, 300);
+  expect(root.hasAttribute('data-keyboard')).toBe(true);
+  vi.runAllTimers();
+  resize(867, 669);
+  expect(root.hasAttribute('data-keyboard')).toBe(false);
+  viewport.scale = 2;
+  resize(867, 669, 587);
+  window.dispatchEvent(new Event('orientationchange'));
+  vi.runAllTimers();
+  expect(writes).not.toHaveBeenCalled();
+});
+
+it('does not rewrite the viewport in a browser tab', () => {
+  const { writes, resize } = rotation(false);
+  resize(867, 669, 587);
+  window.dispatchEvent(new Event('orientationchange'));
+  vi.runAllTimers();
+  expect(writes).not.toHaveBeenCalled();
+});
 
 it('uses Safari’s panned viewport for a keyboard, not for toolbar movement or pinch zoom', () => {
   const { viewport, change } = phone();

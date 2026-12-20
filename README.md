@@ -356,7 +356,8 @@ https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen
 browser menu. The shortcut opens the site, not your private link. After signing in,
 use **Scan QR code** inside the app instead of the phone’s Camera app to stay in the
 same window. When you unfold or rotate the phone, the app refits the available display
-without changing zoom on the PC. You can still pinch to zoom.
+without changing zoom on the PC. If iOS leaves a gap after you rotate back to landscape,
+the Home Screen app corrects the layout without reloading the session. You can still pinch to zoom.
 
 **Choose what the other device can control**
 

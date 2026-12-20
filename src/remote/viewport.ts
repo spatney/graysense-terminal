@@ -3,6 +3,10 @@ import { createContext, type RefObject, useEffect, useRef } from 'react';
 export const MOBILE = '(max-width: 760px), (pointer: coarse)';
 export const ComposerKeyboard = createContext(false);
 
+export function isStandalone() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true);
+}
+
 // The browser can carry a magnified, panned view across a fold. Fit the whole app,
 // including its portals, without changing browser zoom or the PC's zoom setting.
 let fit: { scale: number; left: number; top: number; height: number } | null = null;
@@ -47,6 +51,63 @@ export function useChatResize(scroller: RefObject<HTMLElement | null>, following
   return (el: HTMLElement) => {
     const last = measured.current;
     return following.current && !!last && (last.width !== el.clientWidth || last.height !== el.clientHeight);
+  };
+}
+
+// WebKit 322083: a Home Screen app can retain the portrait status strip in
+// landscape, even with zero safe-area padding. Recompute layout and hit testing
+// together rather than translating the content. https://bugs.webkit.org/show_bug.cgi?id=322083#c3
+function watchRotation(mobile: MediaQueryList, measure: () => void) {
+  if (!isStandalone()) return;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  const original = meta.content;
+  const inset = original.replace('viewport-fit=cover', 'viewport-fit=contain');
+  if (inset === original) return;
+
+  const root = document.documentElement;
+  let checks: number[] = [];
+  let restoreTimer = 0;
+  const cancelChecks = () => checks.forEach((id) => window.clearTimeout(id));
+  const restore = () => {
+    if (meta.content === inset) meta.content = original;
+    restoreTimer = 0;
+  };
+  const check = () => {
+    const v = window.visualViewport;
+    if (document.hidden || !mobile.matches || window.innerWidth <= window.innerHeight ||
+        (v && Math.abs(v.scale - 1) > 0.01) || meta.content !== original) return;
+    // A mid-rotation resize can look like a keyboard until the new width settles.
+    measure();
+    if (root.hasAttribute('data-keyboard')) return;
+    const short = root.clientHeight > 0 && root.clientHeight < window.innerHeight - 1;
+    const shifted = Math.min(window.scrollY, v?.pageTop ?? 0, v?.offsetTop ?? 0) < -1;
+    if (!short && !shifted) return;
+    meta.content = inset;
+    restoreTimer = window.setTimeout(() => {
+      restore();
+      measure();
+    }, 50);
+  };
+  const rotated = () => {
+    cancelChecks();
+    // The final window dimensions can arrive a second after the resize event.
+    checks = [200, 1250].map((delay) => window.setTimeout(check, delay));
+  };
+  const landscape = window.matchMedia('(orientation: landscape)');
+  landscape.addEventListener('change', rotated);
+  window.addEventListener('orientationchange', rotated);
+  window.addEventListener('pageshow', rotated);
+  window.addEventListener('scroll', measure);
+  rotated();
+  return () => {
+    landscape.removeEventListener('change', rotated);
+    window.removeEventListener('orientationchange', rotated);
+    window.removeEventListener('pageshow', rotated);
+    window.removeEventListener('scroll', measure);
+    cancelChecks();
+    window.clearTimeout(restoreTimer);
+    if (restoreTimer) restore();
   };
 }
 
@@ -99,6 +160,7 @@ export function watchRemoteViewport(setComposing: (open: boolean) => void) {
     if (document.activeElement?.matches(':read-write')) size();
   };
   size();
+  const stopRotation = watchRotation(mobile, size);
   window.addEventListener('pointerdown', endResize, true);
   window.addEventListener('wheel', endResize, { capture: true, passive: true });
   document.addEventListener('focusin', focus);
@@ -107,6 +169,7 @@ export function watchRemoteViewport(setComposing: (open: boolean) => void) {
   window.addEventListener('resize', size);
   window.addEventListener('pageshow', size);
   return () => {
+    stopRotation?.();
     window.removeEventListener('pointerdown', endResize, true);
     window.removeEventListener('wheel', endResize, true);
     document.removeEventListener('focusin', focus);

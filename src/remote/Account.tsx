@@ -9,6 +9,7 @@ import { BrandMark, Icon } from '../components/Icon';
 import { web } from '../lib/platform';
 import { isPrivateLink } from './pairing';
 import { beginSignIn, forgetShare, takeSignIn } from './tab';
+import { isStandalone } from './viewport';
 import './remote.css';
 
 const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
@@ -41,10 +42,6 @@ function verifiedGoogle(user: User) {
   return user.emailVerified && user.providerData.some((p) => p.providerId === 'google.com');
 }
 
-function installed() {
-  return web && (window.matchMedia?.('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true));
-}
-
 function problem(e: unknown) {
   const code = e && typeof e === 'object' && 'code' in e ? e.code : e;
   switch (code) {
@@ -75,7 +72,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
   onRedirectLink?: (link: string) => void;
 }) {
   const hasLink = isPrivateLink(base, initialLink);
-  const redirect = !desktopLogin && installed();
+  const redirect = !desktopLogin && web && isStandalone();
   const [user, setUser] = useState<User | null | undefined>(web ? undefined : cloud?.auth.currentUser);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
