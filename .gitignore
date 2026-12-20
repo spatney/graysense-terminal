@@ -3,6 +3,7 @@
 /dist
 /remote/dist
 /.firebase
+/gha-creds-*.json
 /.env
 /.env.*.local
 /.env.local

@@ -4,7 +4,7 @@ name: Release
 # hand to try the whole pipeline without publishing (a dry run: the signed packages are attached
 # to the run), or to publish the version in Cargo.toml without tagging it first.
 #
-# The work is scripts/release.ps1, the same script that makes a release by hand.
+# scripts/release.ps1 only signs and publishes from this workflow.
 on:
   push:
     tags:

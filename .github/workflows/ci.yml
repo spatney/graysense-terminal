@@ -1,16 +1,18 @@
 name: CI
 
-# Checks every change to main and every pull request. The release workflow runs it too, before it
-# builds anything.
+# Pull requests run here directly. firebase.yml calls these same checks for every
+# push to main and manual deployment; release.yml calls them for Windows releases.
 on:
-  push:
-    branches:
-      - main
   pull_request:
   workflow_call:
+    inputs:
+      hosting:
+        description: Build and retain the production website for this run
+        type: boolean
+        default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -23,10 +25,12 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -44,7 +48,27 @@ jobs:
         run: npm run build
 
       - name: Build the browser client
-        run: npm run build:remote
+        env:
+          VITE_FIREBASE_PROJECT_ID: ${{ inputs.hosting && vars.VITE_FIREBASE_PROJECT_ID || '' }}
+          VITE_FIREBASE_API_KEY: ${{ inputs.hosting && vars.VITE_FIREBASE_API_KEY || '' }}
+          VITE_FIREBASE_APP_ID: ${{ inputs.hosting && vars.VITE_FIREBASE_APP_ID || '' }}
+          VITE_FIREBASE_DATABASE_URL: ${{ inputs.hosting && vars.VITE_FIREBASE_DATABASE_URL || '' }}
+        run: |
+          if [[ '${{ inputs.hosting }}' == 'true' ]]; then
+            : "${VITE_FIREBASE_PROJECT_ID:?Missing project ID}" "${VITE_FIREBASE_API_KEY:?Missing API key}"
+            : "${VITE_FIREBASE_APP_ID:?Missing app ID}" "${VITE_FIREBASE_DATABASE_URL:?Missing database URL}"
+          fi
+          npm run build:remote
+
+      - name: Pass the built site to the deploy job
+        if: inputs.hosting
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remote-dist
+          path: remote/dist/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   core:
     name: Core (Windows)

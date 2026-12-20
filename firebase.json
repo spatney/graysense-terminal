@@ -1,8 +1,10 @@
 {
   "database": {
+    "predeploy": "node scripts/firebase-deploy.mjs database",
     "rules": "database.rules.json"
   },
   "hosting": {
+    "predeploy": "node scripts/firebase-deploy.mjs hosting",
     "public": "remote/dist",
     "headers": [
       {

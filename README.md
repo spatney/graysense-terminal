@@ -437,10 +437,9 @@ cleanup so Firebase removes a disconnected client's peer or the entire room if t
 ### Set up Firebase for a build
 
 The Graysense deployment uses `graysense-remote` and hosts the browser client at
-https://graysense-remote.web.app/. For a separate deployment use a **dedicated** Firebase
-project: the command below replaces the default site's content and Realtime Database
-rules. Without configuration, local use needs no Firebase
-account and remote access is unavailable.
+https://graysense-remote.web.app/. Use a **dedicated** Firebase project for a separate
+deployment. Without configuration, local use needs no Firebase account and remote
+access is unavailable.
 
 1. Register a Firebase web app and create a **Realtime Database** in locked mode. Use the
    project's default Hosting site.
@@ -454,14 +453,9 @@ account and remote access is unavailable.
 3. Copy `.env.example` to `.env.local`. Fill in the four public web app values, including
    the exact database URL from the console. Never include service account keys. For release
    builds, set the same four names as GitHub Actions repository **variables**.
-4. Run the following with the Firebase CLI signed in to the dedicated project. Build the
+4. Build the browser client locally with `npm ci` and `npm run build:remote`. Build the
    desktop with the same configuration (`npm run build:desktop` or `npm run tauri dev`).
-
-```powershell
-npm ci
-npm run build:remote
-npx --yes firebase-tools@16.0.1 deploy --only "database,hosting" --project YOUR_PROJECT_ID
-```
+   Neither build publishes anything.
 
 Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
 The browser uses Firebase session persistence and keeps the successful pairing fragment
@@ -477,6 +471,33 @@ and, in another PowerShell window, `$env:VITE_FIREBASE_PROJECT_ID = 'demo-grayse
 The development-only pairing links open `http://localhost:1420/remote/`. Use the same
 mock Google identity in the Auth emulator on both devices. To exercise the relay and rules separately, with the emulators
 stopped, run `firebase emulators:exec --only database --project demo-graysense "npm test -- relay.test.ts"`.
+
+### Deploy Firebase from GitHub Actions
+
+[CI and Firebase](https://github.com/spatney/graysense-terminal/actions/workflows/firebase.yml)
+runs the frontend and Windows checks on every push to `main`. When browser inputs change
+(including the shared UI, public assets, changelog or build configuration), it publishes
+that run's `remote/dist` to Hosting **only after both checks pass**. Pull requests, Windows
+release tags and changes only to the database rules never publish the site.
+
+For a manual deployment, choose **Run workflow** on `main`:
+
+- `hosting` rebuilds and publishes the website.
+- `database-check` validates `database.rules.json` against Firebase without publishing.
+- `database` replaces the live Realtime Database rules. **Only this explicit choice changes rules.**
+
+The build uses the four public `VITE_FIREBASE_*` repository variables. Only the deployment
+job receives Google credentials, via GitHub OIDC. The `firebase-hosting` and `firebase-database`
+environments allow only `main`, each with its own `FIREBASE_DEPLOY_SERVICE_ACCOUNT` variable.
+The Hosting account has no database privileges. Local Firebase deploys are blocked by
+`firebase.json` predeploy hooks; builds and emulators don't need deployment credentials.
+
+For a separate deployment, change the default project in `.firebaserc` and the repository
+checks in `firebase.yml`. Set `FIREBASE_WORKLOAD_IDENTITY_PROVIDER` to the Google Workload
+Identity provider resource name. Restrict the provider to your repository and owner IDs,
+`firebase.yml` on `main`, GitHub-hosted runners and the two environments. Allow only manual
+events for the database. Grant each environment identity `roles/iam.workloadIdentityUser`
+on its corresponding service account, not both. Don't store Google keys or login tokens.
 
 ## How it's built
 
@@ -496,7 +517,7 @@ src/                React + TypeScript UI (Vite)
   components/       shell, agent bay (transcript, composer, prompts, dock), terminal, panels
   lib/              store (applies core updates), API, notes ranking, theming
 scripts/            release.ps1 (build, sign, package, publish), render-assets.ps1 (icons)
-.github/workflows/  ci.yml (tests), release.yml (the release, from a version tag)
+.github/workflows/  ci.yml (checks), firebase.yml (site and rules), release.yml (Windows)
 ```
 
 The core runs on its own thread: backend events in, batched UI updates out (only what changed;
@@ -547,8 +568,8 @@ GitHub Actions makes the releases (`.github/workflows/release.yml`):
    runs the CI checks, builds, signs and publishes the release (about 20 minutes). Its notes are the
    CHANGELOG section.
 
-The workflow builds but does not publish the browser client. For changes to Remote access,
-deploy the matching browser build and database rules as described under **Set up Firebase for a build**.
+Windows releases never deploy Firebase. The website follows `main` independently;
+see [Deploy Firebase from GitHub Actions](#deploy-firebase-from-github-actions).
 
 To try the pipeline without releasing, run **Actions › Release › Run workflow** with mode
 `dry-run`: it builds and signs, and attaches the packages to the run. Mode `publish` (or `draft`)
@@ -566,5 +587,5 @@ a new one (without replacing the others, which rayfin-fabricator uses) and set t
 az ad app credential reset --id <client id> --append --display-name graysense-terminal-ci --years 1
 ```
 
-`pwsh scripts\release.ps1` makes a release by hand the same way (`-Draft` to look it over first,
-`-NoUpload` to only build the packages), signing in with your Azure CLI login (`az login`).
+For an unsigned local packaging test, run `pwsh scripts\release.ps1 -NoUpload -NoSign`.
+Signing and publishing are restricted to the Release workflow.
