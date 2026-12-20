@@ -497,6 +497,19 @@ export function Popover({ anchor, onClose, align = 'left', label, className = ''
   );
 }
 
+export function useMedia(query: string | null): boolean {
+  const [on, setOn] = useState(() => !!query && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const m = query && window.matchMedia?.(query);
+    if (!m) return;
+    const change = () => setOn(m.matches);
+    change();
+    m.addEventListener('change', change);
+    return () => m.removeEventListener('change', change);
+  }, [query]);
+  return !!query && on;
+}
+
 /** Grow a textarea with its content, up to `max` pixels (re-measured when its width changes). */
 export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string, max = 320) {
   const fit = () => {

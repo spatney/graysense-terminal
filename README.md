@@ -385,6 +385,8 @@ Graysense to revoke it. Work already started isn't cancelled.
 
 **Working in a shared session**
 
+- In **Full app** on a phone, the message box expands as you type. While Copilot is working,
+  tap the arrow to steer it now or choose **+ > Queue for after this turn** to send it later.
 - In a **workspace**, use the sidebar (the **Sessions** button on a phone) to switch chats
   without changing the host's focus or another device's selection. **New session** starts
   a chat in the host's default folder or an active chat's folder, with Approve all off.

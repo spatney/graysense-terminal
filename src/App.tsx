@@ -1,10 +1,10 @@
 import { native } from './lib/platform';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { MissionDragGhost, preloadRest } from './components/lazy';
 import { Overlays } from './components/Overlays';
 import { Sidebar, SIDEBAR_WIDTH } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
-import { Boundary, MenuHost, Tooltips } from './components/ui';
+import { Boundary, MenuHost, Tooltips, useMedia } from './components/ui';
 import { Workspace } from './components/Workspace';
 import { NARROW_WINDOW } from './lib/bays';
 import { useDrag } from './lib/drag';
@@ -12,18 +12,6 @@ import { useFileDrop } from './lib/drop';
 import { useShortcuts } from './lib/shortcuts';
 import { useUi } from './lib/store';
 import { applyTheme, cssVar } from './lib/theme';
-
-function useMedia(query: string): boolean {
-  const [on, setOn] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const m = window.matchMedia?.(query);
-    if (!m) return;
-    const change = () => setOn(m.matches);
-    m.addEventListener('change', change);
-    return () => m.removeEventListener('change', change);
-  }, [query]);
-  return on;
-}
 
 export function App() {
   const ready = useUi((s) => s.ready);

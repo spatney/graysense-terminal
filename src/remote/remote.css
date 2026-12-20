@@ -880,6 +880,63 @@ body:has(.web-desktop) #root {
   }
 }
 
+/* Both browser views keep one line for the draft and one for the controls. */
+@media (max-width: 760px), (pointer: coarse) {
+  [data-remote] .chat-feed {
+    padding-bottom: min(16px, 3cqh);
+  }
+
+  [data-remote] .chat:not(.fresh) .composer-wrap {
+    padding-bottom: var(--space-4);
+  }
+
+  [data-remote] .composer textarea {
+    min-height: 38px;
+    padding: 10px 12px 6px;
+    font-size: 16px;
+    line-height: 1.375;
+  }
+
+  [data-remote] .composer textarea::placeholder {
+    font-size: var(--fs-8);
+  }
+
+  [data-remote] .composer-bar {
+    padding: 0 6px 6px;
+  }
+
+  [data-remote] .composer-bar :is(.icon-btn, .send-btn) {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius);
+  }
+
+  [data-remote] .remote-picker {
+    height: 38px;
+  }
+
+  /* Scoped shares use a plain textarea, not the mirrored app's autosizing hook. */
+  [data-remote] .remote-chat .composer textarea {
+    field-sizing: content;
+    min-width: 0;
+    height: auto;
+  }
+
+  [data-remote] .remote-chat .composer textarea:placeholder-shown {
+    height: 38px;
+  }
+
+  [data-remote] .remote-chat .composer:not(:has(.remote-picker)) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  [data-remote] .remote-chat .composer:not(:has(.remote-picker)) .composer-bar {
+    flex: none;
+    padding: 4px;
+  }
+}
+
 @media (max-width: 760px) {
   .remote-page .remote-head {
     padding-inline: 8px;

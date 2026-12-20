@@ -6,7 +6,7 @@ import type { BayDto } from '../../lib/types';
 import { agentFolderItems, recentFolderItems } from '../folders';
 import { NextUp } from '../NextUp';
 import { Icon, showMenu } from '../ui';
-import { Composer, START_HINT } from './Composer';
+import { Composer } from './Composer';
 import { SetupCard } from './SetupCard';
 
 const SUGGESTIONS: { icon: string; label: string; prompt: string }[] = [
@@ -105,7 +105,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
         <Composer
           bay={bay}
           autoFocus
-          placeholder={START_HINT}
+          fresh
           folder={
             <button type="button" className="bay-crumb" aria-label={`Working folder: ${folder}`} aria-description={tip} aria-haspopup="menu" data-tip={tip ?? folder} onClick={(e) => folderMenu(e.currentTarget)}>
               <Icon name={pendingWorktree ? 'git-branch' : automatic ? 'new-folder' : 'folder'} />

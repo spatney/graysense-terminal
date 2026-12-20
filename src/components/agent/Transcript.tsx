@@ -6,6 +6,7 @@ import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
+import { web } from '../../lib/platform';
 import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, setDock, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
@@ -766,6 +767,8 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
       if (stick.current) toBottom();
     });
     ro.observe(el);
+    // The phone keyboard and a growing draft resize the viewport, not the messages.
+    if (web && scroller.current) ro.observe(scroller.current);
     return () => ro.disconnect();
   }, []);
 

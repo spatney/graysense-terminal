@@ -12,7 +12,7 @@ import { WorktreeDialog } from './WorktreeDialog';
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()), act: vi.fn(), worktreeReview: vi.fn(), worktreeSetup: vi.fn(), applyWorktreeSetup: vi.fn(), changeFolder: vi.fn(), startInWorktree: vi.fn(), openWorktreeTerminal: vi.fn(),
 }));
-vi.mock('./Composer', () => ({ Composer: () => null, START_HINT: '' }));
+vi.mock('./Composer', () => ({ Composer: () => null }));
 
 const bay: BayDto = {
   id: 7, kind: 'agent', title: 'Device-code login', cwd: 'C:\\repo.worktrees\\login', folder: 'login', shell: null, owner: null,

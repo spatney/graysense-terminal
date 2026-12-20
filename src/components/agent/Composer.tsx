@@ -12,14 +12,11 @@ import { fileIcon } from '../../lib/notes';
 import { openOverlay, setDraft, toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, ContextSize, DirEntry, ModelDto } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
-import { Icon, showMenu, useAutosize } from '../ui';
+import { Icon, showMenu, useAutosize, useMedia } from '../ui';
 import { MODES, ModeChip, UsageButton } from './ComposerChips';
 import { ModelPicker, useModelChoice } from './ModelPicker';
 
 const NO_MODELS: ModelDto[] = [];
-
-/** What an empty message box invites (the greeting above it asks the question). */
-export const START_HINT = 'Describe a task or type @ to include files';
 
 const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
@@ -50,9 +47,10 @@ function pastedImages(data: DataTransfer): File[] {
  * The message box. With a bay it talks to that agent; without one (the home screen) sending
  * starts a new session with the message.
  */
-export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto | null; autoFocus?: boolean; placeholder?: string; folder?: ReactNode }) {
+export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null; autoFocus?: boolean; fresh?: boolean; folder?: ReactNode }) {
   const id = bay?.id ?? 0;
   const agent = bay?.agent ?? null;
+  const compact = useMedia(web ? '(max-width: 760px), (pointer: coarse)' : null);
   const text = useUi((s) => s.drafts[id] ?? '');
   const focusTick = useUi((s) => s.focusTick[id] ?? 0);
   // Tips show under the message box of the tab you're in (or the home screen's).
@@ -480,6 +478,11 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
     }
   };
 
+  const canSend = text.trim().length > 0;
+  // Mid-turn, a message steers the agent (it starts with the turn while the session boots).
+  const steering = busy && agent?.status.kind !== 'booting';
+  const queueItem = { label: 'Queue for after this turn', icon: 'list-ordered', onSelect: () => void submit(true) };
+
   const attachMenu = (anchor: Element) => {
     const from = root || undefined;
     showMenu(
@@ -499,8 +502,9 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
               }),
           },
         ]),
-        ...(text.trim() ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
-        ...(bay && text.trim() && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
+        ...(canSend ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
+        ...(compact && canSend && steering ? [queueItem] : []),
+        ...(bay && canSend && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
@@ -514,17 +518,17 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
       e,
       [
         { label: steering ? 'Steer Copilot now' : busy ? 'Queue message' : 'Send', icon: 'arrow-up', hint: 'Enter', onSelect: () => void submit(false) },
-        ...(steering ? [{ label: 'Queue for after this turn', icon: 'list-ordered', hint: 'Ctrl+Enter', onSelect: () => void submit(true) }] : []),
+        ...(steering ? [{ ...queueItem, hint: 'Ctrl+Enter' }] : []),
         ...(!busy ? [{ sep: true } as const, { label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
   };
 
-  const canSend = text.trim().length > 0;
-  // Mid-turn, a message steers the agent (it starts with the turn while the session boots).
-  const steering = busy && agent?.status.kind !== 'booting';
-  const hint = placeholder ?? (bay ? (steering ? 'Steer Copilot, Ctrl+Enter to queue, Esc to stop' : busy ? 'Add to the queue, or press Esc to stop' : agent?.deferred ? START_HINT : 'Reply to Copilot') : START_HINT);
+  let hint = 'Reply to Copilot';
+  if (steering) hint = compact ? 'Steer Copilot' : 'Steer Copilot, Ctrl+Enter to queue, Esc to stop';
+  else if (busy) hint = compact ? 'Queue a message' : 'Add to the queue, or press Esc to stop';
+  else if (fresh || !bay || agent?.deferred) hint = compact ? 'Describe a task' : 'Describe a task or type @ to include files';
 
   return (
     <div className="composer-wrap">
@@ -694,7 +698,7 @@ export function Composer({ bay, autoFocus, placeholder, folder }: { bay: BayDto 
           )}
         </div>
       </div>
-      {here && <TipLine />}
+      {here && !compact && <TipLine />}
     </div>
   );
 }

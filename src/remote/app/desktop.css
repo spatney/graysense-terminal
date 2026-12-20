@@ -44,6 +44,19 @@
 }
 
 @media (max-width: 760px), (pointer: coarse) {
+  .web-desktop .chat {
+    --chat-inset: var(--space-6);
+  }
+
+  .web-desktop .composer-attachments {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    padding: 8px 8px 0;
+    scrollbar-width: none;
+  }
+
   .remote-upload .icon-btn.sm {
     width: 36px;
     height: 36px;
@@ -56,6 +69,7 @@
   }
 
   .web-desktop .attach-chip {
+    flex: none;
     height: 34px;
   }
 
@@ -86,13 +100,25 @@
     height: 38px;
   }
 
-  .web-desktop .composer-bar :is(.icon-btn, .send-btn) {
-    width: 36px;
-    height: 36px;
+  .web-desktop .composer-bar :is(.mode-chip, .model-chip, .usage-btn, .bay-crumb) {
+    min-width: 36px;
+    min-height: 38px;
+    justify-content: center;
+    gap: var(--space-2);
+    padding-inline: 6px;
   }
 
-  .web-desktop .composer-bar :is(.mode-chip, .model-chip) {
-    min-height: 36px;
+  /* Once the mode is just icons, truncate the model instead of squeezing the shield. */
+  @container chat (max-width: 520px) {
+    .web-desktop .composer-bar .mode-chip {
+      flex: none;
+    }
+  }
+
+  @container chat (min-width: 320px) {
+    .web-desktop .composer-bar .model-chip .codicon {
+      display: inline-flex;
+    }
   }
 
   .web-desktop .chat-scroll {
@@ -137,7 +163,6 @@
     min-height: 38px;
   }
 
-  .web-desktop .composer textarea,
   .web-desktop :is(.input, .textarea, .select),
   [data-remote] :is(.modal, .mp) :is(textarea, input, select) {
     font-size: 16px;

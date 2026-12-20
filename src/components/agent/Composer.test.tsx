@@ -23,7 +23,8 @@ vi.mock('./ModelPicker', () => ({
   ModelPicker: () => null,
   useModelChoice: () => ({ name: 'Auto', label: 'Auto', model: null, effort: null }),
 }));
-vi.mock('../ui', () => ({
+vi.mock('../ui', async (original) => ({
+  ...(await original<typeof import('../ui')>()),
   Icon: () => null,
   Seg: () => null,
   showMenu: vi.fn(),
@@ -153,6 +154,28 @@ describe('composer command completion', () => {
 });
 
 describe('composer steering', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('offers a tap to queue without desktop shortcuts in the mobile hint', async () => {
+    browser.web = true;
+    const media = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal('matchMedia', () => media);
+    render(<Composer bay={bay} />);
+    const box = screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' });
+    expect(box.placeholder).not.toMatch(/Ctrl|Esc/);
+    type('Check the logs next');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    const queue = vi.mocked(showMenu).mock.calls[0][1].find((item) => 'label' in item && item.label === 'Queue for after this turn');
+    if (!queue || !('onSelect' in queue)) throw new Error('No queue action');
+    reactAct(() => queue.onSelect());
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'send', bay: 1, text: 'Check the logs next', queue: true }));
+    expect(box.value).toBe('');
+
+    media.matches = false;
+    reactAct(() => { media.dispatchEvent(new Event('change')); });
+    expect(box.placeholder).toContain('Ctrl+Enter');
+  });
+
   it('steers a working agent with Enter and queues with Ctrl+Enter', async () => {
     render(<Composer bay={bay} />);
     fireEvent.keyDown(type('Use tabs'), { key: 'Enter' });

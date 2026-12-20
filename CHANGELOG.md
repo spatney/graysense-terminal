@@ -3,6 +3,14 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.14.3 — 2026-12-19
+
+- **More room for chat on your phone.** The message box starts with one line and grows
+  as you type. In Full app, swipe through attachments in one row and choose **+ > Queue
+  for after this turn** to send a follow-up without interrupting Copilot.
+- **Keep the latest reply in view.** Opening the phone keyboard or writing a longer
+  message keeps you at the bottom of the conversation unless you’ve scrolled up to read.
+
 ## 0.14.2 — 2026-12-19
 
 - **Attach files from your phone or browser.** In a Full app share, use **+ > Upload
