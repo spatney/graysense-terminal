@@ -351,9 +351,10 @@ in Graysense Remote. A new tab needs the private link.
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
 **Open as Web App** on. On Android, choose **Install app** or **Add to Home screen** in the
-browser menu. Launch from the icon and sign in and pair again if prompted. The shortcut
-opens the site, not your private link. The keyboard and its accessory bar remain under
-your device’s control.
+browser menu. The shortcut opens the site, not your private link. The installed app
+opens Google sign-in in the same window rather than a popup. After returning, paste the
+private link if prompted and choose **Connect**. The keyboard and its accessory bar
+remain under your device’s control.
 
 **Choose what the other device can control**
 
@@ -470,8 +471,11 @@ access is unavailable.
 
 Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
 The browser uses Firebase session persistence and keeps the successful pairing fragment
-in that tab's `sessionStorage`, tied to the Firebase project and user. With tab storage
-blocked, reopen the private link after a refresh. The desktop keeps authentication and
+in that tab's `sessionStorage`, tied to the Firebase project and user. The installed
+app also uses tab storage across Google sign-in. If opened from a private link, it
+removes the fragment before redirecting and can prefill it once on return within five
+minutes. That doesn't grant automatic reconnect. If storage is blocked, use a browser
+tab and reopen the private link after a refresh. The desktop keeps authentication and
 its sharing link in memory only. Desktop sign-in uses a temporary loopback page
 in the system browser. It returns a Google ID token over a single local connection, not
 in the URL or through the relay. The listener closes on completion, cancellation or after

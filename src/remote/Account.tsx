@@ -1,13 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, GoogleAuthProvider, initializeAuth, inMemoryPersistence,
-  onAuthStateChanged, signInWithPopup, signOut, type Auth, type User,
+  getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type Auth, type User,
 } from 'firebase/auth';
 import { connectDatabaseEmulator, forceWebSockets, getDatabase } from 'firebase/database';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { BrandMark, Icon } from '../components/Icon';
 import { web } from '../lib/platform';
-import { forgetShare } from './tab';
+import { isPrivateLink } from './pairing';
+import { beginSignIn, forgetShare, takeSignIn } from './tab';
 import './remote.css';
 
 const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
@@ -40,10 +41,16 @@ function verifiedGoogle(user: User) {
   return user.emailVerified && user.providerData.some((p) => p.providerId === 'google.com');
 }
 
+function installed() {
+  return web && (window.matchMedia?.('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true));
+}
+
 function problem(e: unknown) {
   const code = e && typeof e === 'object' && 'code' in e ? e.code : e;
   switch (code) {
+    case 'auth/web-storage-unsupported': return 'Allow site storage to sign in, or open Graysense Remote in a browser tab.';
     case 'auth/popup-blocked': return 'Allow pop-ups for Graysense, then try again.';
+    case 'auth/redirect-cancelled-by-user':
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
     case 'cancelled': return 'Sign-in was cancelled. Try again when you’re ready.';
@@ -59,28 +66,64 @@ function problem(e: unknown) {
   }
 }
 
-export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, hasLink }: {
+export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, initialLink = '', onRedirectLink }: {
   children: (account: Account) => ReactNode;
   beforeSignOut?: () => void;
   desktopLogin?: (auth: Auth, signal: AbortSignal) => Promise<void>;
   onClose?: () => void;
-  hasLink?: boolean;
+  initialLink?: string;
+  onRedirectLink?: (link: string) => void;
 }) {
+  const hasLink = isPrivateLink(base, initialLink);
+  const redirect = !desktopLogin && installed();
   const [user, setUser] = useState<User | null | undefined>(web ? undefined : cloud?.auth.currentUser);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!cloud) return;
-    const off = onAuthStateChanged(cloud.auth, (next) => {
-      if (web && (!next || !verifiedGoogle(next))) forgetShare();
-      setUser(next);
-    });
-    return () => {
-      pending.current?.abort();
-      off();
+    const { auth } = cloud;
+    let live = true;
+    let off: (() => void) | undefined;
+    const start = async () => {
+      // Resolve the redirect before showing a signed-out screen or mounting Join.
+      const link = web && !desktopLogin ? takeSignIn(base) : null;
+      if (link !== null) {
+        setBusy(true);
+        try {
+          const result = await getRedirectResult(auth, browserPopupRedirectResolver);
+          if (!live) return;
+          if (!result) setMessage('Google sign-in didn’t finish. Try again or open Graysense Remote in a browser tab.');
+          else if (link && verifiedGoogle(result.user)) onRedirectLink?.(link);
+        } catch (e) {
+          if (live) setMessage(problem(e));
+        } finally {
+          if (live) setBusy(false);
+        }
+      }
+      if (!live) return;
+      off = onAuthStateChanged(auth, (next) => {
+        if (web && (!next || !verifiedGoogle(next))) forgetShare();
+        setUser(next);
+      });
     };
-  }, []);
+    void start();
+    return () => {
+      live = false;
+      pending.current?.abort();
+      off?.();
+    };
+  }, [desktopLogin, onRedirectLink]);
+
+  useEffect(() => {
+    if (!redirect) return;
+    // Back can revive the page with signInWithRedirect still pending. Re-enter the return path.
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted && pending.current) window.location.reload();
+    };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, [redirect]);
 
   const login = async (auth: Auth) => {
     const request = new AbortController();
@@ -92,10 +135,19 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       else {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
-        // Open directly in the click handler so the browser allows the popup.
-        await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+        if (redirect) {
+          // A Home Screen app may not share the popup's browsing context on iOS.
+          if (!beginSignIn(base, initialLink)) {
+            setMessage(problem('auth/web-storage-unsupported'));
+            return;
+          }
+          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+        } else {
+          await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+        }
       }
     } catch (e) {
+      if (redirect) takeSignIn(base);
       if (!request.signal.aborted) setMessage(problem(e));
     } finally {
       if (pending.current === request) {
@@ -116,6 +168,11 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       setBusy(false);
     }
   };
+  // Firebase redirect operations have no abort API. A fresh page drops the pending operation.
+  const cancelRedirect = <button type="button" className="btn ghost" onClick={() => {
+    takeSignIn(base);
+    window.location.reload();
+  }}>Cancel</button>;
   return (
     <>
       <header className="remote-header">
@@ -133,7 +190,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
       {!cloud || !crypto.subtle ? (
         <p className="remote-body">{!cloud ? 'Remote access isn’t configured in this build. See Remote access in the README to set up Firebase.' : 'Open the HTTPS pairing link to use remote access.'}</p>
       ) : user === undefined ? (
-        <div className="remote-body remote-wait" role="status"><span className="spinner sm" /> Checking sign-in…</div>
+        <div className="remote-body remote-wait" role="status"><span className="spinner sm" /> Checking sign-in… {busy && cancelRedirect}</div>
       ) : !user ? (
         <div className="remote-body remote-intro">
           <div className="remote-devices" aria-hidden><Icon name="device-desktop" /><span /><Icon name="lock" /><span /><Icon name="device-mobile" /></div>
@@ -143,7 +200,8 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
             : hasLink ? 'Sign in with the Google account you used to share from Graysense.' : 'You’ll need the private link and Google account from Remote access on your PC.'}</p>
           {busy ? (
             <div className="remote-wait" role="status">
-              <span className="spinner sm" /> {desktopLogin ? 'Waiting for your browser…' : 'Waiting for Google…'}
+              <span className="spinner sm" /> {desktopLogin ? 'Waiting for your browser…' : redirect ? 'Opening Google…' : 'Waiting for Google…'}
+              {redirect && cancelRedirect}
               {desktopLogin && <button type="button" className="btn ghost" onClick={() => pending.current?.abort()}>Cancel</button>}
             </div>
           ) : (

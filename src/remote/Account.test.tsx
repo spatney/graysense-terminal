@@ -1,13 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { RemoteAccount } from './Account';
+import { base, RemoteAccount } from './Account';
 import { desktopLogin } from './desktopLogin';
+import { newLink } from './pairing';
+import { beginSignIn, resumeShare, takeSignIn } from './tab';
 
-const { auth, invoke, popup, exchange, signOut } = vi.hoisted(() => {
+const { auth, invoke, popup, redirect, result, exchange, signOut } = vi.hoisted(() => {
   vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'demo-graysense');
   return {
     auth: { currentUser: null as null | { email: string; emailVerified: boolean; providerData: { providerId: string }[] }, app: { options: {} } },
-    invoke: vi.fn(), popup: vi.fn(), exchange: vi.fn(), signOut: vi.fn(),
+    invoke: vi.fn(), popup: vi.fn(), redirect: vi.fn(), result: vi.fn(), exchange: vi.fn(), signOut: vi.fn(),
   };
 });
 
@@ -16,27 +18,101 @@ vi.mock('firebase/auth', async (original) => ({
   ...await original<typeof import('firebase/auth')>(),
   initializeAuth: () => auth, connectAuthEmulator: vi.fn(), beforeAuthStateChanged: () => vi.fn(),
   onAuthStateChanged: (_auth: unknown, next: (user: typeof auth.currentUser) => void) => { next(auth.currentUser); return vi.fn(); },
-  signInWithPopup: popup, signInWithCredential: exchange, signOut,
+  signInWithPopup: popup, signInWithRedirect: redirect, getRedirectResult: result, signInWithCredential: exchange, signOut,
 }));
 vi.mock('firebase/database', () => ({ getDatabase: vi.fn(), connectDatabaseEmulator: vi.fn(), forceWebSockets: vi.fn() }));
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   auth.currentUser = null;
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 it('uses a Google popup on the web, keeps the link private and explains blocked popups', async () => {
   popup.mockRejectedValueOnce({ code: 'auth/popup-blocked' });
-  render(<RemoteAccount hasLink>{() => 'Ready to pair'}</RemoteAccount>);
+  render(<RemoteAccount initialLink={newLink(base)}>{() => 'Ready to pair'}</RemoteAccount>);
   expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Allow pop-ups');
   expect(popup).toHaveBeenCalledExactlyOnceWith(auth, expect.objectContaining({ providerId: 'google.com' }), expect.anything());
+  expect(redirect).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it('finishes a Home Screen redirect before pairing and carries a link only as a one-use prefill', async () => {
+  vi.stubGlobal('navigator', { standalone: true });
+  redirect.mockImplementationOnce(() => new Promise<never>(() => {}));
+  const link = newLink(base);
+  const page = render(<RemoteAccount initialLink={link}>{() => 'Ready to pair'}</RemoteAccount>);
+  fireEvent.click(screen.getByText('Sign in with Google'));
+  expect(redirect).toHaveBeenCalledExactlyOnceWith(auth, expect.objectContaining({ providerId: 'google.com' }), expect.anything());
+  expect(popup).not.toHaveBeenCalled();
+  page.unmount();
+
+  const restore = vi.fn();
+  const pair = vi.fn(() => 'Ready to pair');
+  result.mockImplementationOnce(async () => {
+    auth.currentUser = { email: 'user@example.test', emailVerified: true, providerData: [{ providerId: 'google.com' }] };
+    return { user: auth.currentUser };
+  });
+  render(<RemoteAccount onRedirectLink={restore}>{pair}</RemoteAccount>);
+  expect(screen.queryByText('Sign in with Google')).toBeNull();
+  await screen.findByText('Ready to pair');
+  expect(restore).toHaveBeenCalledExactlyOnceWith(link);
+  expect(restore).toHaveBeenCalledBefore(pair);
+  expect(takeSignIn(base)).toBeNull();
+  expect(resumeShare(base, 'owner')).toBe('');
+});
+
+it('can retry an interrupted standalone redirect without an old link or a new popup', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(display-mode: standalone)' }));
+  beginSignIn(base, newLink(base));
+  result.mockResolvedValueOnce(null);
+  redirect.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+  const restore = vi.fn();
+  render(<RemoteAccount onRedirectLink={restore}>{() => 'Ready to pair'}</RemoteAccount>);
+  expect((await screen.findByRole('alert')).textContent).toContain('didn’t finish');
+  fireEvent.click(screen.getByText('Sign in with Google'));
+  await screen.findByText(/Couldn’t reach Google/);
+  expect(restore).not.toHaveBeenCalled();
+  expect(popup).not.toHaveBeenCalled();
+  expect(takeSignIn(base)).toBeNull();
+});
+
+it('finishes a slow sign-in without restoring an expired pairing link', async () => {
+  beginSignIn(base, newLink(base));
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
+  const restore = vi.fn();
+  auth.currentUser = { email: 'user@example.test', emailVerified: true, providerData: [{ providerId: 'google.com' }] };
+  result.mockResolvedValueOnce({ user: auth.currentUser });
+  try {
+    render(<RemoteAccount onRedirectLink={restore}>{() => 'Ready to pair'}</RemoteAccount>);
+    await screen.findByText('Ready to pair');
+    expect(result).toHaveBeenCalledTimes(1);
+    expect(restore).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('explains blocked tab storage instead of navigating away with no way back', async () => {
+  vi.stubGlobal('navigator', { standalone: true });
+  render(<RemoteAccount>{() => 'Ready to pair'}</RemoteAccount>);
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new DOMException('Blocked', 'SecurityError'); });
+  try {
+    fireEvent.click(screen.getByText('Sign in with Google'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Allow site storage');
+    expect(redirect).not.toHaveBeenCalled();
+    expect(screen.getByText('Sign in with Google')).toBeTruthy();
+  } finally {
+    write.mockRestore();
+  }
+});
+
 it('only redeems the browser credential for the pending desktop request', async () => {
+  vi.stubGlobal('navigator', { standalone: true });
   let resolve!: (value: string) => void;
   const first = new Promise<string>((done) => { resolve = done; });
   invoke.mockReturnValueOnce(first).mockResolvedValueOnce(null).mockResolvedValueOnce('second');
@@ -49,6 +125,7 @@ it('only redeems the browser credential for the pending desktop request', async 
   fireEvent.click(await screen.findByText('Sign in with Google'));
   await vi.waitFor(() => expect(exchange).toHaveBeenCalledExactlyOnceWith(auth, expect.objectContaining({ idToken: 'second' })));
   expect(popup).not.toHaveBeenCalled();
+  expect(redirect).not.toHaveBeenCalled();
 });
 
 it('requires a verified Google user and tears down sharing before signing out', () => {
