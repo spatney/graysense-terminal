@@ -352,11 +352,15 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
    one session or a workspace, you can also paste the link into another Graysense desktop
    under **Remote access > Connect**.
 
-The browser or Home Screen app remembers your Google sign-in across launches. A new
-tab or fresh launch still needs the private link or QR code. Refreshing a connected
-tab opens a fresh connection without resending commands. **Disconnect** turns off
-automatic reconnect for that tab but keeps you signed in. On a shared device, choose
-**Sign out** to clear the saved sign-in, including in other tabs that use it.
+The desktop app, browser and Home Screen app each remember your Google sign-in across
+launches. Quitting Graysense stops sharing. Restarting it never resumes a share or
+reconnects to another PC. On a shared PC, choose **Remote access > Sign out** to
+clear the saved desktop sign-in.
+
+A new browser tab or fresh launch still needs the private link or QR code. Refreshing a
+connected tab opens a fresh connection without resending commands. **Disconnect** turns
+off automatic reconnect for that tab but keeps you signed in. **Sign out** clears the
+browser sign-in, including in other tabs that use it.
 
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
@@ -485,17 +489,20 @@ access is unavailable.
    Neither build publishes anything.
 
 Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
-Firebase Auth remembers the web sign-in in IndexedDB, falling back to local storage,
-then session storage if persistent storage is unavailable. The successful pairing
-fragment stays in that tab's `sessionStorage`, tied to the Firebase project and user. The installed
-app also uses tab storage across Google sign-in. If opened from a private link, it
-removes the fragment before redirecting and can prefill it once on return within five
-minutes. That doesn't grant automatic reconnect. If storage is blocked, use a browser
-tab and reopen the private link after a refresh. The desktop keeps authentication and
-its sharing link in memory only. Desktop sign-in uses a temporary loopback page
-in the system browser. It returns a Google ID token over a single local connection, not
-in the URL or through the relay. The listener closes on completion, cancellation or after
-three minutes. Monitor Realtime Database bandwidth for busy terminals.
+Firebase Auth remembers the sign-in in the desktop WebView or browser using IndexedDB,
+falling back to local storage, then session storage if persistent storage is unavailable.
+In the browser, the successful pairing fragment stays in that tab's `sessionStorage`,
+tied to the Firebase project and user. The Home Screen app also uses tab storage across
+Google sign-in. If opened from a private link, it removes the fragment before redirecting
+and can prefill it once on return within five minutes. That doesn't grant automatic
+reconnect. If storage is blocked, use a browser tab and reopen the private link after
+a refresh.
+
+The desktop keeps sharing links in memory only. Its temporary sign-in page in the
+system browser uses in-memory authentication, separate from the saved desktop sign-in.
+It returns a Google ID token over a single local connection, not in the URL or through
+the relay. The listener closes on completion, cancellation or after three minutes.
+Monitor Realtime Database bandwidth for busy terminals.
 
 For local development, run `firebase emulators:start --only "auth,database" --project demo-graysense`
 and, in another PowerShell window, `$env:VITE_FIREBASE_PROJECT_ID = 'demo-graysense'; npm run tauri dev`.

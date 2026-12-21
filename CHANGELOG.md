@@ -3,6 +3,13 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.15.1 — 2026-12-20
+
+- **Stay signed in to Remote access on your PC.** Sign in with Google once after
+  updating and Graysense remembers your account across restarts. Quitting still
+  stops sharing. On a shared PC, choose **Remote access > Sign out** to forget
+  your account.
+
 ## 0.15.0 — 2026-12-20
 
 - **Read and edit files in Graysense.** Open a file from **Files**, **Changes**, a diff

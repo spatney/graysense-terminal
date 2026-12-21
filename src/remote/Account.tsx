@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence, browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, getRedirectResult,
-  GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth, inMemoryPersistence, onAuthStateChanged,
+  GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth, onAuthStateChanged,
   signInWithPopup, signInWithRedirect, signOut, type Auth, type User,
 } from 'firebase/auth';
 import { connectDatabaseEmulator, forceWebSockets, getDatabase } from 'firebase/database';
@@ -25,7 +25,7 @@ function setup() {
   const authDomain = location.hostname === `${projectId}.firebaseapp.com` ? location.hostname : `${projectId}.web.app`;
   const app = initializeApp({ projectId, apiKey, appId, databaseURL, authDomain }, 'graysense-remote');
   const auth = initializeAuth(app, {
-    persistence: web ? [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] : inMemoryPersistence,
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
   });
   forceWebSockets();
   const db = getDatabase(app);
@@ -76,7 +76,8 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
 }) {
   const hasLink = isPrivateLink(base, initialLink);
   const redirect = !desktopLogin && web && isStandalone();
-  const [user, setUser] = useState<User | null | undefined>(web ? undefined : cloud?.auth.currentUser);
+  // Firebase reports null in currentUser until it finishes restoring a saved sign-in.
+  const [user, setUser] = useState<User | null>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const pending = useRef<AbortController | null>(null);
@@ -202,7 +203,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
           <div className="remote-devices" aria-hidden><Icon name="device-desktop" /><span /><Icon name="lock" /><span /><Icon name="device-mobile" /></div>
           <h3>{desktopLogin ? 'Share this PC or connect to another' : hasLink ? 'Your private link is ready' : 'Connect to your PC'}</h3>
           <p>{desktopLogin
-            ? 'Use the same Google account on both devices. You choose what to share after signing in.'
+            ? 'Use the same Google account on both devices. This PC remembers your sign-in, but sharing stays off until you start it.'
             : hasLink ? 'Sign in with the Google account you used to share from Graysense.' : 'You’ll need the private link and Google account from Remote access on your PC.'}</p>
           {busy ? (
             <div className="remote-wait" role="status">

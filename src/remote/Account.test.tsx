@@ -7,19 +7,24 @@ import { beginSignIn, rememberShare, resumeShare, takeSignIn } from './tab';
 
 const googleUser = { uid: 'owner', email: 'user@example.test', emailVerified: true, providerData: [{ providerId: 'google.com' }] };
 let notify: (user: typeof googleUser | null) => void;
-const { auth, invoke, popup, redirect, result, exchange, signOut } = vi.hoisted(() => {
+const { auth, platform, invoke, popup, redirect, result, exchange, signOut } = vi.hoisted(() => {
   vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'demo-graysense');
   return {
-    auth: { currentUser: null as typeof googleUser | null, app: { options: {} } },
+    auth: { currentUser: null as typeof googleUser | null, restoring: false, app: { options: {} } },
+    platform: { web: true },
     invoke: vi.fn(), popup: vi.fn(), redirect: vi.fn(), result: vi.fn(), exchange: vi.fn(), signOut: vi.fn(),
   };
 });
 
-vi.mock('../lib/platform', () => ({ native: { invoke }, web: true }));
+vi.mock('../lib/platform', () => ({ native: { invoke }, get web() { return platform.web; } }));
 vi.mock('firebase/auth', async (original) => ({
   ...await original<typeof import('firebase/auth')>(),
   initializeAuth: () => auth, connectAuthEmulator: vi.fn(), beforeAuthStateChanged: () => vi.fn(),
-  onAuthStateChanged: (_auth: unknown, next: typeof notify) => { notify = next; next(auth.currentUser); return vi.fn(); },
+  onAuthStateChanged: (_auth: unknown, next: typeof notify) => {
+    notify = next;
+    if (!auth.restoring) next(auth.currentUser);
+    return vi.fn();
+  },
   signInWithPopup: popup, signInWithRedirect: redirect, getRedirectResult: result, signInWithCredential: exchange, signOut,
 }));
 vi.mock('firebase/database', () => ({ getDatabase: vi.fn(), connectDatabaseEmulator: vi.fn(), forceWebSockets: vi.fn() }));
@@ -28,6 +33,8 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   auth.currentUser = null;
+  auth.restoring = false;
+  platform.web = true;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -133,7 +140,30 @@ it('explains blocked tab storage instead of navigating away with no way back', a
   }
 });
 
+it('waits for the saved desktop account without offering a second browser sign-in', async () => {
+  platform.web = false;
+  auth.restoring = true;
+  const stop = vi.fn();
+  render(<RemoteAccount desktopLogin={desktopLogin} beforeSignOut={stop}>{() => 'Ready to share'}</RemoteAccount>);
+  expect(screen.getByRole('status').textContent).toContain('Checking sign-in');
+  expect(screen.queryByText('Sign in with Google')).toBeNull();
+  expect(screen.queryByText('Ready to share')).toBeNull();
+
+  act(() => notify(googleUser));
+  expect(screen.getByText(googleUser.email)).toBeTruthy();
+  expect(screen.getByText('Ready to share')).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(result).not.toHaveBeenCalled();
+
+  signOut.mockImplementationOnce(async () => notify(null));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('button', { name: 'Sign in with Google' });
+  expect(stop).toHaveBeenCalledBefore(signOut);
+  expect(screen.queryByText('Ready to share')).toBeNull();
+});
+
 it('only redeems the browser credential for the pending desktop request', async () => {
+  platform.web = false;
   vi.stubGlobal('navigator', { standalone: true });
   let resolve!: (value: string) => void;
   const first = new Promise<string>((done) => { resolve = done; });
