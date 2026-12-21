@@ -430,7 +430,7 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       // Fields marked `data-keep-escape` (an inline rename, say) use Esc themselves.
-      if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('[data-keep-escape]'))) {
+      if (e.key === 'Escape' && !e.isComposing && !useMenuStore.getState().menu && !(e.target instanceof Element && e.target.closest('[data-keep-escape]'))) {
         e.stopPropagation();
         onClose();
       }
@@ -448,7 +448,7 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
     };
   }, [opener]);
   const trap = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Tab' || !box.current) return;
+    if (e.key !== 'Tab' || e.defaultPrevented || !box.current) return;
     const all = tabbable(box.current);
     if (!all.length) return;
     const [first, last] = [all[0], all[all.length - 1]];

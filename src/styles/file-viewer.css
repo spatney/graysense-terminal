@@ -1,0 +1,252 @@
+.scrim:has(> .modal.file-viewer) {
+  top: var(--remote-top, 0);
+  height: var(--remote-height, 100dvh);
+  padding: clamp(12px, 5vh, 64px) 0;
+}
+
+.modal.file-viewer {
+  height: 100%;
+  max-height: 100%;
+  min-width: 0;
+  animation: none;
+}
+
+.file-sheet {
+  display: flex;
+  flex-direction: column;
+  container: file-view / size;
+  flex: 1;
+  min-height: 0;
+}
+
+.file-bar,
+.file-find,
+.file-notice {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  background: var(--bg);
+}
+
+header.file-bar {
+  border-bottom: 1px solid var(--border);
+}
+
+footer.file-bar {
+  border-top: 1px solid var(--border);
+}
+
+.file-heading {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 4px;
+  font-size: var(--fs-4);
+  color: var(--text-faint);
+}
+
+.file-heading h3 {
+  margin: 0;
+  font-size: var(--fs-7);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.file-heading .unsaved {
+  color: var(--warn);
+}
+
+.file-notice {
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  max-height: 60cqh;
+  overflow: auto;
+  padding-inline: 12px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  overflow-wrap: anywhere;
+}
+
+.file-notice > span {
+  flex: 1 0 min(100%, 220px);
+}
+
+.file-attach {
+  min-width: 0;
+}
+
+.file-outdent .codicon {
+  transform: scaleX(-1);
+}
+
+:root:not([data-keyboard]) .file-keyboard {
+  display: none;
+}
+
+.file-markdown,
+.file-source {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-markdown {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(14px, 4cqi, 40px);
+}
+
+.file-markdown .md {
+  max-width: var(--chat-measure);
+  margin: 0 auto;
+}
+
+.file-source .cm-editor {
+  height: 100%;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-size: var(--fs-7);
+}
+
+.file-source .cm-editor.cm-focused {
+  outline: none;
+}
+
+.file-source .cm-editor .cm-scroller {
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--font-mono);
+  line-height: 1.55;
+}
+
+.file-source .cm-editor .cm-content {
+  padding-block: 10px 24px;
+  caret-color: var(--accent);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.file-source .cm-editor .cm-line {
+  padding-inline: 10px;
+}
+
+.file-source .cm-editor .cm-gutters {
+  background: var(--code-surface);
+  color: var(--text-faint);
+  border-color: var(--border-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-source .cm-lineNumbers .cm-gutterElement {
+  padding-inline: 8px;
+}
+
+.file-source .cm-editor .cm-activeLine {
+  background: var(--hover);
+}
+
+.file-source .cm-editor .cm-searchMatch,
+.file-source .cm-editor .cm-matchingBracket {
+  background: var(--accent-soft);
+  color: inherit;
+  outline: 1px solid var(--field-focus);
+}
+
+.file-source .cm-editor .cm-searchMatch-selected {
+  background: var(--selection);
+  outline-color: var(--accent);
+}
+
+.file-source .cm-editor .cm-panels {
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+.file-find {
+  font: var(--fs-5) var(--font-ui);
+}
+
+.file-find .input {
+  min-width: 0;
+  flex: 1;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  /* Share Remote's fitted viewport across folds, keyboard pans and Home Screen rotations. */
+  .scrim:has(> .modal.file-viewer) {
+    padding: var(--remote-safe-top, env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--bg);
+  }
+
+  [data-keyboard] .scrim:has(> .file-viewer) {
+    padding-bottom: 0;
+  }
+
+  .scrim > .modal.file-viewer {
+    width: 100% !important;
+    max-width: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .file-bar,
+  .file-find {
+    padding: 3px 6px;
+    gap: 2px;
+  }
+
+  .file-viewer .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  body:has(.file-viewer) .menu-item {
+    min-height: 44px;
+  }
+
+  .file-markdown .md {
+    font-size: 16px;
+  }
+
+  .file-viewer .btn {
+    height: 44px;
+    padding-inline: 10px;
+    font-size: var(--fs-7);
+  }
+
+  .file-viewer .codicon {
+    font-size: 18px;
+  }
+
+  .file-source .cm-editor,
+  .file-find .input {
+    font-size: 16px;
+  }
+
+  .file-find .input {
+    height: 40px;
+  }
+
+  .file-source .cm-lineNumbers .cm-gutterElement {
+    padding-inline: 5px;
+    font-size: var(--fs-5);
+  }
+
+  .file-source .cm-editor .cm-line {
+    padding-inline: 6px;
+  }
+}
+
+@container file-view (max-height: 250px) {
+  .file-heading > div,
+  .file-sheet:has(.file-find) footer.file-bar {
+    display: none;
+  }
+
+  .file-bar,
+  .file-find {
+    padding-block: 0;
+  }
+}

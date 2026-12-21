@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
+import { act, attachTo, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openSessionFile, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
 import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { type NextItem, NextItemLabel, useNextUp } from './NextUp';
 import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } from '../lib/format';
-import { useImageUrl } from '../lib/images';
+import { isImagePath, useImageUrl } from '../lib/images';
 import { focusComposer, openOverlay, type Overlay, setDock, setDraft, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
 import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
@@ -22,6 +22,7 @@ import { disconnectRemote, web } from '../lib/platform';
 
 // Keep the mode check at the import site so Vite omits the host-only chunk.
 const RemoteDialog = import.meta.env.MODE === 'remote' || web ? RemoteConnection : lazy(() => import('../remote/RemoteDialog'));
+const FileViewer = lazy(() => import('./FileViewer'));
 
 function RemoteConnection({ onClose }: { onClose: () => void }) {
   return <Modal onClose={onClose} labelledBy="remote-title">
@@ -66,6 +67,13 @@ export function Overlays() {
       return <NoteOverlay o={overlay} onClose={close} />;
     case 'image':
       return <ImageOverlay key={overlay.path} path={overlay.path} onClose={close} />;
+    case 'file':
+      if (isImagePath(overlay.path)) return <ImageOverlay key={overlay.path} path={overlay.path} bay={overlay.bay} onClose={close} />;
+      return (
+        <Suspense fallback={<Modal onClose={close}><div className="modal-body" role="status">Opening file…</div></Modal>}>
+          <FileViewer key={`${overlay.bay}:${overlay.path}`} {...overlay} onClose={close} />
+        </Suspense>
+      );
     case 'worktree':
       return (
         <Suspense fallback={null}>
@@ -410,7 +418,7 @@ function SetupOverlay({ onClose }: { onClose: () => void }) {
 }
 
 /** An image, large: its name and size, and what you can do with the file. */
-function ImageOverlay({ path, onClose }: { path: string; onClose: () => void }) {
+function ImageOverlay({ path, bay, onClose }: { path: string; bay?: number; onClose: () => void }) {
   const url = useImageUrl(path);
   const [size, setSize] = useState<[number, number] | null>(null);
   const name = baseName(path);
@@ -427,6 +435,11 @@ function ImageOverlay({ path, onClose }: { path: string; onClose: () => void }) 
           </span>
         )}
         <span className="grow" />
+        {bay != null && (
+          <button type="button" className="icon-btn" aria-label="Attach to message" data-tip="Attach to message" onClick={() => { onClose(); void attachTo(bay, path); }}>
+            <Icon name="attach" />
+          </button>
+        )}
         <button type="button" className="icon-btn" aria-label="Open" data-tip="Open" onClick={() => void act({ type: 'openPath', path })}>
           <Icon name="link-external" />
         </button>
@@ -644,7 +657,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
         focusComposer(focusedAgent);
         toast('ok', `Attached ${baseName(h.path)}`);
       } else if (e?.ctrlKey) void act({ type: 'revealPath', path: h.path });
-      else void act({ type: 'openPath', path: h.path });
+      else openSessionFile(focusedAgent, h.path, h.line);
     }
   };
   const run = (i: number, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {

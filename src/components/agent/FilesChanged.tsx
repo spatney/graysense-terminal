@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { act } from '../../lib/api';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { openSessionFile } from '../../lib/api';
 import { baseName, plural } from '../../lib/format';
 import { Icon } from '../ui';
+import { InBay } from './bay';
 import { DiffView, Stats } from './DiffView';
 import { displayPath, type FileChange } from './diff';
 
@@ -21,6 +22,7 @@ function moreTip(rest: FileChange[], cwd: string | null): string {
 
 /** What a turn did to one file, opened from its chip. */
 function FileDiff({ file, id, cwd }: { file: FileChange; id: string; cwd: string | null }) {
+  const bay = useContext(InBay);
   const ref = useRef<HTMLDivElement>(null);
   // On the newest turn the diff opens below the fold.
   useEffect(() => {
@@ -35,7 +37,7 @@ function FileDiff({ file, id, cwd }: { file: FileChange; id: string; cwd: string
         <div className="file-diff-empty">
           <span>No net change — later edits undid the earlier ones.</span>
           {file.status !== 'deleted' && (
-            <button type="button" className="icon-btn sm" data-tip={`Open ${baseName(file.path)}`} aria-label={`Open ${baseName(file.path)}`} onClick={() => void act({ type: 'openPath', path: file.path })}>
+            <button type="button" className="icon-btn sm" data-tip={`Open ${baseName(file.path)}`} aria-label={`Open ${baseName(file.path)}`} onClick={() => openSessionFile(bay, file.path)}>
               <Icon name="go-to-file" />
             </button>
           )}
@@ -50,6 +52,7 @@ function FileDiff({ file, id, cwd }: { file: FileChange; id: string; cwd: string
  * shows what the turn did to its file below the row, or opens the file when there's no diff of it.
  */
 export function FilesChanged({ files, cwd }: { files: FileChange[]; cwd: string | null }) {
+  const bay = useContext(InBay);
   const [all, setAll] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
   const panel = useId();
@@ -76,7 +79,7 @@ export function FilesChanged({ files, cwd }: { files: FileChange[]; cwd: string 
               aria-expanded={hasDiff ? isOpen : undefined}
               aria-controls={isOpen ? panel : undefined}
               data-tip={hasDiff ? `${what} — ${isOpen ? 'hide' : 'show'} the changes` : openable ? `${what} — open it` : what}
-              onClick={() => (hasDiff ? setShown(isOpen ? null : f.path) : void act({ type: 'openPath', path: f.path }))}
+              onClick={() => (hasDiff ? setShown(isOpen ? null : f.path) : openSessionFile(bay, f.path))}
             >
               <Icon name={STATUS_ICON[f.status]} />
               <span className="fc-chip-name">{baseName(f.path)}</span>

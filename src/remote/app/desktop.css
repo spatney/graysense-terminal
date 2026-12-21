@@ -96,6 +96,40 @@
     height: 38px;
   }
 
+  .web-desktop .file-row {
+    min-height: 46px;
+    contain-intrinsic-block-size: auto 46px;
+    font-size: var(--fs-7);
+  }
+
+  .web-desktop .file-row .meta {
+    white-space: nowrap;
+  }
+
+  .web-desktop .files-crumbs button,
+  .web-desktop .dock-tabs > .icon-btn.sm {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .web-desktop .files-crumbs > * {
+    max-width: 100%;
+  }
+
+  [data-remote] .image-viewer-head {
+    gap: 2px;
+    padding: 4px;
+  }
+
+  [data-remote] .image-viewer-head .icon-btn {
+    width: 40px;
+    height: 44px;
+  }
+
+  [data-remote] .image-viewer-head .faint {
+    display: none;
+  }
+
   .web-desktop .composer-bar :is(.mode-chip, .model-chip, .usage-btn, .bay-crumb) {
     min-width: 36px;
     min-height: 38px;

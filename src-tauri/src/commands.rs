@@ -199,6 +199,25 @@ pub fn read_text(path: String) -> Result<Option<String>, String> {
     crate::util::read_text_head(Path::new(&path), 256 * 1024)
 }
 
+fn editor_folder(core: &CoreState, bay: BayId) -> Result<PathBuf, String> {
+    let c = core.0.lock();
+    let agent = c.agent(bay).ok_or("That session is closed.")?;
+    if agent.worktree_from.is_some() || agent.worktree_busy.is_some() {
+        return Err("Wait for the separate copy to be ready.".into());
+    }
+    Ok(agent.cwd.clone())
+}
+
+#[tauri::command(async)]
+pub fn read_session_file(core: State<'_, CoreState>, bay: BayId, path: String) -> Result<crate::editor::Document, String> {
+    crate::editor::read(&editor_folder(&core, bay)?, Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn save_session_file(core: State<'_, CoreState>, bay: BayId, path: String, revision: String, text: String) -> Result<String, String> {
+    crate::editor::save(&editor_folder(&core, bay)?, Path::new(&path), &revision, text)
+}
+
 /// An image file's bytes, for a preview (only image files).
 #[tauri::command(async)]
 pub fn read_image(path: String) -> Result<tauri::ipc::Response, String> {

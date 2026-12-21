@@ -38,6 +38,7 @@ export type Overlay =
   | { kind: 'compare'; bay: BayId; text: string }
   | { kind: 'note'; text?: string; files?: string[]; session?: string | null; title?: string | null }
   | { kind: 'image'; path: string }
+  | { kind: 'file'; bay: BayId; path: string; line?: number | null }
   /** Merge a session's worktree, open a pull request from it, or delete it. */
   | { kind: 'worktree'; bay: BayId }
   | { kind: 'worktreeSetup'; bay: BayId }

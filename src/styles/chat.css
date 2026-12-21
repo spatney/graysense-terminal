@@ -3918,6 +3918,8 @@ button.file-chip:hover {
 .file-row {
   display: flex;
   align-items: center;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 32px;
   gap: var(--space-4);
   width: 100%;
   min-height: 32px;
@@ -3934,10 +3936,6 @@ button.file-chip:hover {
   background: var(--hover);
 }
 
-.file-row.on {
-  background: var(--accent-soft);
-}
-
 .file-row .codicon {
   font-size: 15px;
   color: var(--text-dim);
@@ -3952,31 +3950,6 @@ button.file-chip:hover {
   color: var(--text-faint);
   font-size: var(--fs-2);
   font-variant-numeric: tabular-nums;
-}
-
-.file-preview {
-  margin-top: 10px;
-}
-
-.img-thumb.file-preview-image {
-  display: flex;
-  width: 100%;
-}
-
-.img-thumb.file-preview-image .img-thumb-open {
-  width: 100%;
-}
-
-.img-thumb.file-preview-image img {
-  width: 100%;
-  height: auto;
-  max-width: none;
-  max-height: 420px;
-  object-fit: contain;
-}
-
-.img-thumb.file-preview-image.loading .img-thumb-open {
-  height: 200px;
 }
 
 /* MCP app frames. */

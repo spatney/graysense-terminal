@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, captureNote, revealMemory } from '../../lib/api';
+import { act, captureNote, openSessionFile, revealMemory } from '../../lib/api';
 import { agoLong, baseName, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
@@ -13,7 +13,8 @@ import { appPoint, useChatResize } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
-import { filesChanged, missingFrom } from './diff';
+import { InBay } from './bay';
+import { filesChanged, missingFrom, shownPath } from './diff';
 import { DiffView } from './DiffView';
 import { FilesChanged } from './FilesChanged';
 import { findHits, matcher, paint, rangesIn, reveal } from './find';
@@ -48,7 +49,8 @@ function Diff({ before, after }: { before: string; after: string }) {
   );
 }
 
-function FileChips({ files }: { files: FileEdit[] }) {
+function FileChips({ files, cwd }: { files: FileEdit[]; cwd: string | null }) {
+  const bay = useContext(InBay);
   if (!files.length) return null;
   return (
     <div className="changed-files">
@@ -58,7 +60,7 @@ function FileChips({ files }: { files: FileEdit[] }) {
             <Icon name="trash" /> <span className="ellipsis">{baseName(path)}</span>
           </button>
         ) : (
-          <button key={path} type="button" className="file-chip" data-tip={`${path} · open`} onClick={() => void act({ type: 'openPath', path })}>
+          <button key={path} type="button" className="file-chip" data-tip={`${path} · open`} onClick={() => openSessionFile(bay, shownPath(path, cwd).full)}>
             <Icon name="file" /> <span className="ellipsis">{baseName(path)}</span>
           </button>
         ),
@@ -119,7 +121,7 @@ function ToolDetail({ tool, cwd }: { tool: ToolDto; cwd: string | null }) {
   }
   if (tool.progress && tool.state === 'running') blocks.push(<div key="prog" className="faint">{tool.progress}</div>);
   if (tool.error) blocks.push(<div key="err" className="step-error selectable">{tool.error}</div>);
-  if (chips.length) blocks.push(<FileChips key="files" files={chips} />);
+  if (chips.length) blocks.push(<FileChips key="files" files={chips} cwd={cwd} />);
   if (!blocks.length) blocks.push(<div key="none" className="faint no-find">No details.</div>);
   return <div className="step-detail">{blocks}</div>;
 }

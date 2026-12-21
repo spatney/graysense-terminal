@@ -1,11 +1,11 @@
 import { invoke, native, openUrl } from './platform';
 import { applyUpdate, focusComposer, focusTerminal, holdApp, type MemoryTab, moveDraft, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
 import { closePaneSplit, type CustomizeTab, isCustomizeTab, openBesideSplit, ownedShell, type PageId, pageOf } from './bays';
-import { plural, shortPath } from './format';
+import { inFolder, plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
 import { applied } from './perf';
-import type { Action, AppDto, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
+import type { Action, AppDto, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, SessionFile, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
 export async function act<T = unknown>(action: Action): Promise<T | undefined> {
@@ -47,6 +47,12 @@ export const completePath = (directory: string, prefix: string) => invoke<DirEnt
 /** Keep a pasted image's bytes where Graysense saves pasted images; resolves to its path. */
 export const savePastedImage = (bytes: Uint8Array) => invoke<string>('save_pasted_image', bytes);
 export const readText = (path: string) => invoke<string | null>('read_text', { path });
+export const readSessionFile = (bay: BayId, path: string) => invoke<SessionFile>('read_session_file', { bay, path });
+export async function saveSessionFile(bay: BayId, path: string, revision: string, text: string) {
+  const next = await invoke<string>('save_session_file', { bay, path, revision, text });
+  window.dispatchEvent(new CustomEvent('gs-file-saved', { detail: path }));
+  return next;
+}
 /** An image file's bytes, for a preview (the core only reads image files). */
 export const readImage = (path: string) => invoke<ArrayBuffer>('read_image', { path });
 /** What was done in a session's worktree (and the diff, if `diff`). */
@@ -131,6 +137,14 @@ export async function attachTo(bay: BayId, path: string, lines?: Lines | null) {
   focusComposer(bay);
   toast('ok', `Attached ${chipName(p)}`);
 }
+
+/** A diff or search hit may refer to a file outside the session. Keep the system opener for those. */
+export function openSessionFile(bay: BayId | null, path: string, line?: number | null) {
+  const session = useUi.getState().bays.find((b) => b.id === bay);
+  if (!session?.agent || !inFolder(path, session.cwd)) return void act({ type: 'openPath', path });
+  openOverlay({ kind: 'file', bay: session.id, path, line });
+}
+
 /** Open a saved workspace beside what's open, or (`replace`) instead of it, asking first if agents are working. */
 export async function openWorkspace(name: string, replace = false) {
   const r = await act<{ working: number } | null>({ type: 'workspaceOpen', name, replace });

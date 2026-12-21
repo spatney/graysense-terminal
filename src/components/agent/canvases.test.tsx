@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from '../../lib/api';
+import { act, listDir } from '../../lib/api';
 import { dockOf, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, CanvasDto, ItemDto, ToolDto } from '../../lib/types';
 import { AgentBay } from './AgentBay';
 
-vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), act: vi.fn() }));
+vi.mock('../../lib/api', async (original) => ({ ...(await original<typeof import('../../lib/api')>()), act: vi.fn(), listDir: vi.fn() }));
 vi.mock('../lazy', async () => ({ Dock: (await import('./Dock')).Dock }));
 vi.mock('./Composer', () => ({ Composer: () => null }));
 
@@ -55,6 +55,27 @@ it('reviews a reopened mission beside its changes and only marks it done on requ
   fireEvent.click(screen.getByRole('button', { name: 'Mark done' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'missionStatus', id: 7, status: 'done' });
   await waitFor(() => expect(useUi.getState().toasts.at(-1)?.action).toEqual(['Undo', { type: 'missionStatus', id: 7, status: 'review' }]));
+});
+
+it('opens the same in-app file from the folder and a relative change reported by a tool', async () => {
+  const b = bay([]);
+  b.agent!.changedFiles = ['src/example.ts'];
+  const dir = 'C:\\repo\\src';
+  const path = `${dir}\\example.ts`;
+  vi.mocked(listDir)
+    .mockResolvedValueOnce([{ name: 'src', path: dir, isDir: true, size: 0, modified: 0 }])
+    .mockResolvedValueOnce([{ name: 'example.ts', path, isDir: false, size: 20, modified: 0 }]);
+  useUi.setState({ bays: [b] });
+  render(<AgentBay visible bay={b} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Files, changes and canvases' }));
+  fireEvent.click(await screen.findByText('src'));
+  fireEvent.click(await screen.findByText('example.ts'));
+  expect(useUi.getState().overlay).toMatchObject({ kind: 'file', bay: b.id, path });
+  useUi.setState({ overlay: null });
+  fireEvent.click(screen.getByRole('tab', { name: 'Changes 1' }));
+  fireEvent.click(screen.getByText('example.ts'));
+  expect(useUi.getState().overlay).toMatchObject({ kind: 'file', bay: b.id, path });
+  useUi.setState({ bays: [], overlay: null });
 });
 
 describe('optional side reports', () => {

@@ -115,8 +115,15 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   message box to attach it to the next message; pasting on the home screen starts a session.
   Pasted images are kept in `%APPDATA%\Graysense\pasted-images`; ones older than 30 days are
   deleted the next time you paste.
-  **Images preview** as thumbnails in the message box, in your messages and in the Files panel;
-  click one to see it large, with buttons to open it, reveal it or copy its path.
+  **Images preview** as thumbnails in the message box and in your messages. Click a thumbnail
+  or an image in Files to see it large, open it, reveal it or copy its path.
+- **View and edit session files.** Open a file from **Files**, **Changes**, a diff or a search
+  result in the active session’s folder. Find text with **Ctrl+F**, wrap lines or switch
+  between Markdown and source. Choose **Edit**, then **Save** (**Ctrl+S** or **⌘S**).
+  If Copilot or another editor changed the file on disk, you can copy your edits before
+  reloading. The **⋯** menu also opens the file in VS Code or its default app.
+  Editing is for existing UTF-8 text files up to 1 MB. Larger files show a read-only
+  preview of the first 256 KB. Files with mixed line endings stay read-only.
 
 **Notes: a bucket for context you'll need later**
 - Save what happened — *"When Charles asked for the Rayfin logo, I sent him the dark version"* —
@@ -397,6 +404,10 @@ Graysense to revoke it. Work already started isn't cancelled.
 
 **Working in a shared session**
 
+- In **Full app**, open **Files** to read a file full-screen on your phone without raising
+  the keyboard. Tap **Edit** for touch controls including undo, redo and indentation.
+  Your edits stay on your device until you **Save** to the host. Save before disconnecting
+  or pausing sharing. Older hosts support previews only.
 - With the phone keyboard open, tap the up chevron beside Send to show the model and
   other chat tools. Mobile chat asks the keyboard not to autocorrect or suggest text.
   In **Full app**, tap the send arrow while Copilot is working to steer it now, or choose

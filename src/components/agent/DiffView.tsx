@@ -1,5 +1,5 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { act, attachTo } from '../../lib/api';
+import { attachTo, openSessionFile } from '../../lib/api';
 import { type Lines as LineRange, linesText } from '../../lib/lines';
 import { highlightLines, langOf, useHighlighter } from '../../lib/highlight';
 import { Icon, copyText } from '../ui';
@@ -170,7 +170,7 @@ export const DiffView = memo(function DiffView({ diff, cwd, truncated, note, ope
                 </button>
               )}
               {openable && f.status !== 'deleted' && (
-                <button type="button" className="icon-btn sm" data-tip={`Open ${p.base}`} aria-label={`Open ${p.base}`} onClick={() => void act({ type: 'openPath', path: p.full })}>
+                <button type="button" className="icon-btn sm" data-tip={`Open ${p.base}`} aria-label={`Open ${p.base}`} onClick={() => openSessionFile(bay, p.full, f.hunks[0]?.newStart)}>
                   <Icon name="go-to-file" />
                 </button>
               )}

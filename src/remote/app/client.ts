@@ -135,6 +135,11 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
         const file = previews.get(params.path);
         if (file) return file.arrayBuffer();
       }
+      if (method === 'read_session_file' && !state.fileEditor && 'path' in params) {
+        const text = await enqueue(() => send({ kind: 'query', name: 'read_text', args: { path: params.path } }));
+        if (typeof text !== 'string') throw new Error('No text preview for this file.');
+        return { text, revision: null, readOnly: 'Preview only (up to 256 KB). Update Graysense on the host to edit.' };
+      }
       let call: AppCall;
       if (method === 'act' && 'action' in params) {
         call = actionCall(params.action as Action);
@@ -165,7 +170,7 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
     try {
       const before = state;
       state = next;
-      const { transcripts, terminals, toasts, overlay, uploadLimit: _uploadLimit, ...rest } = next;
+      const { transcripts, terminals, toasts, overlay, uploadLimit: _uploadLimit, fileEditor: _fileEditor, ...rest } = next;
       const patch: Partial<Ui> = { ...rest, ready: true };
       const current = useUi.getState().overlay;
       if (!pending && (!current || isSharedOverlay(current))) patch.overlay = overlay;

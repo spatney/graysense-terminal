@@ -1,7 +1,8 @@
 import {
   applyWorktreeSetup, cleanupWorktree, completePath, listDir, pickFiles, pickFolder, pickSave,
-  readImage, readText, savePastedImage, search, tryAct, worktreeDetails, worktreeList, worktreeReview, worktreeSetup,
+  readImage, readSessionFile, readText, savePastedImage, saveSessionFile, search, tryAct, worktreeDetails, worktreeList, worktreeReview, worktreeSetup,
 } from '../../lib/api';
+import { inFolder } from '../../lib/format';
 import { invoke, native } from '../../lib/platform';
 import { openOverlay, SETTINGS_CATS, setDock, setDraft, setDrawer, setMemoryTab, useUi } from '../../lib/store';
 import type { Action, BayDto, McpDto, TranscriptPatch } from '../../lib/types';
@@ -98,7 +99,7 @@ function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof ho
   const sessions = visibleRows(s.sessions.items, (p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay)));
   return {
     app: { ...s.app!, split: s.app!.split.filter((id) => visible.has(id)), setup: null, clientError: null },
-    settings: s.settings, bays, terminals: frames, transcripts, uploadLimit: UPLOAD_LIMIT,
+    settings: s.settings, bays, terminals: frames, transcripts, uploadLimit: UPLOAD_LIMIT, fileEditor: true,
     sessions: sessions === s.sessions.items ? s.sessions : { ...s.sessions, items: sessions },
     missions: visibleRows(s.missions, (m) => !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
     memory: s.memory, plugins: s.plugins, mcp: cleanMcp(s.mcp, visible), sync: s.sync, update: s.update,
@@ -222,6 +223,17 @@ async function query({ name, args }: Extract<AppCall, { kind: 'query' }>, hidden
     case 'list_dir': return listDir(path());
     case 'complete_path': return completePath(str('directory'), str('prefix'));
     case 'read_text': return readText(path());
+    case 'read_session_file':
+    case 'save_session_file': {
+      if (typeof args.bay !== 'number') throw new Error(unavailable);
+      const bay = publicBay(args.bay);
+      const file = path();
+      if (!bay.agent || bay.agent.worktree?.pending || !inFolder(file, bay.cwd)) throw new Error(unavailable);
+      if (name === 'read_session_file') return readSessionFile(bay.id, file);
+      const text = str('text');
+      if (text.length > 1024 * 1024) throw new Error('Keep the file under 1 MB to save it here.');
+      return saveSessionFile(bay.id, file, str('revision'), text);
+    }
     case 'read_image': return base64(new Uint8Array(await readImage(path())));
     case 'save_pasted_image': return savePastedImage(fromBase64(str('bytes')));
     case 'pick_folder': return pickFolder('Choose a folder for Graysense Remote', start);

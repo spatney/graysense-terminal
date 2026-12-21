@@ -49,11 +49,13 @@ function CopyChip({ bay }: { bay: BayDto }) {
     };
     refresh();
     window.addEventListener('gs-terminal-command', command);
+    window.addEventListener('gs-file-saved', command);
     window.addEventListener('focus', refresh);
     return () => {
       request++;
       window.clearTimeout(timer);
       window.removeEventListener('gs-terminal-command', command);
+      window.removeEventListener('gs-file-saved', command);
       window.removeEventListener('focus', refresh);
     };
   }, [w.path, busy, a.turns]);
@@ -191,7 +193,7 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
           <span className="sess-tool-label">Terminal</span>
         </button>
         <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
-          <Icon name="layout-sidebar-right" />
+          <Icon name={dockOpen ? 'layout-sidebar-right-off' : 'files'} />
           <span className="sess-tool-label">Files</span>
           {extras > 0 && !dockOpen && <span className="count sess-count">{extras}</span>}
         </button>

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { tryAct } from '../../lib/api';
+import { readSessionFile, saveSessionFile, tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
 import type { AppDto, BayDto, Settings } from '../../lib/types';
 import { appSource } from './host';
@@ -8,11 +8,11 @@ import { browserBackend } from './client';
 import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 
 const save = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/api', () => ({ tryAct: vi.fn() }));
+vi.mock('../../lib/api', () => ({ tryAct: vi.fn(), readSessionFile: vi.fn(), saveSessionFile: vi.fn() }));
 vi.mock('../../lib/platform', () => ({ native: { invoke: save }, invoke: vi.fn() }));
 
 const app = { focused: 2, split: [], setup: null } as Partial<AppDto> as AppDto;
-const chat = { id: 2, kind: 'agent', agent: { sessionId: 'chat', incognito: false, canRewind: true } } as BayDto;
+const chat = { id: 2, kind: 'agent', cwd: 'C:\\project', agent: { sessionId: 'chat', incognito: false, canRewind: true } } as BayDto;
 const privateChat = { id: 3, kind: 'agent', title: 'secret', agent: { sessionId: 'private', incognito: true } } as BayDto;
 const login = { id: 4, kind: 'shell', title: 'secret', privateShell: true } as BayDto;
 
@@ -89,6 +89,37 @@ it('updates the actual host draft without overwriting simultaneous host edits', 
   useUi.setState({ drafts: { 2: 'host change' } });
   await expect(write(2)).rejects.toThrow('another device');
   expect(useUi.getState().drafts[2]).toBe('host change');
+  off();
+});
+
+it('only reads and saves files for a shared session, never as a generic host write', async () => {
+  const { send, off } = paired();
+  const path = 'C:\\project\\src\\app.ts';
+  const args = { bay: 2, path, revision: 'original', text: 'next' };
+  const write = { kind: 'query', name: 'save_session_file', args } as const;
+  await send({ kind: 'query', name: 'read_session_file', args: { bay: 2, path } });
+  expect(readSessionFile).toHaveBeenCalledExactlyOnceWith(2, path);
+  await send(write);
+  expect(saveSessionFile).toHaveBeenCalledExactlyOnceWith(2, path, 'original', 'next');
+  for (const bad of [{ bay: 3 }, { path: 'C:\\project-old\\app.ts' }, { revision: null }, { text: 'a'.repeat(1024 * 1024 + 1) }]) {
+    await expect(send({ ...write, args: { ...args, ...bad } })).rejects.toThrow();
+  }
+  useUi.setState({ bays: [{ ...chat, cwd: 'C:\\other' }] });
+  await expect(send(write)).rejects.toThrow();
+  expect(saveSessionFile).toHaveBeenCalledTimes(1);
+  off();
+});
+
+it('uses the read-only preview on hosts without the file editor', async () => {
+  const { view, off } = paired();
+  if (!view.state) throw new Error('Expected shared state');
+  const send = vi.fn().mockResolvedValue('only the start');
+  const link = browserBackend({ send, close: vi.fn() }, view.epoch, vi.fn());
+  link.update({ ...view.state, fileEditor: undefined });
+  const path = 'C:\\project\\notes.txt';
+  await expect(link.backend.invoke('read_session_file', { bay: 2, path })).resolves.toMatchObject({ text: 'only the start', revision: null });
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ call: { kind: 'query', name: 'read_text', args: { path } } }));
+  link.close();
   off();
 });
 

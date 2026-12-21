@@ -3,6 +3,19 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.15.0 — 2026-12-20
+
+- **Read and edit files in Graysense.** Open a file from **Files**, **Changes**, a diff
+  or a search result. Find text, preview Markdown or select lines to attach to a message.
+  Choose **Edit**, then **Save** to update an existing UTF-8 file in the session folder
+  (up to 1 MB). If the file changed on disk, you can copy your edits before reloading.
+- **Edit from your phone.** In a **Full app** share, files open full-screen without
+  bringing up the keyboard. Tap **Edit** for undo, redo and indentation controls.
+  Your edits stay on your device until you save them to the host.
+- **Use Remote from your Home Screen.** Stay signed in with Google and scan a pairing
+  code inside the app. Chat and the editor refit the screen when you fold, unfold or
+  rotate your phone, without changing the zoom on your PC.
+
 ## 0.14.3 — 2026-12-19
 
 - **More room for chat on your phone.** The message box starts with one line and grows

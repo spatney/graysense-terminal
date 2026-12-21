@@ -1,16 +1,14 @@
 import { native } from '../../lib/platform';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { act, attachTo, listDir, openLink, readText } from '../../lib/api';
-import { ago, baseName, bytes } from '../../lib/format';
-import { isImagePath } from '../../lib/images';
-import { type Lines, linesText, selectedLinesIn } from '../../lib/lines';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { act, attachTo, listDir, openLink, openSessionFile } from '../../lib/api';
+import { ago, baseName, bytes, inFolder } from '../../lib/format';
 import { fillDraft, openOverlay, setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
 import { appDistance } from '../../remote/viewport';
-import { ImageThumb } from '../ImageThumb';
-import { CodeBlock, Markdown } from '../Markdown';
+import { Markdown } from '../Markdown';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
+import { shownPath } from './diff';
 
 // ------------------------------------------------------------------ canvases
 
@@ -368,48 +366,43 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
 
 // ------------------------------------------------------------------ files
 
-function attachToBay(bay: number, path: string) {
-  void attachTo(bay, path);
-}
-
 function fileMenu(e: React.MouseEvent, bay: number, path: string, isDir: boolean) {
   e.preventDefault();
   const items: MenuItem[] = [
-    { label: 'Open', icon: 'go-to-file', onSelect: () => void act({ type: 'openPath', path }) },
+    { label: isDir ? 'Open' : 'Open in default app', icon: 'go-to-file', onSelect: () => void act({ type: 'openPath', path }) },
     { label: 'Reveal in File Explorer', icon: 'folder-opened', onSelect: () => void act({ type: 'revealPath', path }) },
     { label: 'Open in VS Code', icon: 'vscode', onSelect: () => void act({ type: 'openInVsCode', path }) },
-    { label: 'Attach to message', icon: 'attach', onSelect: () => attachToBay(bay, path) },
+    { label: 'Attach to message', icon: 'attach', onSelect: () => void attachTo(bay, path) },
     { label: 'Copy path', icon: 'copy', onSelect: () => void copyText(path, 'Path copied') },
   ];
   if (isDir) items.splice(2, 0, { label: 'New terminal here', icon: 'terminal', onSelect: () => void act({ type: 'newShell', dir: path }) });
   showMenu(e, items);
 }
 
-function FilesView({ bay }: { bay: BayDto }) {
-  const root = bay.cwd;
+const FILE_PAGE = 150;
+
+const FilesView = memo(function FilesView({ bay, root, busy }: { bay: number; root: string; busy: boolean }) {
   const [dir, setDir] = useState(root);
   const [entries, setEntries] = useState<DirEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ path: string; text: string | null; image?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
-  const busy = bay.agent?.status.busy;
-  // Lines selected in the preview, to attach just those.
-  const [lines, setLines] = useState<Lines | null>(null);
-  const code = useRef<HTMLDivElement>(null);
-  const pickLines = () => {
-    const pre = code.current?.querySelector('pre');
-    setLines(pre ? selectedLinesIn(pre, window.getSelection()) : null);
-  };
-  useEffect(() => setLines(null), [preview?.path]);
+  const [shown, setShown] = useState(FILE_PAGE);
+  const more = useCallback((el: HTMLButtonElement | null) => {
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((rows) => {
+      if (rows.some((r) => r.isIntersecting)) setShown((n) => n + FILE_PAGE);
+    }, { root: el.parentElement, rootMargin: '600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   useEffect(() => {
-    if (!lines) return;
-    const check = () => {
-      const s = window.getSelection();
-      if (!s || s.isCollapsed || !code.current?.contains(s.anchorNode)) setLines(null);
+    const saved = (e: Event) => {
+      if (inFolder((e as CustomEvent<string>).detail, dir)) setTick((t) => t + 1);
     };
-    document.addEventListener('selectionchange', check);
-    return () => document.removeEventListener('selectionchange', check);
-  }, [lines]);
+    window.addEventListener('gs-file-saved', saved);
+    return () => window.removeEventListener('gs-file-saved', saved);
+  }, [dir]);
 
   useEffect(() => {
     let live = true;
@@ -426,23 +419,26 @@ function FilesView({ bay }: { bay: BayDto }) {
   }, [dir, tick, busy]);
 
   const rel = dir.length > root.length ? dir.slice(root.length).split(/[\\/]/).filter(Boolean) : [];
-  const show = async (path: string) => {
-    if (isImagePath(path)) return setPreview({ path, text: null, image: true });
-    const text = await readText(path).catch(() => null);
-    setPreview({ path, text: text ?? null });
+  const visit = (path: string) => {
+    if (dir === path) return;
+    setError(null);
+    setEntries(null);
+    setShown(FILE_PAGE);
+    setDir(path);
   };
   return (
-    <div className="dock-body">
+    <div key={dir} className="dock-body">
       <div className="files-crumbs">
-        <button type="button" onClick={() => setDir(root)} onContextMenu={(ev) => fileMenu(ev, bay.id, root, true)}>
+        <button type="button" onClick={() => visit(root)} onContextMenu={(ev) => fileMenu(ev, bay, root, true)}>
           <Icon name="root-folder" /> {baseName(root)}
         </button>
         {rel.map((part, i) => {
-          const at = `${root}\\${rel.slice(0, i + 1).join('\\')}`;
+          const sep = root.includes('\\') ? '\\' : '/';
+          const at = [root.replace(/[\\/]+$/, ''), ...rel.slice(0, i + 1)].join(sep);
           return (
             <span key={i} className="row" style={{ gap: 2 }}>
               <Icon name="chevron-right" className="faint" />
-              <button type="button" onClick={() => setDir(at)} onContextMenu={(ev) => fileMenu(ev, bay.id, at, true)}>
+              <button type="button" onClick={() => visit(at)} onContextMenu={(ev) => fileMenu(ev, bay, at, true)}>
                 {part}
               </button>
             </span>
@@ -457,67 +453,27 @@ function FilesView({ bay }: { bay: BayDto }) {
         </button>
       </div>
       {error && <div className="faint">{error}</div>}
+      {!entries && !error && <span className="spinner sm" role="status" aria-label="Loading files" />}
       {entries?.length === 0 && <div className="empty"><Icon name="folder" /><p>This folder is empty. Files the agent makes show up here.</p></div>}
-      {entries?.map((e) => (
+      {entries?.slice(0, shown).map((e) => (
         <button
           key={e.path}
           type="button"
-          className={`file-row ${preview?.path === e.path ? 'on' : ''}`}
-          onClick={() => (e.isDir ? setDir(e.path) : void show(e.path))}
-          onDoubleClick={() => !e.isDir && void act({ type: 'openPath', path: e.path })}
-          onContextMenu={(ev) => fileMenu(ev, bay.id, e.path, e.isDir)}
+          className="file-row"
+          onClick={() => (e.isDir ? visit(e.path) : openSessionFile(bay, e.path))}
+          onContextMenu={(ev) => fileMenu(ev, bay, e.path, e.isDir)}
         >
           <Icon name={e.isDir ? 'folder' : 'file'} />
           <span className="ellipsis">{e.name}</span>
           <span className="meta">{e.isDir ? '' : `${bytes(e.size)} · `}{ago(e.modified)}</span>
         </button>
       ))}
-      {preview && (
-        <div className="file-preview">
-          <div className="dock-head">
-            <h3>{baseName(preview.path)}</h3>
-            {lines ? (
-              <button
-                type="button"
-                className="btn sm"
-                // Keep the selection while clicking.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  void attachTo(bay.id, preview.path, lines);
-                  window.getSelection()?.removeAllRanges();
-                  setLines(null);
-                }}
-              >
-                <Icon name="attach" /> Attach lines {linesText(lines)}
-              </button>
-            ) : (
-              <button type="button" className="icon-btn sm" aria-label={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} data-tip={preview.text != null && !/\.md$/i.test(preview.path) ? 'Attach to message (or select lines to attach just those)' : 'Attach to message'} onClick={() => attachToBay(bay.id, preview.path)}>
-                <Icon name="attach" />
-              </button>
-            )}
-            <button type="button" className="icon-btn sm" aria-label="Open" data-tip="Open" onClick={() => void act({ type: 'openPath', path: preview.path })}>
-              <Icon name="go-to-file" />
-            </button>
-            <button type="button" className="icon-btn sm" aria-label="Close preview" onClick={() => setPreview(null)}>
-              <Icon name="close" />
-            </button>
-          </div>
-          {preview.image ? (
-            <ImageThumb key={preview.path} path={preview.path} className="file-preview-image" fallback={<div className="faint">No preview for this file.</div>} />
-          ) : preview.text == null ? (
-            <div className="faint">No preview for this file.</div>
-          ) : /\.md$/i.test(preview.path) ? (
-            <Markdown text={preview.text} />
-          ) : (
-            <div ref={code} onMouseUp={pickLines} onKeyUp={pickLines}>
-              <CodeBlock code={preview.text} lang={preview.path.split('.').pop()} maxHeight={420} />
-            </div>
-          )}
-        </div>
+      {entries && entries.length > shown && (
+        <button key={shown} ref={more} type="button" className="btn ghost" onClick={() => setShown(shown + FILE_PAGE)}>Show more files</button>
       )}
     </div>
   );
-}
+});
 
 function ChangesView({ bay }: { bay: BayDto }) {
   const files = bay.agent?.changedFiles ?? [];
@@ -531,13 +487,16 @@ function ChangesView({ bay }: { bay: BayDto }) {
   };
   return (
     <div className="dock-body">
-      {files.map((f) => (
-        <button key={f} type="button" className="file-row" onClick={() => void act({ type: 'openPath', path: f })} onContextMenu={(e) => fileMenu(e, bay.id, f, false)} data-tip={f}>
-          <Icon name="diff" />
-          <span className="ellipsis">{baseName(f)}</span>
-          <span className="meta ellipsis" style={{ maxWidth: '50%' }}>{where(f)}</span>
-        </button>
-      ))}
+      {files.map((f) => {
+        const { full, base } = shownPath(f, bay.cwd);
+        return (
+          <button key={f} type="button" className="file-row" onClick={() => openSessionFile(bay.id, full)} onContextMenu={(e) => fileMenu(e, bay.id, full, false)} data-tip={full}>
+            <Icon name="diff" />
+            <span className="ellipsis">{base}</span>
+            <span className="meta ellipsis" style={{ maxWidth: '50%' }}>{where(full)}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -595,7 +554,7 @@ export function Dock({ bay }: { bay: BayDto }) {
       {tab === 'changes' && <ChangesView bay={bay} />}
       {tab === 'files' && (agent.worktree?.pending ? (
         <div className="empty"><Icon name="git-branch" /><p>{agent.worktree.busy ?? 'Your files will appear here when you send a message or open Terminal to create the separate copy.'}</p></div>
-      ) : <FilesView key={bay.cwd} bay={bay} />)}
+      ) : <FilesView key={bay.cwd} bay={bay.id} root={bay.cwd} busy={agent.status.busy} />)}
     </aside>
   );
 }

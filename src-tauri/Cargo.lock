@@ -1686,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "graysense"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1707,6 +1707,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-winrt-notification",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",

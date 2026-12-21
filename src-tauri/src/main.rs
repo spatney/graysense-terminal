@@ -3,6 +3,7 @@
 mod agent;
 mod canvas;
 mod commands;
+mod editor;
 mod engine;
 mod google;
 mod memory;
@@ -113,6 +114,8 @@ fn main() {
             commands::save_pasted_image,
             commands::save_remote_attachment,
             commands::read_text,
+            commands::read_session_file,
+            commands::save_session_file,
             commands::read_image,
             commands::terminal_shells,
             commands::terminal_spawn,

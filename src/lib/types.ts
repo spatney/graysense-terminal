@@ -872,6 +872,12 @@ export interface DirEntry {
   modified: number;
 }
 
+export interface SessionFile {
+  text: string;
+  revision: string | null;
+  readOnly: string | null;
+}
+
 export interface TerminalShell {
   id: string;
   name: string;
