@@ -510,9 +510,8 @@ pub struct AgentView {
     pub worktree_from: Option<PathBuf>,
     /// What's being done to the worktree (making it, merging…), while it's done.
     pub worktree_busy: Option<&'static str>,
-    /// Other agents were changing files where this one started (or moved to); shown until its
-    /// first message.
-    pub overlap: Option<Overlap>,
+    /// What we found when checking the folder where this agent started or moved.
+    pub folder_check: Option<FolderCheck>,
     /// Graysense skipped some of the session's events: the transcript is read again from the
     /// history once nothing is going on in it (see [`Self::rebuild`]).
     pub resync_due: bool,
@@ -525,11 +524,11 @@ pub struct AgentView {
     pub compare: Option<BayId>,
 }
 
-/// Agents changing files in the same place as another one (see `engine::overlap`).
+/// The session's working folder and any agents changing files there (see `engine::overlap`).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Overlap {
+pub struct FolderCheck {
     /// The other agents' bays, the busiest first.
-    pub with: Vec<BayId>,
+    pub others: Vec<BayId>,
     /// The place is a git repository, so the session can start over in a worktree of its own.
     pub repo: bool,
 }
@@ -697,7 +696,7 @@ impl AgentView {
             worktree,
             worktree_from: None,
             worktree_busy: None,
-            overlap: None,
+            folder_check: None,
             resync_due: false,
             agents: Vec::new(),
             agent: None,

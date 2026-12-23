@@ -314,7 +314,7 @@ label.set-row.disabled .set-row-text {
   border-radius: 50%;
   background: var(--accent-strong);
   color: var(--on-accent);
-  animation: set-pop 0.2s var(--ease-out) both;
+  animation: set-pop var(--enter) both;
 }
 
 .set-theme-check .codicon {

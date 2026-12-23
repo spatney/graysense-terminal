@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { changeSettings, goTo, newAgent, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openWorkspace, togglePage } from '../lib/api';
 import { type PageId, pageOf, statusClass, topBays } from '../lib/bays';
 import { useDrag } from '../lib/drag';
@@ -9,10 +9,10 @@ import { openOverlay, useUi } from '../lib/store';
 import { disconnectRemote, web } from '../lib/platform';
 import type { BayDto } from '../lib/types';
 import { nextWaiting } from '../lib/waiting';
-import { appDistance } from '../remote/viewport';
 import { AccountButton, PerfLine } from './AccountMenu';
 import { folderSubmenu } from './folders';
 import { ProjectCopies } from './lazy';
+import { PanelResize } from './PanelResize';
 import { SessionList } from './SessionList';
 import { BrandMark, Icon, type MenuItem, showMenu } from './ui';
 
@@ -216,44 +216,11 @@ function SidebarFull() {
 
 /** The sidebar's right edge: drag to resize, double-click for the usual width. */
 function ResizeHandle() {
-  const start = useRef<{ x: number; w: number } | null>(null);
-  const width = useRef(0);
-  const app = () => document.querySelector<HTMLElement>('.app');
-  const down = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.classList.add('dragging');
-    const w = useUi.getState().settings?.sidebar_width ?? SIDEBAR_WIDTH;
-    start.current = { x: e.clientX, w };
-    width.current = w;
-  };
-  const move = (e: React.PointerEvent) => {
-    if (!start.current) return;
-    width.current = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, start.current.w + appDistance(e.clientX - start.current.x))));
-    // Straight on the page while dragging; saved when it ends.
-    app()?.style.setProperty('--sb-w', `${width.current}px`);
-  };
-  const up = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!start.current) return;
-    e.currentTarget.classList.remove('dragging');
-    const moved = width.current !== start.current.w;
-    start.current = null;
-    if (moved) void changeSettings({ sidebar_width: width.current });
-  };
+  const width = useUi((s) => s.settings?.sidebar_width ?? SIDEBAR_WIDTH);
   return (
-    <div
-      className="sb-resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize the sidebar"
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
-      onDoubleClick={() => {
-        app()?.style.setProperty('--sb-w', `${SIDEBAR_WIDTH}px`);
-        void changeSettings({ sidebar_width: SIDEBAR_WIDTH });
-      }}
+    <PanelResize className="sb-resize" label="Resize the sidebar" edge="right" target=".app" property="--sb-w"
+      size={width} min={SIDEBAR_MIN} max={SIDEBAR_MAX} reset={SIDEBAR_WIDTH}
+      save={(sidebar_width) => void changeSettings({ sidebar_width })}
     />
   );
 }

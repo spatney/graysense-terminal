@@ -117,6 +117,8 @@ export interface AgentDto {
   premiumCost: number | null;
   /** The worktree of its own the session works in (or will, once its first message is sent). */
   worktree?: WorktreeDto | null;
+  /** Whether the working folder is in a Git repository, if checked at session start or on move. */
+  inRepo?: boolean | null;
   /** Other agents are changing files where this empty session works. */
   overlap?: OverlapDto | null;
 }

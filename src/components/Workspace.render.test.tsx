@@ -1,4 +1,4 @@
-import { act as settle, cleanup, render } from '@testing-library/react';
+import { act as settle, cleanup, fireEvent, render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useUi } from '../lib/store';
@@ -30,6 +30,37 @@ const terminal = (id: number, owner: number | null) => ({ id, kind: 'shell', tit
 afterEach(cleanup);
 
 describe('the main area', () => {
+  it('previews a terminal drag on a frame, commits once, and supports cancel and reset', () => {
+    const app = { focused: 1, split: [] } as unknown as AppDto;
+    useUi.setState({ bays: [agent(1), terminal(4, 1)], app, drawer: { 1: true }, drawerHeight: 240 });
+    const { container, getByRole } = render(<Workspace />);
+    const handle = getByRole('separator', { name: 'Resize the terminal' });
+    handle.setPointerCapture = vi.fn();
+    const height = () => container.querySelector<HTMLElement>('.bays')!.style.getPropertyValue('--drawer-h');
+    Object.defineProperty(container.querySelector('[data-bay-drop="1"]')!, 'offsetHeight', { value: 800 });
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300, button: 0 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientY: 260 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientY: 200 });
+      expect(height()).toBe('240px');
+      settle(() => vi.advanceTimersByTime(17));
+      expect(height()).toBe('340px');
+      expect(useUi.getState().drawerHeight).toBe(240);
+      fireEvent.pointerCancel(handle, { pointerId: 1 });
+      expect(height()).toBe('240px');
+      fireEvent.pointerDown(handle, { pointerId: 2, clientY: 300, button: 0 });
+      fireEvent.pointerMove(handle, { pointerId: 2, clientY: 200 });
+      fireEvent.pointerUp(handle, { pointerId: 2, clientY: 200 });
+      expect(useUi.getState().drawerHeight).toBe(340);
+      fireEvent.doubleClick(handle);
+      expect(height()).toBe('260px');
+    } finally {
+      vi.useRealTimers();
+      localStorage.removeItem('gs-drawer-h');
+    }
+  });
+
   it('puts a session’s terminal along the bottom of its pane, and keeps its shell when it pops out', () => {
     const app = { focused: 1, split: [1, 3], maximized: false } as unknown as AppDto;
     useUi.setState({ bays: [agent(1), terminal(2, 1), agent(3)], app, settings: { layout: 'grid', side_panel: 'hidden' } as Settings, drawer: { 1: true }, drawerHeight: 240 });

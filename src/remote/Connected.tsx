@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { BrandMark, Icon } from '../components/Icon';
+import type { ChatPosition } from './RemoteAgent';
 import type { Client, Input, Screen, Workspace } from './relay';
 
 const RemoteShell = lazy(() => import('./RemoteShell'));
@@ -84,6 +85,7 @@ export function Connected({ screen, client, disconnect }: { screen: Exclude<Scre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [positions] = useState(() => new Map<number, ChatPosition>());
   const workspace = screen.workspace;
   const active = workspace?.active;
   const selected = workspace?.tabs.find((t) => t.id === active);
@@ -125,8 +127,8 @@ export function Connected({ screen, client, disconnect }: { screen: Exclude<Scre
         </header>
         <Suspense fallback={<div className="remote-empty" role="status"><span className="spinner" /> Opening session…</div>}>
           {screen.kind === 'shell' ? <RemoteShell key={active} view={screen} client={bound} /> : screen.kind === 'agent' ? (
-            <RemoteAgent key={active} view={screen} client={bound} message={drafts[active ?? 0] ?? ''}
-              setMessage={(text) => setDrafts((d) => ({ ...d, [active ?? 0]: text }))} />
+            <RemoteAgent key={active} view={screen} client={bound} positions={positions} message={drafts[active ?? 0] ?? ''}
+              setMessage={(text) => setDrafts((d) => ({ ...d, [active ?? 0]: typeof text === 'string' ? text : text(d[active ?? 0] ?? '') }))} />
           ) : (
             <div className="remote-empty">
               <BrandMark />

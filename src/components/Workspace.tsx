@@ -1,15 +1,15 @@
-import { Activity, Suspense, memo, useMemo, useRef } from 'react';
+import { Activity, Suspense, memo, useMemo } from 'react';
 import { focusBay } from '../lib/api';
 import { pageOf, topBays } from '../lib/bays';
 import { useDrag, useRowDrag } from '../lib/drag';
 import { useFileDrag } from '../lib/drop';
-import { DRAWER_MIN, useUi } from '../lib/store';
+import { DRAWER_HEIGHT, DRAWER_MIN, useUi } from '../lib/store';
 import type { BayDto, BayId } from '../lib/types';
-import { appDistance } from '../remote/viewport';
 import { AgentBay } from './agent/AgentBay';
 import { Hero } from './agent/Hero';
 import { TerminalBay } from './lazy';
 import { Page } from './Page';
+import { PanelResize } from './PanelResize';
 import type { PaneMode } from './panes';
 import { Boundary, Icon } from './ui';
 
@@ -55,27 +55,17 @@ function SplitDropHint() {
 
 /** The drawer's top edge: drag to make the terminal taller or shorter, leaving the conversation room. */
 function DrawerResize({ owner }: { owner: BayId }) {
-  const start = useRef<{ y: number; h: number; max: number } | null>(null);
-  const down = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.classList.add('dragging');
-    const cell = document.querySelector<HTMLElement>(`[data-bay-drop="${owner}"]`)?.offsetHeight ?? window.innerHeight;
-    start.current = { y: e.clientY, h: useUi.getState().drawerHeight, max: Math.max(DRAWER_MIN, cell - 220) };
-  };
-  const move = (e: React.PointerEvent) => {
-    const s = start.current;
-    if (!s) return;
-    useUi.setState({ drawerHeight: Math.round(Math.min(s.max, Math.max(DRAWER_MIN, s.h - appDistance(e.clientY - s.y)))) });
-  };
-  const up = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!start.current) return;
-    start.current = null;
-    e.currentTarget.classList.remove('dragging');
-    localStorage.setItem('gs-drawer-h', String(useUi.getState().drawerHeight));
-  };
-  return <div className="drawer-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />;
+  const size = useUi((s) => s.drawerHeight);
+  return (
+    <PanelResize className="drawer-resize" label="Resize the terminal" edge="top" target=".bays" property="--drawer-h"
+      size={size} min={DRAWER_MIN} reset={DRAWER_HEIGHT}
+      max={(el) => (el.querySelector<HTMLElement>(`[data-bay-drop="${owner}"]`)?.offsetHeight ?? window.innerHeight) - 220}
+      save={(drawerHeight) => {
+        useUi.setState({ drawerHeight });
+        localStorage.setItem('gs-drawer-h', String(drawerHeight));
+      }}
+    />
+  );
 }
 
 interface Place {

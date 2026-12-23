@@ -154,6 +154,12 @@
   background: var(--code-bg);
 }
 
+.sb-resize,
+.drawer-resize,
+.dock-resize {
+  touch-action: none;
+}
+
 .drawer-resize {
   position: absolute;
   top: 0;
@@ -1232,7 +1238,7 @@ body.dragging-row * {
   background: var(--float);
   box-shadow: var(--shadow-md);
   pointer-events: auto;
-  animation: toastIn 0.22s var(--ease-out) both;
+  animation: toastIn var(--enter) both;
 }
 
 .toast > .codicon {

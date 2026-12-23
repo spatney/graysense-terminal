@@ -73,6 +73,11 @@ export interface DockState {
   width: number;
 }
 
+export interface Sending {
+  text: string;
+  files: string[];
+}
+
 interface UiState {
   ready: boolean;
   seq: number;
@@ -100,6 +105,8 @@ interface UiState {
   reviewDraft: ReviewDraft | null;
   /** Unsent text per bay (kept when switching bays). */
   drafts: Record<BayId, string>;
+  /** Local previews only. The core owns all transcript indices, including queued messages. */
+  sending: Record<BayId, Sending>;
   /** Session ids only, newest first; the draft itself stays in local storage until reopened. */
   savedDraftSessions: string[];
   dock: Record<BayId, DockState>;
@@ -160,11 +167,13 @@ const empty = {
 
 /** The drawers' height can't go below this (px). */
 export const DRAWER_MIN = 120;
+export const DRAWER_HEIGHT = 260;
+export const DOCK_WIDTH = 420;
 
 /** The drawers' height as the user left it. */
 function savedDrawerHeight(): number {
   const h = Number(typeof localStorage === 'undefined' ? NaN : localStorage.getItem('gs-drawer-h'));
-  return Number.isFinite(h) && h >= DRAWER_MIN ? h : 260;
+  return Number.isFinite(h) && h >= DRAWER_MIN ? h : DRAWER_HEIGHT;
 }
 
 export const useUi = create<UiState>(() => ({
@@ -190,6 +199,7 @@ export const useUi = create<UiState>(() => ({
   sharing: null,
   reviewDraft: null,
   drafts: {},
+  sending: {},
   savedDraftSessions: [],
   dock: {},
   revealMemory: null,
@@ -335,6 +345,49 @@ export function setDraft(bay: BayId, text: string) {
   useUi.setState((s) => ({ drafts: { ...s.drafts, [bay]: text } }));
 }
 
+/** Show a submission until its new user item or queue entry arrives, in either order with the action result. */
+export function previewSend(bay: BayId, draft: string, files: string[]) {
+  const before = useUi.getState();
+  const text = draft.trim();
+  const from = before.transcripts[bay]?.length ?? 0;
+  const agent = before.bays.find((b) => b.id === bay)?.agent;
+  const queued = agent?.queued.length ?? 0;
+  const sent = agent?.sentHistory.length ?? 0;
+  const preview = { text, files };
+  useUi.setState({
+    sending: { ...before.sending, [bay]: preview },
+    drafts: before.drafts[bay] === draft ? { ...before.drafts, [bay]: '' } : before.drafts,
+  });
+  let timeout: number | undefined;
+  const clear = () => {
+    off();
+    window.clearTimeout(timeout);
+    useUi.setState((s) => {
+      if (s.sending[bay] !== preview) return s;
+      const sending = { ...s.sending };
+      delete sending[bay];
+      return { sending };
+    });
+  };
+  const off = useUi.subscribe((s, prev) => {
+    if (s.sending[bay] !== preview) return clear();
+    if (s.bays === prev.bays && s.transcripts[bay] === prev.transcripts[bay]) return;
+    const current = s.bays.find((b) => b.id === bay)?.agent;
+    if (!current || current.sentHistory.slice(sent).includes(text) || current.queued.slice(queued).some((m) => m.text === text) ||
+      s.transcripts[bay]?.slice(from).some((m) => m.type === 'user' && m.text === text)) clear();
+  });
+  return (ok: boolean) => {
+    const s = useUi.getState();
+    if (s.sending[bay] !== preview) return;
+    if (!ok) {
+      clear();
+      setDraft(bay, mergeDraft(draft, s.drafts[bay]));
+    } else if (!bay || !agent) clear();
+    // A remote acknowledgement can outrun the next view. Never replay an acknowledged send.
+    else timeout = window.setTimeout(clear, 10_000);
+  };
+}
+
 /** Carry the message being written into the session that replaces this one. */
 export function moveDraft(from: BayId, to: BayId) {
   useUi.setState((s) => {
@@ -361,11 +414,11 @@ export function fillDraft(bay: BayId, text: string) {
 }
 
 export function dockOf(bay: BayId): DockState {
-  return useUi.getState().dock[bay] ?? { open: false, tab: 'files', width: 420 };
+  return useUi.getState().dock[bay] ?? { open: false, tab: 'files', width: DOCK_WIDTH };
 }
 
 export function setDock(bay: BayId, patch: Partial<DockState>) {
-  useUi.setState((s) => ({ dock: { ...s.dock, [bay]: { ...(s.dock[bay] ?? { open: false, tab: 'files', width: 420 }), ...patch } } }));
+  useUi.setState((s) => ({ dock: { ...s.dock, [bay]: { ...dockOf(bay), ...patch } } }));
 }
 
 /** Show or hide session `bay`'s terminal drawer. */

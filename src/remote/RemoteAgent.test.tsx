@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadHighlighter } from '../lib/highlight';
 import { Connected } from './Connected';
@@ -39,13 +39,47 @@ it('shows live thinking, expandable tool output and the exact approval independe
     ] } }],
     request: { type: 'permission', id: 'choice', what: 'Run', details: 'echo **literal**', warning: null },
   };
-  render(<RemoteAgent view={view} client={client} message="" setMessage={vi.fn()} />);
+  const { rerender } = render(<RemoteAgent view={view} client={client} message="" setMessage={vi.fn()} />);
   expect(screen.getByText('Reading').tagName).toBe('STRONG');
   fireEvent.click(screen.getByRole('button', { name: /Run tests/ }));
   expect(screen.getByText('npm test')).toBeTruthy();
   expect(screen.getByText('All passed')).toBeTruthy();
   expect(screen.getByText('echo **literal**').tagName).toBe('PRE');
+  const work = view.messages[0].work!;
+  rerender(<RemoteAgent view={{ ...view, messages: [{ ...view.messages[0], work: { ...work, live: false } }] }} client={client} message="" setMessage={vi.fn()} />);
+  expect(screen.getByText('npm test')).toBeTruthy();
   expect(client.send).not.toHaveBeenCalled();
+});
+
+it('a small upward scroll pauses following, and new activity can be followed again', () => {
+  const show = (view: typeof chat) => <RemoteAgent view={view} client={client} message="" setMessage={vi.fn()} />;
+  const { rerender } = render(show(chat));
+  const log = screen.getByLabelText('Conversation');
+  Object.defineProperties(log, { clientHeight: { value: 400 }, scrollHeight: { value: 900 } });
+  fireEvent.scroll(log, { target: { scrollTop: 485 } });
+  expect(screen.getByRole('button', { name: 'Latest' })).toBeTruthy();
+  rerender(show({ ...chat, messages: [...chat.messages, { role: 'assistant', text: 'More progress' }] }));
+  expect(log.scrollTop).toBe(485);
+  fireEvent.click(screen.getByRole('button', { name: 'New activity' }));
+  expect(log.scrollTop).toBe(900);
+  expect(screen.queryByRole('button', { name: 'New activity' })).toBeNull();
+});
+
+it('shows a pending message immediately without clearing subsequent typing on acknowledgement', async () => {
+  let done!: () => void;
+  client.send.mockImplementationOnce(() => new Promise<void>((resolve) => { done = resolve; }));
+  const show = (view: typeof chat) => <Connected screen={view} client={client} disconnect={vi.fn()} />;
+  const { rerender } = render(show(chat));
+  const box = await screen.findByLabelText<HTMLTextAreaElement>('Message Copilot');
+  fireEvent.change(box, { target: { value: 'Check the project' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(screen.getByText('Check the project')).toBeTruthy();
+  expect(box.value).toBe('');
+  fireEvent.change(box, { target: { value: 'Next question' } });
+  await act(async () => done());
+  rerender(show({ ...chat, messages: [...chat.messages, { key: 'u2', role: 'user', text: 'Check the project' }] }));
+  expect(screen.getAllByText('Check the project')).toHaveLength(1);
+  expect(box.value).toBe('Next question');
 });
 
 it('routes the controls to the displayed chat, keeping drafts separate when moving between sessions', async () => {
@@ -56,6 +90,7 @@ it('routes the controls to the displayed chat, keeping drafts separate when movi
   const { rerender } = render(show(1));
   const draft = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Copilot' });
   fireEvent.change(await screen.findByLabelText('Message Copilot'), { target: { value: 'Only for chat 1' } });
+  draft().setSelectionRange(3, 5);
   const nav = within(screen.getByRole('complementary'));
   fireEvent.click(nav.getByText('Chat 2'));
   expect(client.send).toHaveBeenCalledWith({ type: 'select', id: 2, target: 1 });
@@ -66,4 +101,5 @@ it('routes the controls to the displayed chat, keeping drafts separate when movi
   expect(client.send).toHaveBeenCalledWith({ type: 'model', model: 'quick', effort: 'high', target: 2 });
   rerender(show(1));
   expect(draft().value).toBe('Only for chat 1');
+  expect([draft().selectionStart, draft().selectionEnd]).toEqual([3, 5]);
 });

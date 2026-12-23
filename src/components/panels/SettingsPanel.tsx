@@ -990,8 +990,8 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             {
               id: 'stats',
               label: 'System stats in the sidebar',
-              desc: 'Show CPU and memory use at the foot of the sidebar, and how quickly Graysense keeps up with its agents (hover it for the details).',
-              keywords: 'performance hud ram usage speed slow lag',
+              desc: 'Show CPU and memory use at the foot of the sidebar. Hover for agent updates, input latency, frame timing and layout shifts.',
+              keywords: 'performance hud ram usage speed slow lag fps refresh rate',
               toggle: { on: settings.performance_hud, onChange: (on) => void change({ performance_hud: on }) },
             },
             {

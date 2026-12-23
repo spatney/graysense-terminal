@@ -801,6 +801,8 @@ pub struct AgentDto {
     pub premium_cost: Option<f64>,
     /// The worktree of its own the session works in (or will, once its first message is sent).
     pub worktree: Option<WorktreeDto>,
+    /// Whether the working folder is in a Git repository, if checked at session start or on move.
+    pub in_repo: Option<bool>,
     /// Other agents are changing files where this empty session works.
     pub overlap: Option<OverlapDto>,
 }
@@ -1007,6 +1009,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         resumable: v.session_id.is_some() && v.has_history,
         premium_cost: v.premium_cost,
         worktree: worktree_dto(v),
+        in_repo: v.folder_check.as_ref().map(|c| c.repo),
         // It depends on other agents: the core fills it in.
         overlap: None,
     }

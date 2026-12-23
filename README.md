@@ -333,6 +333,14 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - Calm motion: answers stream in smoothly (**Settings > Appearance > Smooth streaming**), panes
   glide into place when sessions open side by side, and new turns ease in. With Windows set to
   show fewer animations, everything appears in place.
+- Scroll up to pause following a reply. **New activity** appears when more arrives; click it or
+  scroll to the bottom to follow again. Inspecting a step keeps its work log open.
+- Drag the sidebar, Files panel or terminal divider to resize it. Double-click to reset, or use
+  Tab to focus the divider, arrow keys to resize and Home to reset. Reopening Files in the same
+  session remembers the folder, selected file and scroll position on that device.
+- **Settings > Appearance > System stats in the sidebar**: hover over the stats for the time
+  from input to the next frame, estimated refresh rate and missed frames, and unexpected
+  layout shifts where supported. These are local measurements, not the agent's response time.
 - For the keyboard and screen readers: every button has a name a screen reader can announce,
   menus opened from the keyboard start on their first item, and Tab goes through the window in the
   order you see it.

@@ -173,9 +173,9 @@
   min-width: 0;
 }
 
-/* A turn that came while you watched (not the ones there when the conversation opened). */
-.turn--new {
-  animation: riseIn 0.22s var(--ease-out) both;
+/* An echoed user turn replaces its preview in place. Don't translate a reader's scroll anchor. */
+.turn--new:not(.turn--user) {
+  animation: fadeIn var(--enter) both;
 }
 
 .turn--user {
@@ -209,6 +209,24 @@
   opacity: 0.7;
   border: 1px dashed var(--border-strong);
   background: transparent;
+}
+
+.sending {
+  color: var(--text-faint);
+  font-size: var(--fs-3);
+}
+
+.sending .msg-actions {
+  animation: fadeIn 0.1s ease var(--loading-delay) both;
+}
+
+.hero > .sending {
+  margin-bottom: 12px;
+}
+
+.hero > .sending .user-bubble {
+  max-height: 24cqh;
+  overflow-y: auto;
 }
 
 /* A long message of yours, folded to its first lines (whole lines at any chat text size). */
@@ -353,7 +371,7 @@
 }
 
 /* An earlier answer's tools (shown while you point at it) hang into the space before your next message. */
-.turn:not(.turn--user, .turn--last) > .msg-actions:last-child {
+.turn:not(.turn--user, .turn--last, .turn--live) > .msg-actions:last-child {
   margin-bottom: -16px;
 }
 
@@ -666,7 +684,7 @@
   border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--elev);
   font-size: var(--fs-6);
-  animation: riseIn 0.22s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .handoff-head {
@@ -710,6 +728,7 @@
 }
 
 .answer {
+  position: relative;
   font-size: var(--chat-text);
   line-height: 1.65;
   color: var(--text);
@@ -717,6 +736,9 @@
 }
 
 .stream-caret {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
   display: inline-block;
   width: 2px;
   height: 1.05em;
@@ -739,6 +761,7 @@
 }
 
 .live-time {
+  min-width: 5ch;
   color: var(--text-faint);
   font-size: var(--fs-4);
   font-variant-numeric: tabular-nums;
@@ -968,7 +991,7 @@ button.memory-chip:hover {
 }
 
 .worklog-head {
-  align-self: flex-start;
+  align-self: stretch;
   max-width: 100%;
   min-height: 28px;
   display: flex;
@@ -1004,6 +1027,7 @@ button.memory-chip:hover {
 }
 
 .worklog-title {
+  flex: 1;
   min-width: 0;
   font-size: var(--fs-5);
   font-weight: 600;
@@ -1022,6 +1046,19 @@ button.memory-chip:hover {
 
 .worklog.live .worklog-wait + .worklog-title {
   color: var(--warn);
+}
+
+.worklog-count {
+  flex: none;
+  min-width: 9ch;
+}
+
+.worklog-count[data-tip] {
+  min-width: 12ch;
+}
+
+.worklog-count:empty {
+  visibility: hidden;
 }
 
 .worklog-count::before {
@@ -1062,8 +1099,13 @@ button.memory-chip:hover {
 }
 
 @container chat (max-width: 460px) {
-  .worklog-kinds {
+  .worklog-kinds,
+  .worklog-count:empty {
     display: none;
+  }
+
+  .worklog-head .worklog-count {
+    min-width: 0;
   }
 }
 
@@ -1684,7 +1726,7 @@ button.file-chip:hover {
   border-radius: var(--radius-xl);
   background: var(--elev);
   overflow: hidden;
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .qcard.attention {
@@ -1905,6 +1947,14 @@ button.file-chip:hover {
   line-height: 1.6;
   resize: none;
   user-select: text;
+}
+
+/* Native growth avoids a forced layout and scrollHeight read for every keystroke. */
+@supports (field-sizing: content) {
+  .composer textarea[data-composer] {
+    field-sizing: content;
+    max-height: clamp(64px, 32cqh, 300px);
+  }
 }
 
 .composer textarea::placeholder {
@@ -2252,7 +2302,8 @@ button.file-chip:hover {
 
 .model-chip {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: 0 1 clamp(108px, 32cqi, 220px);
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
@@ -2316,6 +2367,15 @@ button.file-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.usage-pct {
+  min-width: 4ch;
+  text-align: right;
+}
+
+.usage-btn.placeholder {
+  visibility: hidden;
+}
+
 .usage-btn:hover,
 .usage-btn.open {
   background: var(--hover);
@@ -2324,6 +2384,7 @@ button.file-chip:hover {
 
 .usage-ring {
   flex: none;
+  width: 16px;
   color: var(--accent);
   transform: rotate(-90deg);
 }
@@ -2928,7 +2989,7 @@ button.file-chip:hover {
 
 .hero-heading {
   margin-bottom: 24px;
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .hero-greeting {
@@ -2983,7 +3044,7 @@ button.file-chip:hover {
   font-size: var(--fs-5);
   line-height: 1.45;
   text-align: left;
-  animation: riseIn 0.25s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .hero-overlap > .codicon {
@@ -3172,7 +3233,7 @@ button.file-chip:hover {
   font-size: var(--fs-6);
   line-height: 1.5;
   text-align: left;
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .modal-body > .setup-card {
@@ -3237,7 +3298,7 @@ button.file-chip:hover {
   padding: 0 4px;
   color: var(--text-faint);
   font-size: var(--fs-4);
-  animation: fadeIn 0.3s ease both;
+  animation: fadeIn var(--enter) both;
 }
 
 .tip-line > .codicon {
@@ -3932,6 +3993,10 @@ button.file-chip:hover {
   font-size: var(--fs-5);
 }
 
+.file-row[aria-current] {
+  background: var(--accent-soft);
+}
+
 .file-row:hover {
   background: var(--hover);
 }
@@ -3999,7 +4064,7 @@ button.file-chip:hover {
   background: var(--float);
   box-shadow: var(--shadow-md);
   font-size: var(--fs-5);
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .term-fix > .codicon {
@@ -4028,7 +4093,7 @@ button.file-chip:hover {
   background: var(--float);
   box-shadow: var(--shadow-md);
   font-size: var(--fs-5);
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .term-find {

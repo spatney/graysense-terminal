@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { act, changeFolder, completePath, newSession, newShell, pickFiles, pickFolder, savePastedImage, setMode } from '../../lib/api';
 import { contextLabel, effortLabel, human } from '../../lib/format';
 import { chipName, splitLines } from '../../lib/lines';
@@ -9,7 +9,7 @@ import { used } from '../../lib/tips';
 import { findAgent, nextPlaceholder, type SlashItem, slashItems } from '../../lib/slash';
 import { TipLine } from './TipLine';
 import { fileIcon } from '../../lib/notes';
-import { openOverlay, setDraft, toast, useUi } from '../../lib/store';
+import { moveDraft, openOverlay, previewSend, setDraft, toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, ContextSize, DirEntry, ModelDto } from '../../lib/types';
 import { ImageThumb } from '../ImageThumb';
 import { Icon, showMenu, useAutosize } from '../ui';
@@ -18,6 +18,7 @@ import { ComposerTools, mobileChatInput, useMobileComposer } from './ComposerToo
 import { ModelPicker, useModelChoice } from './ModelPicker';
 
 const NO_MODELS: ModelDto[] = [];
+const nativeSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
 
 const SLASH: SlashItem[] = [
   { name: 'model', args: '<name>', desc: 'Switch the model' },
@@ -48,11 +49,12 @@ function pastedImages(data: DataTransfer): File[] {
  * The message box. With a bay it talks to that agent; without one (the home screen) sending
  * starts a new session with the message.
  */
-export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null; autoFocus?: boolean; fresh?: boolean; folder?: ReactNode }) {
+export const Composer = memo(function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null; autoFocus?: boolean; fresh?: boolean; folder?: ReactNode }) {
   const id = bay?.id ?? 0;
   const agent = bay?.agent ?? null;
   const compact = useMobileComposer();
   const text = useUi((s) => s.drafts[id] ?? '');
+  const sending = useUi((s) => !!s.sending[id]);
   const focusTick = useUi((s) => s.focusTick[id] ?? 0);
   // Tips show under the message box of the tab you're in (or the home screen's).
   const here = useUi((s) => (bay ? s.app?.focused === bay.id : !s.bays.length));
@@ -65,6 +67,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
   const [picker, setPicker] = useState<HTMLElement | null>(null);
   const closePicker = useCallback(() => setPicker(null), []);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef<{ text: string; start: number; end: number; direction: HTMLTextAreaElement['selectionDirection']; top: number } | null>(null);
   const [hot, setHot] = useState(0);
   const [history, setHistory] = useState<number | null>(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
@@ -79,7 +82,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
   const [progress, setProgress] = useState<{ label: string; percent: number } | null>(null);
   // On the home screen a pasted image starts a session; pastes made while it opens join it.
   const homeSession = useRef<Promise<BayId | undefined> | null>(null);
-  useAutosize(ref, text, 300);
+  useAutosize(ref, nativeSizing ? null : text, 300);
 
   const pickUpload = useCallback((photos: boolean) => {
     const input = fileInput.current;
@@ -131,11 +134,24 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
   const handledTick = useRef(autoFocus ? -1 : 0);
   useEffect(() => {
     if (focusTick === handledTick.current) return;
-    handledTick.current = focusTick;
-    requestAnimationFrame(() => ref.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      const box = ref.current;
+      if (!box) return;
+      handledTick.current = focusTick;
+      const saved = caret.current;
+      box.focus({ preventScroll: true });
+      if (saved && saved.text === box.value) {
+        box.setSelectionRange(saved.start, saved.end, saved.direction);
+        box.scrollTop = saved.top;
+        caret.current = null;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [focusTick]);
 
-  const busy = !!agent?.status.busy;
+  // A fresh session accepts its first message during startup, but comparison needs a ready agent.
+  const busy = !fresh && !!agent?.status.busy;
+  const canCompare = !!bay && !agent?.status.busy;
   const prompts = useUi((s) => s.app?.prompts);
   const slash = useMemo(() => slashItems(text, SLASH, agent?.agents ?? [], agent?.skills ?? [], prompts ?? []), [text, agent?.agents, agent?.skills, prompts]);
   const slashOpen = focused && !fileOpen && slash.length > 0;
@@ -299,7 +315,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   const submit = async (queue = false) => {
     const value = text.trim();
-    if (!value || submitting.current || upload.current) return;
+    if (!value || submitting.current || upload.current || sending) return;
     submitting.current = true;
     try {
       setHistory(null);
@@ -309,29 +325,29 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
         return;
       }
       const paths = mentionedFiles(value);
-      if (!bay && !paths.length) {
-        set('');
-        const created = await newSession(value);
-        if (created === undefined && !useUi.getState().drafts[id]) set(value);
-        return;
-      }
-      if (value.startsWith('/') && (await runSlash(value))) {
+      if (bay && value.startsWith('/') && (await runSlash(value))) {
         set('');
         return;
       }
-      const target = bay?.id ?? await newSession();
-      if (target === undefined) return;
-      if (!bay) {
-        setDraft(target, value);
-        if (useUi.getState().drafts[id] === text) set('');
+      let target = bay?.id;
+      if (target == null) {
+        const finish = previewSend(0, text, []);
+        target = await (paths.length ? newSession() : newSession(value));
+        finish(target != null);
+        if (target == null) return;
+        moveDraft(0, target);
+        if (!paths.length) return;
+        if (useUi.getState().drafts[target] == null) setDraft(target, '');
       }
-      if (paths.length && await act({ type: 'attach', bay: target, paths }) === undefined) return;
-      if (useUi.getState().drafts[target] === (bay ? text : value)) setDraft(target, '');
+      const finish = previewSend(target, text, agent?.attachments.map((a) => a.path) ?? []);
       window.dispatchEvent(new CustomEvent('gs-chat-latest', { detail: target }));
+      if (paths.length && await act({ type: 'attach', bay: target, paths }) === undefined) {
+        finish(false);
+        return;
+      }
       used('sent');
       const ok = await act({ type: 'send', bay: target, text: value, queue });
-      // Sending failed (the error is shown): give the text back.
-      if (ok === undefined && !useUi.getState().drafts[target]) setDraft(target, value);
+      finish(ok !== undefined);
     } finally {
       submitting.current = false;
     }
@@ -505,7 +521,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
         ]),
         ...(canSend ? [{ sep: true } as const, { label: 'Save message as a prompt…', icon: 'bookmark', onSelect: () => openOverlay({ kind: 'savePrompt', text }) }] : []),
         ...(compact && canSend && steering ? [queueItem] : []),
-        ...(bay && canSend && !busy ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
+        ...(canSend && canCompare ? [{ label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
@@ -520,7 +536,7 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
       [
         { label: steering ? 'Steer Copilot now' : busy ? 'Queue message' : 'Send', icon: 'arrow-up', hint: 'Enter', onSelect: () => void submit(false) },
         ...(steering ? [{ ...queueItem, hint: 'Ctrl+Enter' }] : []),
-        ...(!busy ? [{ sep: true } as const, { label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
+        ...(canCompare ? [{ sep: true } as const, { label: 'Send to several models…', icon: 'versions', onSelect: () => openOverlay({ kind: 'compare', bay: bay.id, text }) }] : []),
       ],
       { above: true },
     );
@@ -640,7 +656,10 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
             setFocused(true);
             setDismissed(null);
           }}
-          onBlur={() => setFocused(false)}
+          onBlur={({ currentTarget: el }) => {
+            caret.current = { text: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection, top: el.scrollTop };
+            setFocused(false);
+          }}
           onSelect={(e) => setSelection({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd })}
           onChange={(e) => {
             set(e.target.value);
@@ -689,9 +708,9 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
             <button
               type="button"
               className="send-btn"
-              disabled={!canSend || !!progress}
+              disabled={!canSend || !!progress || sending}
               aria-label={steering ? 'Steer Copilot' : busy ? 'Queue message' : 'Send'}
-              data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : agent ? 'Send (right-click to send to several models)' : 'Send'}
+              data-tip={steering ? 'Steer Copilot (Ctrl+click to queue)' : busy ? 'Queue message' : canCompare ? 'Send (right-click to send to several models)' : 'Send'}
               data-keys="Enter"
               onClick={(e) => void submit(e.ctrlKey || e.metaKey)}
               onContextMenu={sendMenu}
@@ -704,4 +723,4 @@ export function Composer({ bay, autoFocus, fresh, folder }: { bay: BayDto | null
       {here && !compact && <TipLine />}
     </div>
   );
-}
+});

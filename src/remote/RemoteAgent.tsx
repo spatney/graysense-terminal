@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ComposerTools, mobileChatInput, useMobileComposer } from '../components/agent/ComposerTools';
 import { Notice, Well, WorkLog } from '../components/agent/WorkLog';
 import { Icon } from '../components/Icon';
@@ -6,7 +6,7 @@ import { CodeBlock, CopyButton, Markdown } from '../components/Markdown';
 import { effortLabel, modelLabel } from '../lib/format';
 import type { FormField, RemoteReply } from '../lib/types';
 import type { Client, Controls, Input, Preview, Request, Screen } from './relay';
-import { useChatResize } from './viewport';
+import { ReadingHistory, useChatScroll } from '../components/agent/scroll';
 
 function Field({ f, name }: { f: FormField; name: string }) {
   const k = f.kind;
@@ -102,52 +102,51 @@ function toolDetail(tool: Preview) {
 
 type AgentScreen = Extract<Screen, { kind: 'agent' }>;
 
-function Transcript({ view }: { view: AgentScreen }) {
-  const log = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const resizing = useChatResize(log, follow);
-  const [away, setAway] = useState(false);
-  const latest = () => {
-    if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
-  };
-  useLayoutEffect(latest, [view]);
+export interface ChatPosition {
+  top?: number;
+  caret?: { start: number; end: number; top: number };
+}
+
+function Transcript({ view, preview, position }: { view: AgentScreen; preview?: string; position: ChatPosition }) {
+  const tail = view.messages.at(-1);
+  const { scroller, feed, onScroll, away, unread, latest } = useChatScroll(
+    `${view.messages.length}:${tail?.key}:${tail?.text.length}:${tail?.work?.parts.at(-1)?.i}:${tail?.streaming}:${view.status}`,
+    true, position,
+  );
+  useLayoutEffect(() => {
+    if (preview) latest();
+  }, [preview, latest]);
   return (
     <div className="chat-pane">
-      <div className="chat-scroll remote-log" ref={log} aria-label="Conversation" onScroll={(e) => {
-        const el = e.currentTarget;
-        if (resizing(el)) return;
-        follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 40;
-        setAway(!follow.current);
-      }}>
-        <div className="chat-feed">
-          {view.messages.map(({ role, text, key, streaming, work, level, count }, i) => {
-            if (role === 'user') return (
-              <div className="turn turn--user" key={key ?? i}>
-                <div className="user-msg"><div className="user-bubble">{text}</div></div>
-              </div>
-            );
-            if (role === 'notice') return (
-              <div className="turn" key={key ?? i}><Notice item={{ type: 'notice', text, level: level ?? 'info' }} count={count} /></div>
-            );
-            return (
-              <div className="turn" key={key ?? i}>
-                {work && <WorkLog turn={work} agent={work.live ? view.activity : null} toolDetail={toolDetail} showThinking />}
-                {text && <div className="answer">
-                  <Markdown text={text} streaming={streaming} />
-                  {streaming && <span className="stream-caret" />}
-                </div>}
-                {!!text && !streaming && <div className="remote-copy"><CopyButton text={text} /></div>}
-              </div>
-            );
-          })}
-          {!view.messages.length && !view.request && <div className="remote-empty"><Icon name="copilot" /><strong>What would you like to work on?</strong></div>}
+      <div className="chat-scroll remote-log" ref={scroller} aria-label="Conversation" onScroll={onScroll}>
+        <div className="chat-feed" ref={feed}>
+          <ReadingHistory.Provider value={away}>
+            {view.messages.map(({ role, text, key, streaming, work, level, count }, i) => {
+              if (role === 'user') return (
+                <div className="turn turn--user" key={key ?? i}>
+                  <div className="user-msg"><div className="user-bubble">{text}</div></div>
+                </div>
+              );
+              if (role === 'notice') return (
+                <div className="turn" key={key ?? i}><Notice item={{ type: 'notice', text, level: level ?? 'info' }} count={count} /></div>
+              );
+              return (
+                <div className="turn" key={key ?? i}>
+                  {work && <WorkLog turn={work} latestAnswer={!!text && i === view.messages.length - 1} agent={work.live ? view.activity : null} toolDetail={toolDetail} showThinking />}
+                  {text && <div className="answer">
+                    <Markdown text={text} streaming={streaming} />
+                    {streaming && <span className="stream-caret" />}
+                  </div>}
+                  {!!text && <div className="remote-copy">{!streaming && <CopyButton text={text} />}</div>}
+                </div>
+              );
+            })}
+          </ReadingHistory.Provider>
+          {preview && <div className="turn turn--user sending" role="status"><div className="user-msg"><div className="user-bubble">{preview}</div></div></div>}
+          {!preview && !view.messages.length && !view.request && <div className="remote-empty"><Icon name="copilot" /><strong>What would you like to work on?</strong></div>}
         </div>
       </div>
-      {away && <button className="jump-latest" type="button" onClick={() => {
-        follow.current = true;
-        setAway(false);
-        latest();
-      }}><Icon name="arrow-down" /> Latest</button>}
+      {away && <button className="jump-latest" type="button" onClick={latest}><Icon name="arrow-down" /> {unread ? 'New activity' : 'Latest'}</button>}
     </div>
   );
 }
@@ -172,21 +171,56 @@ function ModelControls({ controls, send, busy }: { controls: Controls; send: (in
   );
 }
 
-export function RemoteAgent({ view, client, message, setMessage }: { view: AgentScreen; client: Client; message: string; setMessage: (text: string) => void }) {
+export function RemoteAgent({ view, client, message, setMessage, positions }: {
+  view: AgentScreen; client: Client; message: string; setMessage: Dispatch<SetStateAction<string>>; positions?: Map<number, ChatPosition>;
+}) {
   const compact = useMobileComposer();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState('');
+  const [preview, setPreview] = useState<{ text: string; before: AgentScreen['messages'] } | null>(null);
+  const echoed = preview && view.messages.some((m, i) => m.role === 'user' && m.text === preview.text &&
+    (m.key ? !preview.before.some((p) => p.key === m.key) : i >= preview.before.length));
+  useEffect(() => {
+    if (!preview) return;
+    if (echoed) return setPreview(null);
+    if (busy) return;
+    // The limited share shows only recent turns, not the host's queue.
+    const timer = window.setTimeout(() => setPreview(null), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [preview, echoed, busy]);
   const request = view.request;
+  const chat = view.workspace?.active ?? 0;
+  const [position] = useState<ChatPosition>(() => positions?.get(chat) ?? {});
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    positions?.set(chat, position);
+    const el = box.current;
+    if (!el) return;
+    if (position.caret) {
+      el.setSelectionRange(position.caret.start, position.caret.end);
+      el.scrollTop = position.caret.top;
+    }
+    return () => {
+      position.caret = { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop };
+    };
+  }, [position, positions, chat, !!request]);
   const id = request && request.type !== 'local' ? request.id : '';
   const send = async (input: Input) => {
     setBusy(true);
     setError('');
+    if (input.type === 'message') {
+      setPreview({ text: input.text.trimEnd(), before: view.messages });
+      setMessage('');
+    }
     try {
       await client.send(input);
-      if (input.type === 'message') setMessage('');
-      else if (input.type === 'reply') setAnswered(input.id);
+      if (input.type === 'reply') setAnswered(input.id);
     } catch (e) {
+      if (input.type === 'message') {
+        setPreview(null);
+        setMessage((next) => next ? `${input.text}\n\n${next}` : input.text);
+      }
       setError(String(e));
     } finally {
       setBusy(false);
@@ -199,7 +233,7 @@ export function RemoteAgent({ view, client, message, setMessage }: { view: Agent
   );
   return (
     <div className="chat remote-chat">
-      <Transcript view={view} />
+      <Transcript view={view} position={position} preview={echoed ? undefined : preview?.text} />
       {view.autoApprove && <div className="remote-auto" role="status"><Icon name="shield" /> Approve all is on at the host</div>}
       {error && <div role="alert">{error}</div>}
       {request ? (
@@ -222,7 +256,7 @@ export function RemoteAgent({ view, client, message, setMessage }: { view: Agent
             e.preventDefault();
             if (message.trim() && !busy) void send({ type: 'message', text: message });
           }}>
-            <textarea aria-label="Message Copilot" placeholder="Message Copilot" rows={2} value={message} maxLength={8192} readOnly={busy} onChange={(e) => setMessage(e.target.value)}
+            <textarea ref={box} aria-label="Message Copilot" placeholder="Message Copilot" rows={2} value={message} maxLength={8192} onChange={(e) => setMessage(e.target.value)}
               {...(compact ? mobileChatInput : {})}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

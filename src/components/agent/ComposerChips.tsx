@@ -113,7 +113,7 @@ export function UsageButton({ bay, agent }: { bay: BayDto; agent: AgentDto }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
   const [used, limit] = agent.context ?? [0, 0];
-  if (!(limit > 0)) return null;
+  if (!(limit > 0)) return <span className="usage-btn placeholder" aria-hidden><span className="usage-ring" /><span className="usage-pct" /></span>;
   const pct = Math.min(100, Math.round((used / limit) * 100));
   const level = pct > 90 ? 'danger' : pct > 75 ? 'warn' : '';
   return (

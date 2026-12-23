@@ -1,12 +1,12 @@
 import { native } from '../../lib/platform';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act, attachTo, listDir, openLink, openSessionFile } from '../../lib/api';
 import { ago, baseName, bytes, inFolder } from '../../lib/format';
-import { fillDraft, openOverlay, setDock, useUi } from '../../lib/store';
+import { DOCK_WIDTH, fillDraft, openOverlay, setDock, useUi } from '../../lib/store';
 import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
-import { appDistance } from '../../remote/viewport';
 import { Markdown } from '../Markdown';
+import { PanelResize } from '../PanelResize';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 import { shownPath } from './diff';
 
@@ -381,12 +381,29 @@ function fileMenu(e: React.MouseEvent, bay: number, path: string, isDir: boolean
 
 const FILE_PAGE = 150;
 
-const FilesView = memo(function FilesView({ bay, root, busy }: { bay: number; root: string; busy: boolean }) {
-  const [dir, setDir] = useState(root);
+/** Local to this bay and device. Don't share navigation or cache a directory listing across opens. */
+export interface FilePosition {
+  root: string;
+  dir: string;
+  shown: number;
+  selected?: string;
+  filesTop: number;
+  changesTop: number;
+}
+
+const FilesView = memo(function FilesView({ bay, place, busy }: { bay: number; place: FilePosition; busy: boolean }) {
+  const root = place.root;
+  const [dir, setDir] = useState(place.dir);
+  const [selected, setSelected] = useState(place.selected);
+  const body = useRef<HTMLDivElement>(null);
   const [entries, setEntries] = useState<DirEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [shown, setShown] = useState(FILE_PAGE);
+  const [shown, setShown] = useState(place.shown);
+  useLayoutEffect(() => {
+    place.shown = shown;
+    if (body.current && entries) body.current.scrollTop = place.filesTop;
+  }, [place, shown, entries]);
   const more = useCallback((el: HTMLButtonElement | null) => {
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((rows) => {
@@ -421,13 +438,15 @@ const FilesView = memo(function FilesView({ bay, root, busy }: { bay: number; ro
   const rel = dir.length > root.length ? dir.slice(root.length).split(/[\\/]/).filter(Boolean) : [];
   const visit = (path: string) => {
     if (dir === path) return;
+    place.dir = path;
+    place.filesTop = 0;
     setError(null);
     setEntries(null);
     setShown(FILE_PAGE);
     setDir(path);
   };
   return (
-    <div key={dir} className="dock-body">
+    <div key={dir} ref={body} className="dock-body" onScroll={(e) => { place.filesTop = e.currentTarget.scrollTop; }}>
       <div className="files-crumbs">
         <button type="button" onClick={() => visit(root)} onContextMenu={(ev) => fileMenu(ev, bay, root, true)}>
           <Icon name="root-folder" /> {baseName(root)}
@@ -460,7 +479,13 @@ const FilesView = memo(function FilesView({ bay, root, busy }: { bay: number; ro
           key={e.path}
           type="button"
           className="file-row"
-          onClick={() => (e.isDir ? visit(e.path) : openSessionFile(bay, e.path))}
+          aria-current={selected === e.path || undefined}
+          onClick={() => {
+            if (e.isDir) return visit(e.path);
+            place.selected = e.path;
+            setSelected(e.path);
+            openSessionFile(bay, e.path);
+          }}
           onContextMenu={(ev) => fileMenu(ev, bay, e.path, e.isDir)}
         >
           <Icon name={e.isDir ? 'folder' : 'file'} />
@@ -475,7 +500,12 @@ const FilesView = memo(function FilesView({ bay, root, busy }: { bay: number; ro
   );
 });
 
-function ChangesView({ bay }: { bay: BayDto }) {
+function ChangesView({ bay, place }: { bay: BayDto; place: FilePosition }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState(place.selected);
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = place.changesTop;
+  }, [place]);
   const files = bay.agent?.changedFiles ?? [];
   if (!files.length) return <div className="empty"><Icon name="git-compare" /><h4>No changes yet</h4><p>Files the agent edits or creates in this session are listed here.</p></div>;
   // Where each file is, from the session's folder (files outside it keep their full path).
@@ -486,11 +516,15 @@ function ChangesView({ bay }: { bay: BayDto }) {
     return dir.toLowerCase().startsWith(`${root.toLowerCase()}\\`) || dir.toLowerCase().startsWith(`${root.toLowerCase()}/`) ? dir.slice(root.length + 1) : dir;
   };
   return (
-    <div className="dock-body">
+    <div className="dock-body" ref={body} onScroll={(e) => { place.changesTop = e.currentTarget.scrollTop; }}>
       {files.map((f) => {
         const { full, base } = shownPath(f, bay.cwd);
         return (
-          <button key={f} type="button" className="file-row" onClick={() => openSessionFile(bay.id, full)} onContextMenu={(e) => fileMenu(e, bay.id, full, false)} data-tip={full}>
+          <button key={f} type="button" className="file-row" aria-current={selected === full || undefined} onClick={() => {
+            place.selected = full;
+            setSelected(full);
+            openSessionFile(bay.id, full);
+          }} onContextMenu={(e) => fileMenu(e, bay.id, full, false)} data-tip={full}>
             <Icon name="diff" />
             <span className="ellipsis">{base}</span>
             <span className="meta ellipsis" style={{ maxWidth: '50%' }}>{where(full)}</span>
@@ -503,11 +537,13 @@ function ChangesView({ bay }: { bay: BayDto }) {
 
 // ------------------------------------------------------------------ dock
 
-export function Dock({ bay }: { bay: BayDto }) {
+export function Dock({ bay, files }: { bay: BayDto; files: RefObject<FilePosition | null> }) {
   const agent = bay.agent!;
-  const dock = useUi((s) => s.dock[bay.id]) ?? { open: true, tab: 'files', width: 420 };
-  const [width, setWidth] = useState(dock.width);
-  const start = useRef<{ x: number; w: number } | null>(null);
+  const dock = useUi((s) => s.dock[bay.id]) ?? { open: true, tab: 'files', width: DOCK_WIDTH };
+  const place = useMemo<FilePosition>(() => files.current?.root === bay.cwd ? files.current : {
+    root: bay.cwd, dir: bay.cwd, shown: FILE_PAGE, filesTop: 0, changesTop: 0,
+  }, [files, bay.cwd]);
+  useLayoutEffect(() => { files.current = place; }, [files, place]);
   const tabs = [
     ...agent.canvases.map((c) => ({ id: `canvas:${c.instanceId}`, icon: c.canvasId === 'table' ? 'table' : c.canvasId === 'checklist' ? 'checklist' : c.canvasId === 'dashboard' ? 'dashboard' : 'book', label: c.title })),
     ...agent.apps.map((a) => ({ id: `app:${a.view}`, icon: 'window', label: a.title })),
@@ -518,18 +554,9 @@ export function Dock({ bay }: { bay: BayDto }) {
   const canvas = tab.startsWith('canvas:') ? agent.canvases.find((c) => `canvas:${c.instanceId}` === tab) : null;
   const app = tab.startsWith('app:') ? Number(tab.slice(4)) : null;
   return (
-    <aside className="dock" style={{ width }}>
-      <div
-        className="dock-resize"
-        onPointerDown={(e) => {
-          (e.target as HTMLElement).setPointerCapture(e.pointerId);
-          start.current = { x: e.clientX, w: width };
-        }}
-        onPointerMove={(e) => start.current && setWidth(Math.min(900, Math.max(280, start.current.w - appDistance(e.clientX - start.current.x))))}
-        onPointerUp={() => {
-          start.current = null;
-          setDock(bay.id, { width });
-        }}
+    <aside className="dock" style={{ width: dock.width }}>
+      <PanelResize className="dock-resize" label="Resize the side panel" edge="left" target=".dock" property="width"
+        size={dock.width} min={280} max={900} reset={DOCK_WIDTH} save={(width) => setDock(bay.id, { width })}
       />
       <div className="dock-tabs" role="tablist">
         {tabs.map((t) => (
@@ -551,10 +578,10 @@ export function Dock({ bay }: { bay: BayDto }) {
       )}
       {canvas && <CanvasView key={canvas.instanceId} bay={bay.id} c={canvas} />}
       {app != null && <AppFrame key={app} bay={bay.id} view={app} />}
-      {tab === 'changes' && <ChangesView bay={bay} />}
+      {tab === 'changes' && <ChangesView key={bay.cwd} bay={bay} place={place} />}
       {tab === 'files' && (agent.worktree?.pending ? (
         <div className="empty"><Icon name="git-branch" /><p>{agent.worktree.busy ?? 'Your files will appear here when you send a message or open Terminal to create the separate copy.'}</p></div>
-      ) : <FilesView key={bay.cwd} bay={bay.id} root={bay.cwd} busy={agent.status.busy} />)}
+      ) : <FilesView key={bay.cwd} bay={bay.id} place={place} busy={agent.status.busy} />)}
     </aside>
   );
 }

@@ -204,7 +204,7 @@
   transition:
     background 0.15s ease,
     opacity 0.15s ease;
-  animation: riseIn 0.2s var(--ease-out) both;
+  animation: riseIn var(--enter) both;
 }
 
 .nts-card:hover,

@@ -165,6 +165,7 @@
   }
 
   .web-desktop .turn .msg-actions {
+    min-height: 36px;
     opacity: 1;
   }
 

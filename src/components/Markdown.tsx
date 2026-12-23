@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { splitBlocks } from '../lib/blocks';
@@ -72,7 +72,19 @@ export function CopyButton({ text }: { text: string }) {
 export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: string; maxHeight?: number }) {
   const growing = useContext(Growing);
   const ready = useHighlighter();
-  const html = useMemo(() => (growing || !ready ? null : highlight(code, lang)), [code, lang, growing, ready]);
+  const pre = useRef<HTMLPreElement>(null);
+  const [selected, setSelected] = useState(false);
+  // Replacing the plain text with highlighted spans would clear a selection made while streaming.
+  useEffect(() => {
+    if (!growing && ready && !selected) return;
+    const changed = () => {
+      const s = document.getSelection();
+      setSelected(!!s && !s.isCollapsed && !!pre.current?.contains(s.anchorNode));
+    };
+    document.addEventListener('selectionchange', changed);
+    return () => document.removeEventListener('selectionchange', changed);
+  }, [growing, ready, selected]);
+  const html = useMemo(() => (growing || !ready || selected ? null : highlight(code, lang)), [code, lang, growing, ready, selected]);
   const [wrap, setWrap] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 600px)').matches);
   return (
     <div className="codeblock">
@@ -84,7 +96,7 @@ export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: stri
         </button>
         <CopyButton text={code} />
       </div>
-      <pre className={`selectable hljs ${wrap ? 'wrap' : ''}`} style={maxHeight ? { maxHeight } : undefined}>
+      <pre ref={pre} className={`selectable hljs ${wrap ? 'wrap' : ''}`} style={maxHeight ? { maxHeight } : undefined}>
         {html != null ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{code}</code>}
       </pre>
     </div>
@@ -132,13 +144,18 @@ const Block = memo(function Block({ text, growing = false }: { text: string; gro
 /**
  * Markdown as the transcript shows it: GitHub-flavoured, with highlighted, copyable code. While
  * `streaming`, it renders block by block, so only the block being written renders again as text
- * arrives; once done it renders whole.
+ * arrives. Keep those same nodes on completion, including code scroll positions and selections.
+ * Reference definitions and footnotes can resolve across blocks and need a single final parse.
  */
 export const Markdown = memo(function Markdown({ text, className = '', streaming = false }: { text: string; className?: string; streaming?: boolean }) {
-  const blocks = useMemo(() => (streaming ? splitBlocks(text) : null), [text, streaming]);
+  const streamed = useRef(streaming);
+  const blocks = useMemo(() => {
+    if (streaming) streamed.current = true;
+    return streamed.current && (streaming || !/\]:/.test(text)) ? splitBlocks(text) : null;
+  }, [text, streaming]);
   return (
     <div className={`md selectable ${className}`}>
-      {blocks ? blocks.map((b, i) => <Block key={i} text={b} growing={i === blocks.length - 1} />) : <Block text={text} />}
+      {blocks ? blocks.map((b, i) => <Block key={i} text={b} growing={streaming && i === blocks.length - 1} />) : <Block text={text} />}
     </div>
   );
 });

@@ -1,4 +1,4 @@
-import { createContext, type RefObject, useEffect, useRef } from 'react';
+import { createContext } from 'react';
 
 export const MOBILE = '(max-width: 760px), (pointer: coarse)';
 export const ComposerKeyboard = createContext(false);
@@ -33,25 +33,6 @@ export function popupViewport() {
     return { top: v.offsetTop, bottom: v.offsetTop + v.height };
   }
   return { top: 0, bottom: window.innerHeight };
-}
-
-/** WebKit may scroll to an anchor before reporting the new chat size. That isn't a user scrolling up. */
-export function useChatResize(scroller: RefObject<HTMLElement | null>, following: RefObject<boolean>, enabled = true) {
-  const measured = useRef<{ width: number; height: number } | null>(null);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!enabled || !el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      measured.current = { width: el.clientWidth, height: el.clientHeight };
-      if (following.current) el.scrollTop = el.scrollHeight;
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [scroller, following, enabled]);
-  return (el: HTMLElement) => {
-    const last = measured.current;
-    return following.current && !!last && (last.width !== el.clientWidth || last.height !== el.clientHeight);
-  };
 }
 
 // WebKit 322083: a Home Screen app can retain the portrait status strip in

@@ -562,6 +562,9 @@ describe('turns that fade in', () => {
     const next = [...first, ...turn('second')];
     rerender(createElement(Transcript, { bay, items: next, visible: true }));
     expect(fresh()).toEqual([expect.stringContaining('second'), expect.stringContaining('answer to second')]);
+    rerender(createElement(Transcript, { bay, items: next, visible: false }));
+    rerender(createElement(Transcript, { bay, items: next, visible: true }));
+    expect(fresh()).toEqual([]);
     const history = [...next, ...Array.from({ length: 12 }, (_, i) => turn(`old ${i}`)).flat()];
     rerender(createElement(Transcript, { bay, items: history, visible: true }));
     expect(fresh()).toEqual([]);

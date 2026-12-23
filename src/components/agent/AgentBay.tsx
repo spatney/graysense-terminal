@@ -9,6 +9,7 @@ import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, showMenu } from '../ui';
 import { InBay } from './bay';
 import { Composer } from './Composer';
+import type { FilePosition } from './Dock';
 import { CopySetupNotice, Dock } from '../lazy';
 import { Hero } from './Hero';
 import { PromptDock } from './Prompts';
@@ -273,10 +274,12 @@ function CompareBar({ bay }: { bay: BayDto }) {
 
 export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visible: boolean; pane?: PaneMode }) {
   const items = useUi((s) => s.transcripts[bay.id]) ?? EMPTY;
+  const sending = useUi((s) => s.sending[bay.id]);
   const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
   const agent = bay.agent!;
   const { canvases, apps } = agent;
   const seen = useRef<Set<string> | null>(null);
+  const files = useRef<FilePosition | null>(null);
 
   // Only an interactive view takes the stage. A report stays available without interrupting chat or the current tab.
   useEffect(() => {
@@ -287,7 +290,9 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
     if (added) setDock(bay.id, { open: true, tab: added });
   }, [canvases, apps, bay.id]);
 
-  const empty = items.length === 0 && !agent.status.busy && !agent.handoff;
+  // Starting a blank session counts as busy, but it isn't a turn. Keep the same input when it becomes ready.
+  const startingBlank = agent.status.kind === 'booting' && !agent.resumable && !agent.turns && !agent.sentHistory.length;
+  const empty = items.length === 0 && !sending && !agent.handoff && (!agent.status.busy || startingBlank);
   return (
     <InBay.Provider value={bay.id}>
       <SessionHead bay={bay} pane={pane} />
@@ -303,14 +308,14 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
           <Hero bay={bay} />
         ) : (
           <div className="chat">
-            <Transcript bay={bay} items={items} visible={visible} />
+            <Transcript bay={bay} items={items} visible={visible} sending={sending} />
             <PromptDock bay={bay.id} items={items} cwd={bay.cwd || null} />
-            <Composer bay={bay} />
+            <Composer bay={bay} autoFocus={!!sending && visible} />
           </div>
         )}
         {dockOpen && (
           <Suspense fallback={null}>
-            <Dock bay={bay} />
+            <Dock bay={bay} files={files} />
           </Suspense>
         )}
       </div>

@@ -27,17 +27,21 @@ function greeting(): string {
 function WorkingFolderChoice({ bay }: { bay: BayDto }) {
   const a = bay.agent!;
   const pending = a.worktree?.pending ? a.worktree : null;
-  const [repo, setRepo] = useState<string | null>(null);
-  const check = !a.worktree && !a.deferred && !a.resumable && !a.turns && !a.overlap ? bay.cwd : null;
+  const [checkedRepo, setCheckedRepo] = useState<string | null>(null);
+  const folder = !a.worktree && !a.deferred && !a.resumable && !a.turns ? bay.cwd : null;
+  const inRepo = a.inRepo ?? a.overlap?.worktree;
+  // Restored folders and older hosts may not have checked yet.
+  const check = inRepo == null ? folder : null;
   useEffect(() => {
     if (!check) return;
     let live = true;
     void act<boolean>({ type: 'inRepo', path: check }).then((yes) => {
-      if (live) setRepo(yes ? check : null);
+      if (live) setCheckedRepo(yes ? check : null);
     });
     return () => { live = false; };
   }, [check]);
-  if (!pending && (a.worktree || (!a.overlap?.worktree && (!check || repo !== check)))) return null;
+  const canCopy = folder && (inRepo ?? (checkedRepo === folder));
+  if (!pending && !canCopy) return null;
   return (
     <fieldset className="copy-choice" disabled={!!pending?.busy}>
       <legend>Where should this agent work?</legend>
@@ -61,6 +65,7 @@ function WorkingFolderChoice({ bay }: { bay: BayDto }) {
 
 /** An empty session, or the home screen when `bay` is null. */
 export function Hero({ bay }: { bay: BayDto | null }) {
+  const starting = useUi((s) => !bay && s.sending[0]);
   const root = useUi((s) => s.app?.sessionsRoot);
   const home = useUi((s) => s.app?.home);
   const defaultDir = useUi((s) => s.app?.defaultDir);
@@ -102,6 +107,7 @@ export function Hero({ bay }: { bay: BayDto | null }) {
           </div>
           <h1>What shall we build?</h1>
         </header>
+        {starting && <div className="turn turn--user sending" role="status"><div className="user-bubble">{starting.text}</div>Sending…</div>}
         <Composer
           bay={bay}
           autoFocus

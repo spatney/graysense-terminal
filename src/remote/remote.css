@@ -750,6 +750,7 @@ body:has(.web-desktop) #root {
 
 .remote-copy {
   display: flex;
+  min-height: 28px;
   align-items: center;
   gap: 6px;
   margin-top: -6px;

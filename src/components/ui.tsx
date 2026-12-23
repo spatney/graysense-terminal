@@ -80,7 +80,19 @@ export function Tooltips() {
     const w = ref.current.offsetWidth;
     const h = ref.current.offsetHeight;
     const left = Math.min(Math.max(6, tip.x - w / 2), window.innerWidth - w - 6);
-    setPos({ left, top: tip.below ? tip.y : tip.y - h });
+    setPos({ left, top: Math.max(6, Math.min(tip.below ? tip.y : tip.y - h, window.innerHeight - h - 6)) });
+  }, [tip]);
+  useEffect(() => {
+    const el = target.current;
+    if (!tip || !el?.hasAttribute('data-live-tip')) return;
+    const update = () => {
+      const text = el.getAttribute('data-tip');
+      if (text && text !== tip.text) setTip({ ...tip, text });
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(el, { attributes: true, attributeFilter: ['data-tip'] });
+    update();
+    return () => observer.disconnect();
   }, [tip]);
   if (!tip) return null;
   return createPortal(
@@ -539,10 +551,11 @@ export function useMedia(query: string | null): boolean {
 }
 
 /** Grow a textarea with its content, up to `max` pixels (re-measured when its width changes). */
-export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string, max = 320) {
+export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string | null, max = 320) {
+  const manual = value !== null;
   const fit = () => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !manual) return;
     // Measure without a scrollbar, then let the browser handle shorter CSS limits in split panes.
     el.style.overflowY = 'hidden';
     el.style.height = '0px';
@@ -552,7 +565,7 @@ export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, va
   useLayoutEffect(fit, [ref, value, max]);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !manual) return;
     let width = el.offsetWidth;
     let frame = 0;
     const ro = new ResizeObserver(() => {
@@ -568,7 +581,7 @@ export function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, va
       cancelAnimationFrame(frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, max]);
+  }, [ref, max, manual]);
 }
 
 /** Copy text and say so. */

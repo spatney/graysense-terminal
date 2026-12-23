@@ -29,10 +29,15 @@ export const ProjectCopies = lazy(() => load.copies().then((m) => ({ default: m.
 
 /** Load the rest of the app while nothing else is going on. */
 export function preloadRest() {
-  const preload = () => {
-    for (const l of Object.values(load)) void l().catch(() => {});
-    void loadHighlighter();
+  const queue = [load.terminal, load.dock, loadHighlighter, load.missions, load.memory, load.customize, load.settings, load.worktree, load.copySetup, load.copies];
+  const next = () => {
+    const chunk = queue.shift();
+    if (!chunk) return;
+    const preload = () => {
+      void chunk().catch((error) => console.warn('Could not preload a view', error)).then(next);
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(preload, { timeout: 4000 });
+    else window.setTimeout(preload, 150);
   };
-  if (window.requestIdleCallback) window.requestIdleCallback(preload, { timeout: 4000 });
-  else window.setTimeout(preload, 500);
+  next();
 }

@@ -1,8 +1,9 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { duration, human, plural } from '../../lib/format';
 import type { AgentDto, ItemDto, NoticeItem, StatusDto } from '../../lib/types';
 import { Icon } from '../Icon';
 import { CopyButton, Markdown } from '../Markdown';
+import { ReadingHistory } from './scroll';
 import { type Part, stepRow, type ToolRow, type Work } from './turns';
 
 /** The step a find is on: its work log opens, and so does the step when the match is inside it. */
@@ -190,26 +191,56 @@ function WaitingStep({ part, onPrompt }: { part: Part<ToolRow>; onPrompt: (i: nu
 
 interface WorkLogProps<T extends ToolRow> {
   turn: Work<T>;
+  latestAnswer?: boolean;
   agent?: Activity | null;
   toolDetail: (tool: T) => ReactNode;
   onPrompt?: (i: number) => void;
   showThinking?: boolean;
 }
 
-export function WorkLog<T extends ToolRow>({ turn, agent, toolDetail, onPrompt, showThinking }: WorkLogProps<T>) {
+export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDetail, onPrompt, showThinking }: WorkLogProps<T>) {
   const now = useNow(turn.live);
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const [all, setAll] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(turn.live);
+  const [first, setFirst] = useState<number | null>(null);
   const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note' || p.t === 'prompt');
+  const start = turn.live || autoOpen ? Math.max(0, steps.length - 8) : 0;
+  const body = useRef<HTMLDivElement>(null);
+  const reading = useContext(ReadingHistory);
+  const [hovered, setHovered] = useState(false);
+  // On a short page there isn't enough scroll to absorb a fold. Leave the log in place
+  // until the next turn instead of pulling the answer up as the reader reaches it.
+  useLayoutEffect(() => {
+    if (turn.live) {
+      setAutoOpen(true);
+      return;
+    }
+    if (!autoOpen || hovered || userOpen != null) return;
+    const log = body.current?.parentElement;
+    const pane = log?.closest('.chat-scroll');
+    if (latestAnswer && log && pane?.clientHeight && pane.scrollHeight - pane.clientHeight < log.offsetHeight) return;
+    setAutoOpen(false);
+  }, [turn.live, autoOpen, userOpen, hovered, latestAnswer]);
+  // Don't fold a live log away under a reader, or drop the step they're inspecting from the window.
+  const keepOpen = () => {
+    setUserOpen(true);
+    setFirst((i) => i ?? start);
+  };
+  useEffect(() => {
+    if (!reading || !turn.live || !body.current) return;
+    const log = body.current.getBoundingClientRect();
+    const pane = body.current.closest('.chat-scroll')?.getBoundingClientRect();
+    if (pane && log.bottom > pane.top && log.top < pane.bottom) keepOpen();
+  }, [reading, turn.live]);
   const found = useContext(FindReveal);
   const revealed = found != null && steps.some((p) => p.i === found.i);
   useEffect(() => {
     if (!revealed) return;
     setUserOpen(true);
-    setAll(true);
+    setFirst(0);
   }, [revealed]);
-  if (!steps.length && !turn.live) return null;
-  const open = revealed || (userOpen ?? turn.live);
+  if (!steps.length && (!turn.live || latestAnswer)) return null;
+  const open = revealed || (userOpen ?? autoOpen);
   const tools = steps.map((p) => p.item).filter((it): it is T => it.type === 'tool');
   const startedAt = tools.length ? Math.min(...tools.map((t) => t.started)) : null;
   const endedAt = tools.length ? Math.max(...tools.map((t) => t.started + (t.elapsed ?? 0) * 1000)) : null;
@@ -228,16 +259,15 @@ export function WorkLog<T extends ToolRow>({ turn, agent, toolDetail, onPrompt, 
         ? `Worked for ${duration(endedAt - startedAt)}`
         : 'Worked';
   const n = steps.filter((p) => p.t === 'step').length;
-  const LIMIT = 8;
-  const shown = open && !all && !revealed && turn.live && steps.length > LIMIT ? steps.slice(-LIMIT) : steps;
+  const shown = open && !revealed && (first ?? start) > 0 ? steps.slice(first ?? start) : steps;
   return (
     <div className={`worklog ${turn.live ? 'live' : ''} ${open ? 'open' : ''}`}>
       <button type="button" className="worklog-head" onClick={() => setUserOpen(!open)} aria-expanded={open}>
         {waiting ? <Icon name="debug-pause" className="worklog-wait" /> : turn.live ? <span className="spinner sm" /> : <Icon name="pass" />}
         <span className={`worklog-title ${turn.live && !waiting ? 'shimmer' : ''}`}>{title}</span>
         {turn.live && agent?.busySince && <span className="live-time">{duration(Math.max(0, now - agent.busySince))}</span>}
-        {n > 0 && <span className="worklog-count">{plural(n, 'step')}</span>}
-        {turn.tokens > 0 && <span className="worklog-count" data-tip="Tokens its model calls used, in and out">{human(turn.tokens)} tokens</span>}
+        {(n > 0 || turn.live) && <span className="worklog-count">{n > 0 ? plural(n, 'step') : null}</span>}
+        {(turn.tokens > 0 || turn.live) && <span className="worklog-count" data-tip="Tokens its model calls used, in and out">{turn.tokens > 0 ? `${human(turn.tokens)} tokens` : null}</span>}
         {!turn.live && (
           <span className="worklog-kinds">
             {kinds(steps).map((k) => (
@@ -251,9 +281,10 @@ export function WorkLog<T extends ToolRow>({ turn, agent, toolDetail, onPrompt, 
         {steps.length > 0 && <Icon name="chevron-right" className="worklog-caret" />}
       </button>
       {open && steps.length > 0 && (
-        <div className="worklog-body">
+        <div className="worklog-body" ref={body} onPointerDownCapture={keepOpen} onFocusCapture={keepOpen} onClickCapture={keepOpen}
+          onMouseEnter={() => turn.live && setHovered(true)} onMouseLeave={() => setHovered(false)}>
           {shown.length < steps.length && (
-            <button type="button" className="worklog-earlier" onClick={() => setAll(true)}>
+            <button type="button" className="worklog-earlier" onClick={() => setFirst(0)}>
               Show {plural(steps.length - shown.length, 'earlier step')}
             </button>
           )}

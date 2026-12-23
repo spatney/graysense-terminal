@@ -6,10 +6,9 @@ import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
-import { web } from '../../lib/platform';
-import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, setDock, useUi } from '../../lib/store';
+import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, type Sending, setDock, useUi } from '../../lib/store';
 import type { AgentDto, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
-import { appPoint, useChatResize } from '../../remote/viewport';
+import { appPoint } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
@@ -18,6 +17,7 @@ import { filesChanged, missingFrom, shownPath } from './diff';
 import { DiffView } from './DiffView';
 import { FilesChanged } from './FilesChanged';
 import { findHits, matcher, paint, rangesIn, reveal } from './find';
+import { ReadingHistory, useChatScroll } from './scroll';
 import { type AgentTurn, group } from './turns';
 import { FindReveal, Notice, Well, WorkLog } from './WorkLog';
 
@@ -290,8 +290,8 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
   );
   // Prompts waiting for you show above the message box (PromptDock); the work log marks where they came.
   return (
-    <div className={`turn${last ? ' turn--last' : ''}${fresh ? ' turn--new' : ''}`}>
-      <WorkLog turn={turn} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)} />
+    <div className={`turn${last ? ' turn--last' : ''}${turn.live ? ' turn--live' : ''}${fresh ? ' turn--new' : ''}`}>
+      <WorkLog turn={turn} latestAnswer={!!answer && (turn.live || last)} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)} />
       {answer && (
         <div className="answer" data-find={answer.i}>
           <Answer text={answer.item.text} done={answer.item.done} />
@@ -306,7 +306,7 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
       {memories.map((p) => (
         <MemoryChip key={p.i} bay={bayId} i={p.i} item={p.item as MemoryItem | RecallItem} />
       ))}
-      {(answer?.item.done || retry !== null) && (
+      {(answer || retry !== null) && (
         <div className="msg-actions">
           {answer?.item.done && (
             <>
@@ -563,10 +563,12 @@ const BURST = 20;
  * at once (a resumed session's history) or taken back (undo) moves it, so only turns that come as
  * you watch fade in.
  */
-function useFreshFrom(len: number): number {
+function useFreshFrom(len: number, visible: boolean): number {
   const from = useRef(len);
   const last = useRef(len);
-  if (len - last.current > BURST || len < last.current) from.current = len;
+  // Hidden activities restart CSS animations when shown. Existing turns must not enter again.
+  useLayoutEffect(() => () => { from.current = last.current; }, []);
+  if (!visible || len - last.current > BURST || len < last.current) from.current = len;
   last.current = len;
   return from.current;
 }
@@ -645,21 +647,18 @@ function QuoteSelection({ bay, scroller }: { bay: number; scroller: React.RefObj
   );
 }
 
-export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDto[]; visible: boolean }) {
+export function Transcript({ bay, items, visible, sending }: { bay: BayDto; items: ItemDto[]; visible: boolean; sending?: Sending }) {
   const agent = bay.agent!;
   const showReasoning = useUi((s) => s.settings?.show_reasoning ?? true);
   // A long conversation's earlier items stay in the core until asked for.
   const from = useUi((s) => s.transcriptFrom[bay.id] ?? 0);
-  const live = agent.status.busy || agent.status.attention || agent.status.kind === 'booting';
+  const live = agent.status.kind === 'booting' ? !!items.length || !sending : agent.status.busy || agent.status.attention;
   const blocks = useMemo(() => group(items, live, showReasoning), [items, live, showReasoning]);
-  const since = useFreshFrom(items.length);
+  const since = useFreshFrom(items.length, visible);
   const [limit, setLimit] = useState(PAGE);
-  const scroller = useRef<HTMLDivElement>(null);
-  const feed = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const resizing = useChatResize(scroller, stick, web);
-  const saved = useRef(0);
-  const [away, setAway] = useState(false);
+  const tail = items.at(-1);
+  const change = tail?.type === 'assistant' || tail?.type === 'reasoning' ? `${tail.text.length}:${tail.done}` : tail?.type === 'tool' ? tail.state : '';
+  const { scroller, feed, onScroll, away, unread, latest, pause } = useChatScroll(`${items.length}:${change}:${agent.queued.length}:${live}`, visible);
 
   // Find: every match in the conversation; the one it's on (from the latest, at first) is shown.
   const [find, setFind] = useState<string | null>(null);
@@ -727,7 +726,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
         if (host && shownAt.current !== key) {
           shownAt.current = key;
           if (sc.contains(host)) {
-            stick.current = false;
+            pause();
             reveal(now ?? host, sc);
           } else {
             // A waiting prompt, above the message box: bring the match into view within it (down a long diff, say).
@@ -739,7 +738,7 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
       paint(bay.id, all, now);
     });
     return () => cancelAnimationFrame(frame);
-  }, [find, hits, hit, lim, visible, nudge, bay.id]);
+  }, [find, hits, hit, lim, visible, nudge, bay.id, pause]);
 
   useEffect(() => () => paint(bay.id, null), [bay.id]);
 
@@ -755,52 +754,13 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
     focusComposer(bay.id);
   };
 
-  const toBottom = () => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-
-  useLayoutEffect(() => {
-    if (stick.current) toBottom();
-  }, [blocks]);
-
   useEffect(() => {
-    const el = feed.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      if (stick.current) toBottom();
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const latest = (e: Event) => {
-      if ((e as CustomEvent).detail !== bay.id) return;
-      stick.current = true;
-      setAway(false);
-      requestAnimationFrame(toBottom);
+    const jump = (e: Event) => {
+      if ((e as CustomEvent).detail === bay.id) latest();
     };
-    window.addEventListener('gs-chat-latest', latest);
-    return () => window.removeEventListener('gs-chat-latest', latest);
-  }, [bay.id]);
-
-  useLayoutEffect(() => {
-    if (!visible) return;
-    const el = scroller.current;
-    if (!el) return;
-    if (stick.current) toBottom();
-    else el.scrollTop = saved.current;
-  }, [visible]);
-
-  const onScroll = () => {
-    const el = scroller.current;
-    if (!el || !visible || resizing(el)) return;
-    saved.current = el.scrollTop;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-    stick.current = atBottom;
-    setAway(!atBottom);
-  };
+    window.addEventListener('gs-chat-latest', jump);
+    return () => window.removeEventListener('gs-chat-latest', jump);
+  }, [bay.id, latest]);
 
   const shown = blocks.length > lim ? blocks.slice(blocks.length - lim) : blocks;
   const title = bay.title;
@@ -865,43 +825,43 @@ export function Transcript({ bay, items, visible }: { bay: BayDto; items: ItemDt
                 Show earlier messages
               </button>
             )}
-            <FindReveal.Provider value={revealed}>
-              {shown.map((b) =>
-                b.kind === 'user' ? (
-                  <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} fresh={b.i >= since} />
-                ) : (
-                  <AgentTurnView
-                    key={b.key}
-                    bayId={bay.id}
-                    turn={b}
-                    agent={b.live ? agent : null}
-                    sessionId={agent.sessionId}
-                    sessionTitle={title}
-                    cwd={cwd}
-                    retry={b === lastBlock ? retryAt : null}
-                    last={b === lastBlock && !b.live}
-                    fresh={Number(b.key.slice(1)) >= since}
-                  />
-                ),
-              )}
-            </FindReveal.Provider>
+            <ReadingHistory.Provider value={away}>
+              <FindReveal.Provider value={revealed}>
+                {shown.map((b) =>
+                  b.kind === 'user' ? (
+                    <UserTurnView key={b.key} bayId={bay.id} i={b.i} it={b.item} canRewind={agent.canRewind} sessionId={agent.sessionId} sessionTitle={title} fresh={b.i >= since} />
+                  ) : (
+                    <AgentTurnView
+                      key={b.key}
+                      bayId={bay.id}
+                      turn={b}
+                      agent={b.live ? agent : null}
+                      sessionId={agent.sessionId}
+                      sessionTitle={title}
+                      cwd={cwd}
+                      retry={b === lastBlock ? retryAt : null}
+                      last={b === lastBlock && !b.live}
+                      fresh={Number(b.key.slice(1)) >= since}
+                    />
+                  ),
+                )}
+              </FindReveal.Provider>
+            </ReadingHistory.Provider>
             {agent.queued.map((m, i) => (
               <QueuedTurnView key={`queued-${i}`} bayId={bay.id} m={m} />
             ))}
+            {sending && (
+              <div className="turn turn--user sending" role="status">
+                <UserMessage text={sending.text} files={sending.files} />
+                <span className="msg-actions">Sending…</span>
+              </div>
+            )}
             {agent.handoff && !agent.status.busy && <HandoffCard bayId={bay.id} handoff={agent.handoff} />}
           </div>
         </div>
         {away && (
-          <button
-            type="button"
-            className="jump-latest"
-            onClick={() => {
-              stick.current = true;
-              setAway(false);
-              toBottom();
-            }}
-          >
-            <Icon name="arrow-down" /> Jump to latest
+          <button type="button" className="jump-latest" onClick={latest}>
+            <Icon name="arrow-down" /> {unread ? 'New activity' : 'Jump to latest'}
           </button>
         )}
       </div>

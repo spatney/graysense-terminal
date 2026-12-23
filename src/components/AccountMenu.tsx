@@ -205,11 +205,14 @@ function PerfHud({ stats, cpu }: { stats: StatsDto; cpu: number[] }) {
     `CPU ${stats.cpu.toFixed(0)}% · memory ${bytes(stats.memUsed)} of ${bytes(stats.memTotal)} · Graysense ${bytes(stats.appMem)}`,
     `Core: ${rate.toFixed(1)} updates/s, ${bytes(Math.round(stats.uiBytes / secs))}/s · slowest update ${stats.flushMaxMs.toFixed(1)} ms · busy for up to ${stats.lockMaxMs.toFixed(0)} ms at a time`,
     page ? `Page: slowest update applied in ${page.applyMax.toFixed(1)} ms · ${plural(page.longTasks, 'long task')} (${page.longMs.toFixed(0)} ms) · ${plural(page.slowFrames, 'late frame')}` : null,
+    page?.cadence ? `Frames: ${page.cadence.onTime}% on time at ~${page.cadence.hz} Hz · ${page.cadence.missed} missed` : null,
+    page?.inputMax != null ? `Input to next frame: up to ${page.inputMax.toFixed(1)} ms` : null,
+    page?.shifts != null ? `Layout: ${plural(page.shifts, 'unexpected shift')} · score ${page.shiftScore.toFixed(3)}` : null,
   ]
     .filter(Boolean)
     .join('\n');
   return (
-    <div className={`sb-perf${slow ? ' warn' : ''}`} data-tip={tip}>
+    <div className={`sb-perf${slow ? ' warn' : ''}`} data-tip={tip} data-live-tip="" aria-description={tip}>
       <Spark values={cpu} />
       <span>CPU {stats.cpu.toFixed(0)}%</span>
       <span>{bytes(stats.appMem)}</span>

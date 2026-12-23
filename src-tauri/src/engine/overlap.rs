@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::dto::OverlapDto;
 use super::{BayKind, Core, plural};
-use crate::agent::{AgentView, BayId, Level, Overlap, Status};
+use crate::agent::{AgentView, BayId, FolderCheck, Level, Status};
 use crate::memory::project_key;
 use crate::sessions;
 use crate::util::canonical;
@@ -87,9 +87,10 @@ impl Core {
         busiest_first(&mut with);
         let repo = worktree::in_repo(&cwd);
         let text = describe(&with, repo);
-        let overlap = (!with.is_empty()).then(|| Overlap { with: with.iter().map(|o| o.bay).collect(), repo });
+        // The home screen needs the repository result on its first frame even without an overlap.
+        let check = FolderCheck { others: with.iter().map(|o| o.bay).collect(), repo };
         if let Some(v) = self.agent_mut(bay) {
-            v.overlap = overlap;
+            v.folder_check = Some(check);
         }
         if started && let Some(text) = text {
             self.toast(Level::Warn, text);
@@ -99,10 +100,10 @@ impl Core {
     /// What the home screen of the agent `v` says about others changing files where it works: those
     /// still at it, until it has had a message.
     pub(super) fn overlap_dto(&self, v: &AgentView) -> Option<OverlapDto> {
-        let o = v.overlap.as_ref().filter(|_| !v.has_history && !v.deferred && v.worktree_from.is_none())?;
-        let mut with: Vec<&AgentView> = o.with.iter().filter_map(|b| self.agent(*b)).filter(|a| changing(a)).collect();
+        let check = v.folder_check.as_ref().filter(|c| !c.others.is_empty() && !v.has_history && !v.deferred && v.worktree_from.is_none())?;
+        let mut with: Vec<&AgentView> = check.others.iter().filter_map(|b| self.agent(*b)).filter(|a| changing(a)).collect();
         busiest_first(&mut with);
-        Some(OverlapDto { text: describe(&with, o.repo)?, worktree: o.repo })
+        Some(OverlapDto { text: describe(&with, check.repo)?, worktree: check.repo })
     }
 }
 

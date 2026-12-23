@@ -64,6 +64,7 @@ it('opens the same in-app file from the folder and a relative change reported by
   const path = `${dir}\\example.ts`;
   vi.mocked(listDir)
     .mockResolvedValueOnce([{ name: 'src', path: dir, isDir: true, size: 0, modified: 0 }])
+    .mockResolvedValueOnce([{ name: 'example.ts', path, isDir: false, size: 20, modified: 0 }])
     .mockResolvedValueOnce([{ name: 'example.ts', path, isDir: false, size: 20, modified: 0 }]);
   useUi.setState({ bays: [b] });
   render(<AgentBay visible bay={b} />);
@@ -71,10 +72,19 @@ it('opens the same in-app file from the folder and a relative change reported by
   fireEvent.click(await screen.findByText('src'));
   fireEvent.click(await screen.findByText('example.ts'));
   expect(useUi.getState().overlay).toMatchObject({ kind: 'file', bay: b.id, path });
+  fireEvent.scroll(screen.getByText('example.ts').closest('.dock-body')!, { target: { scrollTop: 45 } });
   useUi.setState({ overlay: null });
   fireEvent.click(screen.getByRole('tab', { name: 'Changes 1' }));
   fireEvent.click(screen.getByText('example.ts'));
   expect(useUi.getState().overlay).toMatchObject({ kind: 'file', bay: b.id, path });
+  useUi.setState({ overlay: null });
+  fireEvent.click(screen.getByRole('button', { name: 'Hide panel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Files, changes and canvases' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+  const file = await screen.findByText('example.ts');
+  expect(listDir).toHaveBeenLastCalledWith(dir);
+  expect(file.closest('button')?.getAttribute('aria-current')).toBe('true');
+  expect(file.closest('.dock-body')?.scrollTop).toBe(45);
   useUi.setState({ bays: [], overlay: null });
 });
 

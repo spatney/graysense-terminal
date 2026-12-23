@@ -3,9 +3,10 @@ import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, changeFolder, completePath, newSession, pickFiles, savePastedImage } from '../../lib/api';
 import { focusComposer, useUi } from '../../lib/store';
-import type { BayDto, DirEntry } from '../../lib/types';
+import type { AgentDto, BayDto, DirEntry } from '../../lib/types';
 import { ComposerKeyboard } from '../../remote/viewport';
 import { showMenu } from '../ui';
+import { AgentBay } from './AgentBay';
 import { Composer } from './Composer';
 
 const browser = vi.hoisted(() => ({ web: false, upload: vi.fn() }));
@@ -14,6 +15,7 @@ vi.mock('../../lib/api', () => ({
   act: vi.fn(),
   changeFolder: vi.fn(),
   completePath: vi.fn(),
+  learnsIn: () => true,
   newSession: vi.fn(),
   newShell: vi.fn(),
   pickFiles: vi.fn(),
@@ -58,10 +60,85 @@ beforeEach(() => {
   vi.mocked(act).mockResolvedValue(null);
   vi.mocked(completePath).mockResolvedValue([]);
   vi.mocked(newSession).mockResolvedValue(2);
-  useUi.setState({ drafts: {}, app: null, focusTick: {}, toasts: [] });
+  useUi.setState({ drafts: {}, sending: {}, bays: [], app: null, focusTick: {}, toasts: [] });
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(cleanup);
+
+describe('starting a session in a folder', () => {
+  const starting: AgentDto = {
+    ...bay.agent!, sessionId: null, resumable: false, inRepo: true,
+    status: { kind: 'booting', label: 'Starting', detail: null, busy: true, attention: false },
+  };
+  const view = (agent: AgentDto) => <AgentBay visible bay={{ ...bay, agent }} />;
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    useUi.setState({ transcripts: {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the centered composer and Git choices immediately and keeps the same input when ready', async () => {
+    const { rerender } = render(view(starting));
+    const box = screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' });
+    const hint = box.placeholder;
+    expect(box.closest('.chat.fresh')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: /In a separate copy/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    type('Check the build');
+    box.setSelectionRange(6, 9);
+
+    rerender(view({ ...starting, sessionId: 'new', status: { ...starting.status, kind: 'idle', label: 'Ready', busy: false } }));
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect([box.placeholder, box.selectionStart, box.selectionEnd]).toEqual([hint, 6, 9]);
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('switches to the transcript when the first message is sent before startup finishes', async () => {
+    render(view({ ...starting, inRepo: false }));
+    expect(screen.queryByRole('radio')).toBeNull();
+    type('Check the build');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'send', bay: 1, text: 'Check the build', queue: false }));
+    reactAct(() => useUi.setState({ transcripts: { 1: [{ type: 'user', text: 'Check the build', files: [] }] } }));
+    expect(screen.getByText('Check the build')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
+  it('does not show the welcome screen while loading an existing conversation', () => {
+    render(view({ ...starting, sessionId: 'existing', resumable: true }));
+    expect(screen.getByRole('combobox', { name: 'Message' }).closest('.chat.fresh')).toBeNull();
+  });
+
+  it('previews a slow send without adding transcript items and hands off to exactly one echo', async () => {
+    let finish!: () => void;
+    vi.mocked(act).mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(null); }));
+    useUi.setState({ bays: [{ ...bay, agent: starting }] });
+    render(view(starting));
+    fireEvent.keyDown(type('First message'), { key: 'Enter' });
+    expect(screen.getByText('First message')).toBeTruthy();
+    expect(useUi.getState().transcripts[1]).toBeUndefined();
+    const next = type('Next draft');
+    reactAct(() => useUi.setState({ transcripts: { 1: [{ type: 'user', text: 'First message', files: [] }] } }));
+    expect(screen.getAllByText('First message')).toHaveLength(1);
+    await reactAct(async () => finish());
+    expect(next.value).toBe('Next draft');
+    expect(useUi.getState().sending[1]).toBeUndefined();
+  });
+
+  it('returns a rejected message without losing a newer draft', async () => {
+    let reject!: () => void;
+    vi.mocked(act).mockImplementationOnce(() => new Promise((resolve) => { reject = () => resolve(undefined); }));
+    useUi.setState({ bays: [{ ...bay, agent: starting }] });
+    render(view(starting));
+    fireEvent.keyDown(type('Original'), { key: 'Enter' });
+    type('New idea');
+    await reactAct(async () => reject());
+    expect(screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' }).value).toBe('Original\n\nNew idea');
+    expect(useUi.getState().sending[1]).toBeUndefined();
+  });
+});
 
 describe('composer file completion', () => {
   it('selects with the keyboard without sending, then attaches the file before sending', async () => {

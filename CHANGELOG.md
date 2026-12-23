@@ -3,6 +3,23 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.16.0 — 2026-12-23
+
+- **Start typing right away.** A new folder session opens with the message box
+  centered and the Git folder choices already in place. Messages appear as you
+  send them, including over Remote. If sending fails, you get your text back.
+- **Keep your place in a reply.** Scroll up even a little to pause following.
+  **New activity** takes you back to the latest reply. Finished sections and
+  code blocks stay in place, and work logs stay open while you inspect them.
+- **Pick up where you left off.** Return to your draft cursor, the folder you
+  were browsing and the last file you selected in Files or Changes.
+- **Smoother resizing.** Drag the sidebar, Files panel or terminal divider.
+  Double-click to reset it, or focus it and use the arrow keys and Home.
+- **Quieter startup and live updates.** Background views load one at a time,
+  quick operations skip the spinner, and changing model and usage labels have
+  room to grow. Turn on **Settings > Appearance > System stats** and hover over
+  the stats to see input latency, frame timing and unexpected layout shifts.
+
 ## 0.15.2 — 2026-12-22
 
 - **Reconnect on refresh.** If your PC is still sharing, refreshing the same
