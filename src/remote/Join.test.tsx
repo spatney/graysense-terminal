@@ -4,16 +4,16 @@ import { base, type Account } from './Account';
 import { Join } from './Join';
 import { newLink } from './pairing';
 import { joinRelay } from './relay';
-import { rememberShare, resumeShare } from './tab';
+import { rememberShare, resumeShare, takeLink } from './tab';
 
-vi.mock('./Account', () => ({ base: 'https://demo-graysense.web.app/' }));
+vi.mock('./Account', () => ({ base: `${location.origin}/` }));
 vi.mock('firebase/auth', () => ({ beforeAuthStateChanged: () => vi.fn() }));
 vi.mock('./relay', () => ({ joinRelay: vi.fn() }));
 
 const join = vi.mocked(joinRelay);
 const paused = { kind: 'app', epoch: 'paused', state: null } as const;
 
-function open(initial = '', uid = 'owner') {
+function open(initial = takeLink(), uid = 'owner') {
   const client = { close: vi.fn(), send: vi.fn() };
   join.mockReturnValue(client);
   const account = { user: { uid } } as Account;
@@ -26,6 +26,7 @@ function open(initial = '', uid = 'owner') {
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+  history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -58,12 +59,16 @@ it('keeps manual pairing available if the web app cannot use the camera', async 
 });
 
 it('resumes only after a successful pairing, opens a fresh peer on refresh and forgets on disconnect', async () => {
-  const first = open(newLink(base));
+  const link = newLink(base);
+  history.replaceState(null, '', link);
+  const first = open();
+  expect(location.hash).toBe('');
   expect(join).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
   await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
   expect(resumeShare(base, 'owner')).toBe('');
   act(() => join.mock.calls[0][3](paused));
+  expect(JSON.stringify(history.state)).not.toContain(link.split('.').at(-1));
   act(() => window.dispatchEvent(new Event('pagehide')));
   expect(first.client.close).toHaveBeenCalled();
   first.unmount();
@@ -75,6 +80,41 @@ it('resumes only after a successful pairing, opens a fresh peer on refresh and f
   expect(refreshed.client.send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Disconnect'));
   expect(resumeShare(base, 'owner')).toBe('');
+});
+
+it('rejoins a pasted link when a phone drops the connection before refresh and reports a normal navigation', async () => {
+  vi.stubGlobal('performance', { now: performance.now.bind(performance), getEntriesByType: () => [{ type: 'navigate' }] });
+  const first = open();
+  fireEvent.change(screen.getByLabelText('Private link'), { target: { value: newLink(base) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+  act(() => join.mock.calls[0][3](paused));
+  act(() => join.mock.calls[0][4]('Connection lost.', true));
+  first.unmount();
+
+  const refreshed = open();
+  expect(screen.getByText('Reconnecting…')).toBeTruthy();
+  expect(screen.queryByLabelText('Private link')).toBeNull();
+  await waitFor(() => expect(join).toHaveBeenCalledTimes(2));
+  expect(join.mock.calls[1][2].room).toBe(join.mock.calls[0][2].room);
+  expect(refreshed.client.send).not.toHaveBeenCalled();
+  act(() => join.mock.calls[1][4]('Connection lost.', true));
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+  expect(resumeShare(base, 'owner')).toBe('');
+});
+
+it('does not resume a copied tab’s storage or auto-connect a replacement private link', () => {
+  rememberShare(base, 'owner', newLink(base));
+  history.replaceState(null, '', '/');
+  const fresh = open();
+  expect(screen.getByLabelText<HTMLInputElement>('Private link').value).toBe('');
+  fresh.unmount();
+  rememberShare(base, 'owner', newLink(base));
+  history.replaceState(history.state, '', newLink(base));
+  open();
+  expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
+  expect(resumeShare(base, 'owner')).toBe('');
+  expect(join).not.toHaveBeenCalled();
 });
 
 it('does not auto-connect a new link or restore a different account’s pairing', () => {

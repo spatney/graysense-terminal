@@ -35,10 +35,11 @@ export function Join({ account, initial = '', onActive, desktop }: {
     if (!connecting) return;
     let live = true;
     let paired = false;
-    const end = (reason: string, unloading = false) => {
+    const end = (reason: string, keepPairing = false) => {
       if (!live) return;
       live = false;
-      if (desktop && !unloading) forgetShare();
+      // Mobile browsers can drop the connection before pagehide during a refresh.
+      if (desktop && !keepPairing) forgetShare();
       active.current?.close();
       setScreen(undefined);
       setError(reason);
@@ -114,7 +115,11 @@ export function Join({ account, initial = '', onActive, desktop }: {
           <p>{desktop ? 'Only connect to a PC you trust. This tab reconnects on refresh until you disconnect or sharing ends.' : 'Use the same Google account on both devices. Only connect to a PC you trust.'}</p>
           <div className={`remote-ready${error ? ' retry' : ''}`} role="status">
             <Icon name={error ? 'link' : 'pass-filled'} /> {error ? 'Private link' : 'Private link ready'}
-            {!connecting && <button type="button" className="btn sm ghost" onClick={() => { setLink(''); setError(''); }}>Change</button>}
+            {!connecting && <button type="button" className="btn sm ghost" onClick={() => {
+              if (desktop) forgetShare();
+              setLink('');
+              setError('');
+            }}>Change</button>}
           </div>
         </>
       ) : (

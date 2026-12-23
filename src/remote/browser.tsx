@@ -10,18 +10,8 @@ import '../styles/chat.css';
 import { Icon } from '../components/Icon';
 import { RemoteAccount } from './Account';
 import { Join } from './Join';
-import { forgetShare } from './tab';
+import { takeLink } from './tab';
 import { ComposerKeyboard, watchRemoteViewport } from './viewport';
-
-function takeLink() {
-  const link = location.hash ? location.href : '';
-  if (link) history.replaceState(null, '', location.pathname);
-  // A newly opened tab can inherit a copy of the opener's sessionStorage.
-  const navigation = performance.getEntriesByType('navigation')[0];
-  const reload = navigation && 'type' in navigation && navigation.type === 'reload';
-  if (link || (!reload && !('wasDiscarded' in document && document.wasDiscarded))) forgetShare();
-  return link;
-}
 
 const Desktop = lazy(() => import('./app/Desktop'));
 if (window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'paper';

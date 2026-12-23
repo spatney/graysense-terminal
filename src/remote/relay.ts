@@ -284,7 +284,7 @@ export interface Client {
   close(): void;
 }
 
-export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen: Screen) => void, end: (reason: string) => void): Client {
+export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen: Screen) => void, end: (reason: string, interrupted?: boolean) => void): Client {
   const room = ref(db, `remote/${uid}/${pair.room}`);
   const peer = child(room, `peers/${randomId()}`);
   const time = clock(db);
@@ -297,7 +297,7 @@ export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen
   const desktop = new AppReader();
   let pending: { resolve: (result: unknown) => void; reject: (e: Error) => void } | undefined;
   let unwatch: (() => void) | undefined;
-  let timer = setTimeout(() => finish(unavailable), TIMEOUT);
+  let timer = setTimeout(() => finish(unavailable, true), TIMEOUT);
   function close() {
     if (closed) return;
     closed = true;
@@ -308,10 +308,10 @@ export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen
     pending?.reject(new Error(disconnected));
     if (lane) discard(peer);
   }
-  function finish(reason: string) {
+  function finish(reason: string, interrupted = false) {
     if (closed) return;
     close();
-    end(reason);
+    end(reason, interrupted);
   }
   async function receive(packet: string) {
     const value = await unseal(pair.key, `${lane}/response`, packet);
@@ -367,7 +367,7 @@ export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen
   const offline = onValue(ref(db, '.info/connected'), (s) => {
     if (closed) return;
     if (!s.val()) {
-      if (connected) finish(disconnected);
+      if (connected) finish(disconnected, true);
     } else if (!connected) {
       connected = true;
       void start().catch(() => finish(unavailable));
@@ -381,7 +381,7 @@ export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen
       return new Promise<unknown>((resolve, reject) => {
         pending = { resolve, reject };
         const full = input.type === 'app';
-        timer = setTimeout(() => finish(disconnected), full ? 60_000 : TIMEOUT);
+        timer = setTimeout(() => finish(disconnected, true), full ? 60_000 : TIMEOUT);
         void seal(pair.key, `${lane}/request`, { challenge, seq: ++seq, at: time.now(), input }, full)
           .then((packet) => {
             if (closed) return;

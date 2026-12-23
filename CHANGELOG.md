@@ -3,6 +3,13 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.15.2 — 2026-12-22
+
+- **Reconnect on refresh.** If your PC is still sharing, refreshing the same
+  Remote tab or Home Screen window reconnects without another QR scan or pasted
+  link, even if your phone dropped the connection. Commands are never resent.
+  Choose **Disconnect** to stop reconnecting.
+
 ## 0.15.1 — 2026-12-20
 
 - **Stay signed in to Remote access on your PC.** Sign in with Google once after

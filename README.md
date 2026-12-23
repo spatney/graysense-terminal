@@ -357,10 +357,12 @@ launches. Quitting Graysense stops sharing. Restarting it never resumes a share 
 reconnects to another PC. On a shared PC, choose **Remote access > Sign out** to
 clear the saved desktop sign-in.
 
-A new browser tab or fresh launch still needs the private link or QR code. Refreshing a
-connected tab opens a fresh connection without resending commands. **Disconnect** turns
-off automatic reconnect for that tab but keeps you signed in. **Sign out** clears the
-browser sign-in, including in other tabs that use it.
+After you connect, refresh the same browser tab or Home Screen window to reconnect
+without scanning or pasting the link again, even after a network interruption.
+This starts a fresh connection and never resends commands. A new tab or fresh launch
+still needs the private link or QR code. **Disconnect** turns off automatic reconnect
+for that tab but keeps you signed in. **Sign out** clears the browser sign-in,
+including in other tabs that use it.
 
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
@@ -492,7 +494,8 @@ Only `remote/dist` is hosted at `https://YOUR_PROJECT_ID.web.app/`.
 Firebase Auth remembers the sign-in in the desktop WebView or browser using IndexedDB,
 falling back to local storage, then session storage if persistent storage is unavailable.
 In the browser, the successful pairing fragment stays in that tab's `sessionStorage`,
-tied to the Firebase project and user. The Home Screen app also uses tab storage across
+tied to the Firebase project, user and a random marker on the paired history entry.
+The marker contains no part of the link. The Home Screen app also uses tab storage across
 Google sign-in. If opened from a private link, it removes the fragment before redirecting
 and can prefill it once on return within five minutes. That doesn't grant automatic
 reconnect. If storage is blocked, use a browser tab and reopen the private link after
