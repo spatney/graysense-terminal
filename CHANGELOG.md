@@ -3,6 +3,17 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.18.0 — 2026-12-23
+
+- **Get back to your PC without the QR code.** Turn on **Keep this link on this device** when
+  you connect in Graysense Remote, and your phone reconnects after you close the page or restart
+  it, for as long as your PC keeps sharing. It holds on to the link if your PC sleeps or drops
+  offline. It's off by default and only for devices that are yours. **Disconnect** stops the
+  automatic reconnect without losing the link; turn the option off or sign out to remove it.
+- **Cleared chats get a new title.** After you clear a chat, it's named after the next message
+  you send instead of keeping the old title. Forks and compared copies do the same. A name you
+  gave it stays.
+
 ## 0.17.0 — 2026-12-23
 
 - **See what subagents do.** Work an agent hands to others now shows as a card for each, with

@@ -559,6 +559,9 @@ pub struct AgentView {
     pub deferred: bool,
     /// Name the user gave this session.
     pub name: Option<String>,
+    /// Its transcript was cleared: until a message names it again it reads as new, not as its
+    /// folder (which can be named after what was cleared).
+    cleared: bool,
     /// The runtime keeps this session (it has had a message), so reopening it resumes the
     /// conversation, even while the transcript is empty (resuming, or after `/clear`).
     pub has_history: bool,
@@ -866,6 +869,7 @@ impl AgentView {
             approval_log: Vec::new(),
             deferred: false,
             name: None,
+            cleared: false,
             has_history: false,
             carry_on: None,
             rewind: None,
@@ -888,7 +892,7 @@ impl AgentView {
         }
         match self.title.as_deref().filter(|t| !t.trim().is_empty()) {
             Some(t) => crate::sessions::short_title(t),
-            None if self.deferred || self.session_id.is_none() && self.items.is_empty() => "New session".to_owned(),
+            None if self.deferred || self.cleared || self.session_id.is_none() && self.items.is_empty() => "New session".to_owned(),
             None => crate::settings::dir_name(&self.cwd),
         }
     }
@@ -1102,8 +1106,11 @@ impl AgentView {
         self.items.iter().filter(|i| i.pending()).count()
     }
 
-    /// `/clear`: forget the transcript shown so far (the session itself keeps its history).
+    /// `/clear`: forget the transcript shown so far (the session itself keeps its history). What
+    /// comes next names it: a message already waiting, else the next one sent.
     pub fn clear_transcript(&mut self) {
+        self.title = self.local_echo.iter().find(|e| e.queued).map(|e| e.message.text.clone());
+        self.cleared = true;
         // Unanswered prompts are declined by dropping their reply channels.
         self.items.clear();
         self.index.clear();
@@ -2187,6 +2194,27 @@ mod tests {
         // Back to the first message: the next one names the session again.
         v.truncate_at(0);
         assert!(v.items.is_empty() && v.files.is_empty() && v.title.is_none());
+    }
+
+    #[test]
+    fn what_comes_after_clearing_a_chat_names_it() {
+        let mut v = two_turns();
+        v.cwd = std::env::temp_dir().join("2026-05-02 Write a.py");
+        v.clear_transcript();
+        assert_eq!((v.title.as_deref(), v.display_title().as_str()), (None, "New session"));
+        // Still so once the agent, at work meanwhile, says something.
+        v.apply(&ev("9", "assistant.message", json!({ "messageId": "m3", "content": "One more thing." })));
+        assert_eq!(v.display_title(), "New session");
+        // A message that was waiting is what comes next.
+        let mut v = working();
+        v.echo_user_shown("Then run it", "Then run it", Vec::new(), false);
+        v.echo_user_shown("And tidy up", "And tidy up", Vec::new(), false);
+        v.clear_transcript();
+        assert_eq!(v.display_title(), "Then run it");
+        // The user's own name for it stays.
+        v.name = Some("Scripts".into());
+        v.clear_transcript();
+        assert_eq!(v.display_title(), "Scripts");
     }
 
     #[test]

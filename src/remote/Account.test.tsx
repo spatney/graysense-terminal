@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { base, RemoteAccount } from './Account';
 import { desktopLogin } from './desktopLogin';
 import { newLink } from './pairing';
-import { beginSignIn, rememberShare, resumeShare, takeSignIn } from './tab';
+import { beginSignIn, keepShare, keptShare, rememberShare, resumeShare, takeSignIn } from './tab';
 
 const googleUser = { uid: 'owner', email: 'user@example.test', emailVerified: true, providerData: [{ providerId: 'google.com' }] };
 let notify: (user: typeof googleUser | null) => void;
@@ -32,6 +32,7 @@ vi.mock('firebase/database', () => ({ getDatabase: vi.fn(), connectDatabaseEmula
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+  localStorage.clear();
   auth.currentUser = null;
   auth.restoring = false;
   platform.web = true;
@@ -53,10 +54,11 @@ it('uses a Google popup on the web, keeps the link private and explains blocked 
 it.each([
   { action: 'signs out', user: null },
   { action: 'switches accounts', user: { ...googleUser, uid: 'other' } },
-])('restores a remembered sign-in but drops both pairing links when another tab $action', ({ user }) => {
+])('restores a remembered sign-in but drops its pairing links when another tab $action', ({ user }) => {
   auth.currentUser = googleUser;
   const link = newLink(base);
   rememberShare(base, googleUser.uid, link);
+  keepShare(base, googleUser.uid, link, true);
   const change = vi.fn();
   render(<RemoteAccount initialLink={link} onLinkChange={change}>{() => 'Ready to pair'}</RemoteAccount>);
   expect(screen.getByText('Ready to pair')).toBeTruthy();
@@ -66,8 +68,20 @@ it.each([
 
   act(() => notify(user));
   expect(resumeShare(base, googleUser.uid)).toBe('');
+  expect(keptShare(base, googleUser.uid)).toBeNull();
   expect(change).toHaveBeenCalledExactlyOnceWith(null);
   expect(signOut).not.toHaveBeenCalled();
+});
+
+it('still has a kept link when the browser lost the sign-in, or someone else signs in and out', () => {
+  const link = newLink(base);
+  keepShare(base, googleUser.uid, link, true);
+  render(<RemoteAccount>{() => 'Ready to pair'}</RemoteAccount>);
+  expect(screen.getByText('Your private link is ready')).toBeTruthy();
+  act(() => notify({ ...googleUser, uid: 'other' }));
+  expect(keptShare(base, 'other')).toBeNull();
+  act(() => notify(null));
+  expect(keptShare(base, googleUser.uid)).toEqual({ link, auto: true });
 });
 
 it('finishes a Home Screen redirect before pairing and carries a link only as a one-use prefill', async () => {

@@ -4,7 +4,7 @@ import { base, type Account } from './Account';
 import { Join } from './Join';
 import { newLink } from './pairing';
 import { joinRelay } from './relay';
-import { rememberShare, resumeShare, takeLink } from './tab';
+import { keepShare, keptShare, rememberShare, resumeShare, takeLink } from './tab';
 
 vi.mock('./Account', () => ({ base: `${location.origin}/` }));
 vi.mock('firebase/auth', () => ({ beforeAuthStateChanged: () => vi.fn() }));
@@ -23,9 +23,26 @@ function open(initial = takeLink(), uid = 'owner') {
   return { client, unmount };
 }
 
+/** The page closed or the device restarted: only what's kept on the device is left. */
+function restart() {
+  cleanup();
+  sessionStorage.clear();
+  history.replaceState(null, '', '/');
+  join.mockClear();
+}
+
+const keep = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /Keep this link on this device/ });
+
+/** The host answers the connection being made. */
+async function pair() {
+  await waitFor(() => expect(join).toHaveBeenCalled());
+  act(() => join.mock.lastCall![3](paused));
+}
+
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+  localStorage.clear();
   history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -149,4 +166,85 @@ it('does not keep retrying a revoked share on the next refresh', async () => {
   open();
   expect(screen.getByLabelText<HTMLInputElement>('Private link').value).toBe('');
   expect(join).toHaveBeenCalledTimes(1);
+});
+
+it('reconnects after a restart only with a link it was asked to keep, even once the host looked gone', async () => {
+  const link = newLink(base);
+  open(link);
+  expect(keep().checked).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await pair();
+  restart();
+  open();
+  expect(screen.getByLabelText<HTMLInputElement>('Private link').value).toBe('');
+  expect(join).not.toHaveBeenCalled();
+
+  restart();
+  open(link);
+  fireEvent.click(keep());
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await pair();
+  for (const reason of ['The share ended.', 'The host is unavailable.']) {
+    restart();
+    open();
+    expect(screen.getByText('Reconnecting…')).toBeTruthy();
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    expect(link).toContain(join.mock.calls[0][2].room);
+    act(() => join.mock.calls[0][4](reason));
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
+  }
+});
+
+it('holds on to a kept link through Disconnect and Change, without connecting, until it is turned off', async () => {
+  const link = newLink(base);
+  keepShare(base, 'owner', link, true);
+  open();
+  await pair();
+  fireEvent.click(screen.getByText('Disconnect'));
+  restart();
+  open();
+  expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use the link kept here' }));
+  fireEvent.click(keep());
+  expect(keptShare(base, 'owner')).toBeNull();
+  // Turned off by mistake: it's still on the page to keep.
+  fireEvent.click(keep());
+  expect(keptShare(base, 'owner')).toEqual({ link, auto: false });
+  expect(join).not.toHaveBeenCalled();
+});
+
+it('replaces a kept link once the new one connects, and never with a link meant for one tab', async () => {
+  const [old, next] = [newLink(base), newLink(base)];
+  keepShare(base, 'owner', old, true);
+  const page = open(next);
+  expect(keep().checked).toBe(true);
+  fireEvent.click(keep());
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await pair();
+  page.unmount();
+  // A refresh goes on with the tab's own link.
+  open();
+  await pair();
+  expect(next).toContain(join.mock.lastCall![2].room);
+  expect(keptShare(base, 'owner')?.link).toBe(old);
+
+  restart();
+  open(next);
+  expect(keptShare(base, 'owner')?.link).toBe(old);
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await pair();
+  expect(keptShare(base, 'owner')).toEqual({ link: next, auto: true });
+});
+
+it('says so when the browser cannot keep the link', () => {
+  open(newLink(base));
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new DOMException('Blocked', 'SecurityError'); });
+  try {
+    fireEvent.click(keep());
+    expect(screen.getByRole('alert').textContent).toContain('blocks site storage');
+    expect(keep().checked).toBe(false);
+  } finally {
+    write.mockRestore();
+  }
 });

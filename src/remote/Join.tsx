@@ -6,7 +6,7 @@ import type { AppScreen } from './app/protocol';
 import { base, type Account } from './Account';
 import { isPrivateLink, readLink } from './pairing';
 import { type Client, joinRelay, type Screen } from './relay';
-import { forgetShare, rememberShare, resumeShare } from './tab';
+import { dropKept, forgetShare, keepShare, keptShare, rememberShare, resumeShare } from './tab';
 import { Connected } from './Connected';
 import { QrScanner, type ScanResult } from './QrScanner';
 
@@ -17,11 +17,17 @@ export function Join({ account, initial = '', onActive, desktop }: {
   desktop?: (view: AppScreen, client: Client, disconnect: () => void) => ReactNode;
 }) {
   const { auth, user, db } = account;
-  const [link, setLink] = useState(() => {
-    if (initial) return isPrivateLink(base, initial) ? initial : '';
-    return desktop ? resumeShare(base, user.uid) : '';
+  const [start] = useState(() => {
+    const kept = desktop ? keptShare(base, user.uid) : null;
+    // Whoever kept the last link most likely wants to keep the one that replaces it.
+    if (initial) return { link: isPrivateLink(base, initial) ? initial : '', resume: false, keep: !!kept };
+    const tab = desktop ? resumeShare(base, user.uid) : '';
+    if (tab) return { link: tab, resume: true, keep: kept?.link === tab };
+    return { link: kept?.link ?? '', resume: !!kept?.auto, keep: !!kept };
   });
-  const [connecting, setConnecting] = useState<'connect' | 'resume' | null>(link && !initial ? 'resume' : null);
+  const [link, setLink] = useState(start.link);
+  const [keep, setKeep] = useState(start.keep);
+  const [connecting, setConnecting] = useState<'connect' | 'resume' | null>(start.resume ? 'resume' : null);
   const [screen, setScreen] = useState<Screen>();
   const [error, setError] = useState(initial && !link ? 'That link is incomplete. Copy a new private link from your PC.' : '');
   const [scanning, setScanning] = useState(false);
@@ -50,6 +56,7 @@ export function Join({ account, initial = '', onActive, desktop }: {
         if (!live) return;
         if (desktop && !paired) {
           rememberShare(base, user.uid, link);
+          if (keep) keepShare(base, user.uid, link, true);
           paired = true;
         }
         if (view.kind !== 'app') return setScreen(view);
@@ -72,18 +79,29 @@ export function Join({ account, initial = '', onActive, desktop }: {
       active.current?.close();
       active.current = null;
     };
-  }, [connecting, link, auth, db, user.uid, desktop]);
+  }, [connecting, link, keep, auth, db, user.uid, desktop]);
   const connected = !!screen;
   useEffect(() => {
     onActive?.(connected);
     return () => onActive?.(false);
   }, [connected, onActive]);
+  const isKept = useCallback(() => keptShare(base, user.uid)?.link === link.trim(), [user.uid, link]);
   const disconnect = useCallback(() => {
-    if (desktop) forgetShare();
+    if (desktop) {
+      forgetShare();
+      // A kept link stays, but waits for Connect from now on.
+      if (isKept()) keepShare(base, user.uid, link, false);
+    }
     active.current?.close();
     setScreen(undefined);
     setConnecting(null);
-  }, [desktop]);
+  }, [desktop, isKept, user.uid, link]);
+  const chooseKeep = (on: boolean) => {
+    // Kept at once: waiting for the first connection could lose it to a restart.
+    if (on && !keepShare(base, user.uid, link, false)) return setError('This browser blocks site storage, so it can’t keep the link.');
+    if (!on && isKept()) dropKept(base, user.uid);
+    setKeep(on);
+  };
   if (screen && active.current) {
     if (screen.kind === 'app') return desktop?.(screen, active.current, disconnect);
     return <Connected screen={screen} client={active.current} disconnect={disconnect} />;
@@ -91,6 +109,8 @@ export function Join({ account, initial = '', onActive, desktop }: {
   const canScan = (import.meta.env.MODE === 'remote' || import.meta.env.DEV) && !!desktop && typeof navigator.mediaDevices?.getUserMedia === 'function';
   if (canScan && scanning) return <QrScanner base={base} onFinish={finishScan} />;
   const ready = isPrivateLink(base, link);
+  // After Change, the way back to a link that can't be scanned again from here.
+  const kept = desktop && !ready ? keptShare(base, user.uid) : null;
   const invalid = 'Use the full private link from Remote access on your PC.';
   const paste = async () => {
     try {
@@ -121,6 +141,15 @@ export function Join({ account, initial = '', onActive, desktop }: {
               setError('');
             }}>Change</button>}
           </div>
+          {desktop && (
+            <label className="remote-consent remote-keep">
+              <input type="checkbox" checked={keep} disabled={!!connecting} onChange={(e) => chooseKeep(e.target.checked)} />
+              <span>
+                Keep this link on this device
+                <small>Reconnect after closing this page or restarting, for as long as your PC keeps sharing. Only for a device that’s yours.</small>
+              </span>
+            </label>
+          )}
         </>
       ) : (
         <>
@@ -128,6 +157,11 @@ export function Join({ account, initial = '', onActive, desktop }: {
           {canScan && (
             <button type="button" className={`btn lg${link.trim() ? '' : ' primary'}`} onClick={() => setScanning(true)}>
               <Icon name="device-camera" /> Scan QR code
+            </button>
+          )}
+          {kept && (
+            <button type="button" className="btn lg" onClick={() => { setLink(kept.link); setKeep(true); setError(''); }}>
+              <Icon name="history" /> Use the link kept here
             </button>
           )}
           <div className="remote-field">

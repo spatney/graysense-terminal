@@ -8,10 +8,11 @@ use super::Core;
 use super::actions::Action;
 use crate::agent::backend::{Cmd, ForkJob};
 use crate::agent::{BayId, Level};
+use crate::sessions;
 
 /// The copy's name.
 fn fork_name(title: &str) -> String {
-    format!("Fork of {}", title.trim()).chars().take(100).collect()
+    format!("{}{}", sessions::FORK_OF, title.trim()).chars().take(100).collect()
 }
 
 impl Core {
@@ -30,7 +31,7 @@ impl Core {
             None => (None, None, Vec::new()),
         };
         let name = fork_name(&v.display_title());
-        Ok(ForkJob { bay, session_id, before_event, name, text, files, cwd: None, compare: None })
+        Ok(ForkJob { bay, session_id, before_event, name, named: v.name.is_some(), text, files, cwd: None, compare: None })
     }
 
     /// Fork the session in `bay` into a new one (see [`Self::fork_job`]).
@@ -54,11 +55,12 @@ impl Core {
                 return;
             }
         };
+        let (name, title) = if job.named { (Some(job.name.clone()), None) } else { (None, Some(job.name.clone())) };
         let bay = match self.agent(job.bay) {
             // The original closed meanwhile: open the copy like any past session.
             None => {
                 let meta = self.session_index.entry(&id);
-                meta.name = Some(job.name.clone());
+                (meta.name, meta.auto_name) = (name, title);
                 if let Some(cwd) = &job.cwd {
                     meta.folder = Some(cwd.display().to_string());
                     meta.copy_id = worktree.as_ref().map(|w| w.id.clone());
@@ -76,17 +78,17 @@ impl Core {
                 }
                 let compare = job.compare.as_ref().map(|c| c.group);
                 let auto_approve = v.auto_approve.load(Ordering::Relaxed);
-                let name = job.name.clone();
+                let called = (name.clone(), title.clone());
                 let bay = self.open_agent(cwd.clone(), None, Some(id.clone()), None, incognito, move |v| {
                     v.model = model;
                     v.effort = effort;
                     v.context_tier = tier;
                     v.auto_approve.store(auto_approve, Ordering::Relaxed);
-                    v.name = Some(name);
+                    (v.name, v.title) = called;
                     v.compare = compare;
                 });
                 let meta = self.session_index.entry(&id);
-                meta.name = Some(job.name.clone());
+                (meta.name, meta.auto_name) = (name, title);
                 meta.folder = Some(cwd.display().to_string());
                 meta.copy_id = worktree.as_ref().map(|w| w.id.clone());
                 bay

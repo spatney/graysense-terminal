@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { BrandMark, Icon } from '../components/Icon';
 import { web } from '../lib/platform';
 import { isPrivateLink } from './pairing';
-import { beginSignIn, forgetShare, takeSignIn } from './tab';
+import { beginSignIn, dropKept, forgetShare, keptShare, takeSignIn } from './tab';
 import { isStandalone } from './viewport';
 import './remote.css';
 
@@ -74,7 +74,7 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
   initialLink?: string;
   onLinkChange?: (link: string | null) => void;
 }) {
-  const hasLink = isPrivateLink(base, initialLink);
+  const hasLink = isPrivateLink(base, initialLink) || !!keptShare(base);
   const redirect = !desktopLogin && web && isStandalone();
   // Firebase reports null in currentUser until it finishes restoring a saved sign-in.
   const [user, setUser] = useState<User | null>();
@@ -108,7 +108,11 @@ export function RemoteAccount({ children, beforeSignOut, desktopLogin, onClose, 
         // A different tab can sign out or switch accounts without using this tab's Sign out button.
         if (web && (!next || !verifiedGoogle(next) || (previousUid && previousUid !== next.uid))) {
           forgetShare();
-          if (previousUid) onLinkChange?.(null);
+          // Signed out, not just waiting for a sign-in the browser lost: then the kept link still helps.
+          if (previousUid) {
+            dropKept(base, previousUid);
+            onLinkChange?.(null);
+          }
         }
         previousUid = next?.uid;
         setUser(next);

@@ -89,9 +89,14 @@ const FILLER: &[&str] = &[
 /// Words a cut-off title shouldn't end with.
 const DANGLING: &[&str] = &["and", "or", "but", "the", "a", "an", "to", "of", "for", "with", "in", "on", "at", "by", "from", "into", "that", "then", "so", "my", "your", "its"];
 
+/// How the title of a copied session starts.
+pub const FORK_OF: &str = "Fork of ";
+
 /// A short title from a first message: "Hey, can you please fix the flaky login test in auth.rs?"
 /// becomes "Fix the flaky login test in auth.rs".
 pub fn short_title(prompt: &str) -> String {
+    // What a copy is of is short already: "Fork of" doesn't cost it words.
+    let (copy, prompt) = prompt.strip_prefix(FORK_OF).map_or(("", prompt), |of| (FORK_OF, of));
     let line = prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let mut s = first_sentence(line).trim();
     loop {
@@ -126,7 +131,7 @@ pub fn short_title(prompt: &str) -> String {
     let out = out.trim_end_matches(|c: char| !c.is_alphanumeric() && !matches!(c, ')' | '"' | '\'' | '`'));
     let mut c = out.chars();
     match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        Some(f) => format!("{copy}{}{}", f.to_uppercase(), c.as_str()),
         None => "New session".to_owned(),
     }
 }
@@ -215,6 +220,10 @@ mod tests {
         assert_eq!(short_title("\n\n  "), "New session");
         assert_eq!(short_title("Summarize e.g. the README"), "Summarize e.g. the README");
         assert_eq!(short_title("Please switch Graysense to the light theme and make the font 15"), "Switch Graysense to the light theme");
+        // A copy's title keeps all of its original's.
+        for title in ["Fix the flaky login test in auth.rs", "Fix login and logout"] {
+            assert_eq!(short_title(&format!("{FORK_OF}{title}")), format!("Fork of {title}"));
+        }
     }
 
     #[test]

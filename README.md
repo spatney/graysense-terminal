@@ -205,7 +205,8 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - **One sidebar** for everything: **New session** (its ⌄ has the other ways to start), **Search**
   (Ctrl+K), the Missions, Memory and Customize pages, what needs you, and your sessions:
   the ones open (sessions and terminals, with what each is doing), pinned ones, then Today /
-  Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. Drag open ones to
+  Yesterday / Previous 7 days…, with rename (F2), pin, reveal and delete. A session is titled
+  after its first message, or the first after you clear it, until you rename it. Drag open ones to
   reorder them. At its foot, your account: premium requests left, and a menu with updates,
   GitHub sync, memory, settings, shortcuts and what's new.
   Ctrl+Shift+B shrinks it to a rail of icons (it does so by itself in a narrow window, and opens
@@ -376,10 +377,19 @@ clear the saved desktop sign-in.
 
 After you connect, refresh the same browser tab or Home Screen window to reconnect
 without scanning or pasting the link again, even after a network interruption.
-This starts a fresh connection and never resends commands. A new tab or fresh launch
-still needs the private link or QR code. **Disconnect** turns off automatic reconnect
-for that tab but keeps you signed in. **Sign out** clears the browser sign-in,
-including in other tabs that use it.
+This starts a fresh connection and never resends commands.
+
+**Going out with your phone?** Turn on **Keep this link on this device** before you connect.
+You then reconnect after closing the page or restarting the device too, without going back to
+the PC for the QR code. Otherwise a new tab or fresh launch needs the link again. A kept link
+stays when your PC sleeps, loses its connection or stops sharing, but it only works while that
+share is on: stopping it or quitting Graysense on the PC revokes the link, and sharing again
+makes a new one. It's off by default. Use it only on your own devices, since anyone who can open
+that browser can use the link.
+
+**Disconnect** turns off automatic reconnect but keeps you signed in, and leaves a kept link
+ready for **Connect**. Turn the option off to remove the link. **Sign out** removes it too and
+clears the browser sign-in, including in other tabs that use it.
 
 **More screen space on your phone.** To open without a browser address bar, visit
 https://graysense-remote.web.app/ in Safari, choose **Share > Add to Home Screen** and leave
@@ -512,7 +522,10 @@ Firebase Auth remembers the sign-in in the desktop WebView or browser using Inde
 falling back to local storage, then session storage if persistent storage is unavailable.
 In the browser, the successful pairing fragment stays in that tab's `sessionStorage`,
 tied to the Firebase project, user and a random marker on the paired history entry.
-The marker contains no part of the link. The Home Screen app also uses tab storage across
+The marker contains no part of the link. **Keep this link on this device** also stores the
+fragment in `localStorage`, for that project and user only. Failing to connect never removes
+it, because Firebase clears the room the same way whether the host stopped sharing or just
+went offline. The Home Screen app also uses tab storage across
 Google sign-in. If opened from a private link, it removes the fragment before redirecting
 and can prefill it once on return within five minutes. That doesn't grant automatic
 reconnect. If storage is blocked, use a browser tab and reopen the private link after

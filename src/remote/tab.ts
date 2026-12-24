@@ -41,6 +41,39 @@ export function takeSignIn(base: string) {
   }
 }
 
+// Kept only when asked for: unlike the tab's, it outlives the tab and a restart of the device.
+// A host that's asleep looks just like a share that ended, so a failed connection never drops it.
+const keptKey = 'gs-remote-kept';
+
+/** `auto`: reconnect when the page opens, instead of waiting for Connect. False if it can't be kept. */
+export function keepShare(base: string, uid: string, link: string, auto: boolean) {
+  try {
+    localStorage.setItem(keptKey, JSON.stringify({ base, uid, auto, fragment: link.trim().slice(base.length) }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The link kept on this device, for `uid` if given (another account's is left alone). */
+export function keptShare(base: string, uid?: string) {
+  try {
+    const raw = localStorage.getItem(keptKey);
+    const saved: { base?: unknown; uid?: unknown; auto?: unknown; fragment?: unknown } | null = raw ? JSON.parse(raw) : null;
+    if (saved?.base === base && (uid === undefined || saved.uid === uid) && typeof saved.fragment === 'string') {
+      const link = base + saved.fragment;
+      if (isPrivateLink(base, link)) return { link, auto: saved.auto === true };
+    }
+  } catch (e) {
+    console.warn(e instanceof SyntaxError ? 'Ignoring an unreadable kept link.' : 'Site storage is unavailable, so links can’t be kept.');
+  }
+  return null;
+}
+
+export function dropKept(base: string, uid: string) {
+  if (keptShare(base, uid)) localStorage.removeItem(keptKey);
+}
+
 export function forgetShare() {
   try {
     sessionStorage.removeItem(key);

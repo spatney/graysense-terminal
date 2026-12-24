@@ -64,6 +64,8 @@ pub struct ForkJob {
     pub before_event: Option<String>,
     /// The new session's name.
     pub name: String,
+    /// It comes from a name the user gave, so it's one too (a title from a message is only a title).
+    pub named: bool,
     /// The message it was forked before (and its attached files), for the new session's message box.
     pub text: Option<String>,
     pub files: Vec<String>,

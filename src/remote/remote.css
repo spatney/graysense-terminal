@@ -450,6 +450,22 @@ body:has(.web-desktop) #root {
   font-size: var(--fs-5);
 }
 
+.remote-box .remote-keep {
+  align-items: flex-start;
+}
+
+.remote-keep input {
+  margin-top: 2px;
+}
+
+.remote-keep small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
 .remote-foot {
   flex: none;
   justify-content: space-between;

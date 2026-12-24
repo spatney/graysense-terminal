@@ -10,6 +10,7 @@ use serde_json::json;
 use super::{Bay, BayKind, Core};
 use crate::agent::backend::{Cmd, CompareJob};
 use crate::agent::{AgentView, BayId, Level, Mode, Status};
+use crate::sessions;
 use crate::settings::short_path;
 use crate::worktree;
 
@@ -79,7 +80,8 @@ impl Core {
         if worktrees && (v.deferred || !worktree::in_repo(&from)) {
             return Err(format!("{} isn't in a Git repository, so the copies can't have worktrees of their own.", short_path(&from)));
         }
-        let title = v.display_title();
+        // With nothing to name it yet (it was cleared, or undone to its start), the message does.
+        let title = if v.name.is_none() && v.title.is_none() { sessions::short_title(&text) } else { v.display_title() };
         let n = models.len();
         // The message's files go with it, to every copy.
         let files = self.agent_mut(bay).map(|v| std::mem::take(&mut v.attachments)).unwrap_or_default();

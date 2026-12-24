@@ -577,8 +577,12 @@ impl Core {
                 ok
             }
             Action::ClearTranscript { bay } => {
-                if let Some(v) = self.agent_mut(bay) {
+                let waiting = self.agent_mut(bay).and_then(|v| {
                     v.clear_transcript();
+                    v.title.clone()
+                });
+                if let Some(text) = waiting {
+                    self.name_after(bay, &text);
                 }
                 ok
             }
@@ -1118,36 +1122,35 @@ impl Core {
             self.start_deferred_as(bay, text, sent);
             return Ok(());
         }
+        // The first message names the session, as does the first after it's cleared.
+        if v.title.is_none() {
+            self.name_after(bay, &text);
+        }
         let (enabled, memory) = (self.settings.memory.enabled, self.memory.clone());
-        let mut name_session = None;
-        let mut index_name = None;
         let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
         let files = std::mem::take(&mut v.attachments);
         v.granted.lock().extend(files.iter().cloned());
         let shown_files = files.iter().map(|p| p.display().to_string()).collect();
-        // The first message names the session (until the user names it).
-        if v.title.is_none() {
-            v.title = Some(text.clone());
-            let name = sessions::short_title(&text);
-            if let Some(id) = &v.session_id {
-                index_name = Some((id.clone(), name.clone()));
-            }
-            if v.name.is_none() {
-                name_session = Some(name);
-            }
-        }
         v.echo_user_shown(&text, &sent, shown_files, steer);
         v.learn_due = None;
         super::capture_explicit_memory(&memory, enabled, v, &text);
-        if let Some((id, name)) = index_name {
-            self.session_index.entry(&id).auto_name = Some(name);
-            self.dirty.sessions = true;
-        }
-        if let Some(name) = name_session {
-            self.backend.send(Cmd::NameSession { bay, name, user: false });
-        }
         self.backend.send(Cmd::Send { bay, text: sent, files, steer });
         Ok(())
+    }
+
+    /// Title the session in `bay` after `message` (what the user named it still shows instead).
+    fn name_after(&mut self, bay: BayId, message: &str) {
+        let Some(v) = self.agent_mut(bay) else { return };
+        v.title = Some(message.to_owned());
+        let name = sessions::short_title(message);
+        let (session, named) = (v.session_id.clone(), v.name.is_some());
+        if let Some(id) = session {
+            self.session_index.entry(&id).auto_name = Some(name.clone());
+            self.dirty.sessions = true;
+        }
+        if !named {
+            self.backend.send(Cmd::NameSession { bay, name, user: false });
+        }
     }
 
     /// Take a message waiting for the agent back before it reads it; `edit` puts it back in the
