@@ -6,5 +6,7 @@ export default defineConfig({
     include: ['tests/browser/**/*.test.ts'],
     globalSetup: 'tests/browser/build.ts',
     testTimeout: 30_000,
+    // Longer than Chrome gets to start, so that says why when it doesn't.
+    hookTimeout: 90_000,
   },
 });

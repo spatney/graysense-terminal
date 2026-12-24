@@ -93,7 +93,8 @@ let browser: Browser;
 const opened: { page: Page; problems: string[] }[] = [];
 
 beforeAll(async () => {
-  browser = await chromium.launch({ channel: 'chrome' });
+  // The first start on a new CI machine can take a while.
+  browser = await chromium.launch({ channel: 'chrome', timeout: 60_000 });
 });
 afterAll(() => browser?.close());
 afterEach(async () => {
