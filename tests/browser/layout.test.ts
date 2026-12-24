@@ -11,6 +11,15 @@ const below = (g: Graysense) => g.page.evaluate(() => {
   const el = document.querySelector('.chat-scroll')!;
   return el.scrollHeight - el.scrollTop - el.clientHeight;
 });
+/** Notes the same of each frame from now on, as it's painted. */
+const watchEnd = (g: Graysense) => g.page.evaluate(() => {
+  const el = document.querySelector('.chat-scroll')!;
+  const gaps: number[] = [];
+  // Told after the app's own observer (made before this one), which brings the end back into view.
+  new ResizeObserver(() => gaps.push(el.scrollHeight - el.scrollTop - el.clientHeight)).observe(el.querySelector('.chat-feed')!);
+  Object.assign(window, { gaps });
+});
+const furthest = (g: Graysense) => g.page.evaluate(() => Math.max(...(window as unknown as { gaps: number[] }).gaps));
 const top = async (g: Graysense, text: string) => (await g.page.getByText(text, { exact: false }).first().boundingBox())!.y;
 
 /** What in the side panel sticks out of it. */
@@ -66,23 +75,18 @@ describe.each(SCALES)('an answer coming in at %f× scaling', (scale) => {
   const asked = [user('Explain the parser'), said(prose(8))];
   const start = () => open({ scale, bays: [going(1, { status: writing, busySince: NOW })], transcripts: { 1: [...asked, user('Go on'), said('', false)] } });
   const write = async (g: Graysense, from: number, to: number) => {
-    const fallen: number[] = [];
     for (let i = from; i <= to; i++) {
-      for (const text of prose(1, i).match(/.{1,40}/g)!.concat('\n\n')) {
-        await g.send({ transcripts: [{ ...patch(1, 4, []), appends: [{ i: 3, field: 'text', text }] }] });
-        fallen.push(await below(g));
-      }
+      for (const text of prose(1, i).match(/.{1,40}/g)!.concat('\n\n')) await g.send({ transcripts: [{ ...patch(1, 4, []), appends: [{ i: 3, field: 'text', text }] }] });
     }
-    return Math.max(...fallen);
   };
 
   it('is followed to its end, which then stays where it is', async () => {
     const g = await start();
     await g.still();
-    // Its lines appear before the next frame puts the end back in view: a line or two, never more.
-    expect(await write(g, 1, 12)).toBeLessThan(120);
+    await watchEnd(g);
+    await write(g, 1, 12);
     await g.still();
-    expect(await below(g)).toBeLessThanOrEqual(2);
+    expect(await furthest(g)).toBeLessThanOrEqual(2);
     const last = await top(g, 'Paragraph 12.');
     await g.shifts();
     await g.send({ transcripts: [patch(1, 4, [[2, { ...user('Go on'), took: 61_000, tokens: 4200 } as ItemDto], [3, said(prose(12))]])], bayChanges: [{ id: 1, agent: { status: idle, busySince: null } }] });
