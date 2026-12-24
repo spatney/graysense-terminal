@@ -21,6 +21,7 @@ use serde_json::Value;
 use super::items::{Base, Item, ItemAttachment, MissionItem, Snapshot};
 use super::{Options, Report, hash_value};
 use crate::memory::{self, Kind, Revision};
+use crate::settings::FOLLOW_DEVICE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strategy {
@@ -490,7 +491,19 @@ fn diff_missions(local: &BTreeMap<String, MissionItem>, result: &BTreeMap<String
 /// never moved off its default takes the repository's value, so a fresh install doesn't overwrite
 /// the settings it's about to receive.
 fn merge_settings(inp: &Inputs) -> (BTreeMap<String, Value>, BTreeMap<String, Value>) {
-    let (local, remote) = (&inp.local.settings, &inp.remote.settings);
+    let local = &inp.local.settings;
+    let (mut base, mut remote) = (inp.base.settings.clone(), inp.remote.settings.clone());
+    if local.contains_key(FOLLOW_DEVICE) {
+        // Versions before 0.17 don't say whether the theme follows the device. Graphite was their
+        // default, which it now does; Paper was always a choice.
+        let paper = Value::from("paper");
+        if let Some(follows) = remote.get("theme").map(|t| *t != paper) {
+            remote.entry(FOLLOW_DEVICE.into()).or_insert_with(|| follows.into());
+        }
+        if let Some(followed) = base.get("theme").map(|t| *t != hash_value(&paper)) {
+            base.entry(FOLLOW_DEVICE.into()).or_insert_with(|| hash_value(&followed.into()));
+        }
+    }
     let mut result = BTreeMap::new();
     let mut apply = BTreeMap::new();
     let keys: BTreeSet<&String> = local.keys().chain(remote.keys()).collect();
@@ -511,7 +524,7 @@ fn merge_settings(inp: &Inputs) -> (BTreeMap<String, Value>, BTreeMap<String, Va
                 result.insert(key.clone(), l.clone());
             }
             (Some(l), Some(r)) => {
-                let was = inp.base.settings.get(key);
+                let was = base.get(key);
                 let remote_wins = inp.strategy == Strategy::UseRemote
                     || match was {
                         Some(h) if *h == hash_value(l) => true,
@@ -527,6 +540,10 @@ fn merge_settings(inp: &Inputs) -> (BTreeMap<String, Value>, BTreeMap<String, Va
             }
             (None, None) => {}
         }
+    }
+    if result.get(FOLLOW_DEVICE) == Some(&Value::Bool(true)) {
+        // Following the device, the theme there is only those versions'.
+        apply.remove("theme");
     }
     (result, apply)
 }

@@ -1,11 +1,12 @@
 import { invoke, native, openUrl } from './platform';
 import { applyUpdate, focusComposer, focusTerminal, holdApp, type MemoryTab, moveDraft, openOverlay, patchAgent, releaseApp, setDrawer, setMemoryTab, type SettingsCat, toast, useUi } from './store';
 import { closePaneSplit, type CustomizeTab, isCustomizeTab, openBesideSplit, ownedShell, type PageId, pageOf } from './bays';
+import { stopsText } from './closing';
 import { inFolder, plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
 import { applied } from './perf';
-import type { Action, AppDto, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, SessionFile, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
+import type { Action, AppDto, AtStake, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, SessionFile, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
 
 /** Run a core action. Errors are shown as a toast and resolve to `undefined`. */
 export async function act<T = unknown>(action: Action): Promise<T | undefined> {
@@ -117,17 +118,16 @@ export function runToastAction(action: any) {
 }
 
 export async function restartToUpdate() {
-  const r = await act<{ working: number }>({ type: 'updateRestart', confirmed: false });
-  if (r && r.working > 0) {
-    const n = r.working;
-    openOverlay({
-      kind: 'confirm',
-      title: `Restart to install Graysense ${useUi.getState().update?.nextVersion ?? ''}?`,
-      body: `${n === 1 ? 'An agent is' : `${n} agents are`} still working. Restarting interrupts ${n === 1 ? 'it' : 'them'}; ${n === 1 ? 'it picks' : 'they pick'} up where ${n === 1 ? 'it' : 'they'} left off when Graysense is back.`,
-      confirm: 'Restart now',
-      onConfirm: () => void act({ type: 'updateRestart', confirmed: true }),
-    });
-  }
+  const stops = await act<AtStake>({ type: 'updateRestart', confirmed: false });
+  if (!stops?.agents && !stops?.commands) return;
+  openOverlay({
+    kind: 'confirm',
+    title: `Restart to install Graysense ${useUi.getState().update?.nextVersion ?? ''}?`,
+    body: stopsText(stops),
+    confirm: 'Restart now',
+    danger: stops.commands > 0,
+    onConfirm: () => void act({ type: 'updateRestart', confirmed: true }),
+  });
 }
 
 /** Attach a file (or some of its `lines`) to the message being written in `bay`, and go to it. */

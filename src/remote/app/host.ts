@@ -5,10 +5,10 @@ import {
 import { inFolder } from '../../lib/format';
 import { invoke, native } from '../../lib/platform';
 import { openOverlay, SETTINGS_CATS, setDock, setDraft, setDrawer, setMemoryTab, useUi } from '../../lib/store';
-import type { Action, BayDto, McpDto, TranscriptPatch } from '../../lib/types';
+import type { Action, BayDto, ItemDto, McpDto, TranscriptPatch } from '../../lib/types';
 import { randomId } from '../pairing';
 import { type PeerView, record, type Source } from '../relay';
-import { shareable } from '../source';
+import { asBefore, shareable } from '../source';
 import { base64, fromBase64, isSharedOverlay, type AppCall, type SharedUi, type Ui, type UiChange, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 import { hostTerminals } from './terminals';
 
@@ -18,7 +18,7 @@ const localOnly = 'This action is available on the host only.';
 /** A full-app pairing is not a general Tauri command channel. New actions must opt in. */
 const actions = new Set<Action['type']>([
   'newSession', 'newAgent', 'newShell', 'worktreeTerminal', 'shellDetach', 'focusBay', 'splitOpen', 'splitClose',
-  'closeBay', 'maximizeBay', 'moveBay', 'transcriptWindow', 'send', 'abort', 'setModel', 'setMode', 'changeFolder',
+  'closeBay', 'maximizeBay', 'moveBay', 'transcriptWindow', 'send', 'abort', 'subagentShow', 'subagentStop', 'setModel', 'setMode', 'changeFolder',
   'rename', 'attach', 'detach', 'selectAgent', 'promptSave', 'promptDelete', 'workspaceSave', 'workspaceOpen',
   'workspaceRename', 'workspaceDelete', 'compare', 'compareKeep', 'compareEnd', 'inRepo', 'queueRemove', 'queueEdit',
   'queueSendNow', 'clearTranscript', 'rewindStart', 'rewindConfirm', 'rewindCancel', 'fork', 'worktreeMerge',
@@ -60,16 +60,26 @@ function cleanMcp(mcp: McpDto | null, visible: Set<number>): McpDto | null {
   return { ...mcp, servers: { Ok: servers.Ok.map((s) => ({ ...s, config: null })) } };
 }
 
+const shows = (item: ItemDto | undefined, s: Ui) => !!item && (item.type !== 'reasoning' || !!s.settings?.show_reasoning) && !(item.type === 'elicit' && item.url);
+
 function transcript(bay: number, s: Ui): TranscriptPatch {
   const items = s.transcripts[bay] ?? [];
   const patch: TranscriptPatch = { bay, from: s.transcriptFrom[bay] ?? 0, len: items.length, items: [] };
   items.forEach((item, index) => {
-    if (!item || (item.type === 'reasoning' && !s.settings?.show_reasoning)) return;
-    if (item.type === 'elicit' && item.url) return;
+    if (!shows(item, s)) return;
     if (item.type === 'permission') item = { ...item, canSession: false };
+    else if (item.type === 'subagent') item = Object.assign({ ...item }, asBefore(item));
     patch.items.push([index, item]);
   });
   return patch;
+}
+
+/** What the subagents being looked at said and did, in the sessions that are shared. */
+function threads(s: Ui, ids: number[]): Ui['threads'] {
+  const shared = new Set(ids.map(String));
+  return Object.fromEntries(
+    Object.entries(s.threads).filter(([key]) => shared.has(key.slice(0, key.indexOf(':')))).map(([key, t]) => [key, { ...t, items: t.items.filter((item) => shows(item, s)) }]),
+  );
 }
 
 // Always check visibility, but let AppWriter skip unchanged lists when nothing was hidden.
@@ -79,7 +89,7 @@ function visibleRows<T>(items: T[], include: (item: T) => boolean): T[] {
 
 /** Select the mirrored domains explicitly. Never serialize the Zustand store, callbacks,
  * sharing controls, account sign-in, or a hidden private session's drafts and transcript. */
-function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof hostTerminals>, transcripts: TranscriptPatch[]): SharedUi {
+function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof hostTerminals>, transcripts: TranscriptPatch[], said: Ui['threads']): SharedUi {
   const visible = new Set<number>();
   const frames: SharedUi['terminals'] = {};
   const bays: BayDto[] = [];
@@ -99,7 +109,7 @@ function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof ho
   const sessions = visibleRows(s.sessions.items, (p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay)));
   return {
     app: { ...s.app!, split: s.app!.split.filter((id) => visible.has(id)), setup: null, clientError: null },
-    settings: s.settings, bays, terminals: frames, transcripts, uploadLimit: UPLOAD_LIMIT, fileEditor: true,
+    settings: s.settings, bays, terminals: frames, transcripts, subagents: byBay(s.subagents), threads: said, uploadLimit: UPLOAD_LIMIT, fileEditor: true,
     sessions: sessions === s.sessions.items ? s.sessions : { ...s.sessions, items: sessions },
     missions: visibleRows(s.missions, (m) => !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
     memory: s.memory, plugins: s.plugins, mcp: cleanMcp(s.mcp, visible), sync: s.sync, update: s.update,
@@ -299,13 +309,15 @@ export function appSource(onPause?: (paused: boolean) => void): Source {
   // Keep the same transcript reference between core patches: typing in a
   // composer or terminal shouldn't serialize the whole history every frame.
   let cache: { source: Ui['transcripts']; keys: string; patches: TranscriptPatch[] } | undefined;
+  let said: { source: Ui['threads']; keys: string; threads: Ui['threads'] } | undefined;
   function snapshot(s: Ui) {
     const ids = s.bays.filter((b) => b.agent && !b.agent.incognito).map((b) => b.id);
     const keys = `${s.settings?.show_reasoning}:${ids.join(',')}`;
     if (s.transcripts !== cache?.source || cache.keys !== keys) {
       cache = { source: s.transcripts, keys, patches: ids.map((id) => transcript(id, s)) };
     }
-    return project(s, hidden, terminals, cache.patches);
+    if (s.threads !== said?.source || said.keys !== keys) said = { source: s.threads, keys, threads: threads(s, ids) };
+    return project(s, hidden, terminals, cache.patches, said.threads);
   }
   let epoch = randomId();
   let suspended = false;
@@ -315,6 +327,7 @@ export function appSource(onPause?: (paused: boolean) => void): Source {
     if (next !== suspended) {
       epoch = randomId();
       cache = undefined;
+      said = undefined;
       uploads = new WeakMap();
       suspended = next;
       onPause?.(next);

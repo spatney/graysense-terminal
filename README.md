@@ -39,6 +39,11 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   agent works, a live **work log** shows every step — commands with their
   output, edits as diffs, reads, searches, web fetches, subagents — and folds into
   "Worked for 2m · 14 steps" when the turn is done.
+- **See what subagents do**: work an agent hands to others shows as a card for each, with what it's
+  doing now, its model and how long it has taken. Open one, or **Subagents** in the session's
+  header, to read its task, every step and its answer in the side panel, as it works or long after.
+  Alt+↑/↓ goes through them, **Stop** ends one without the others, and a card says when that
+  subagent is the one waiting for your approval.
 - Cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
   exact command, diff, path or URL), **questions**, **forms** and **plan reviews** wait above the
   message box, so they stay in sight while you scroll back through what led to them. The work log
@@ -218,7 +223,8 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - **Pick up where you left off**: Graysense reopens the sessions and terminals you had open, side
   by side if they were, with each session's name, terminal and approval choice. An agent that was
   working when Graysense closed (or restarted to update) carries on with its task, and messages it
-  hadn't read yet are sent again.
+  hadn't read yet are sent again. The window comes back where it was, and side panels left open do
+  too. Closing asks first if an agent hasn't finished or a terminal is running a command.
 - **One command bar** (Ctrl+K): open sessions, notes, session names and conversations, the contents
   of every file in your sessions folder (with highlighted snippets and line numbers) and commands.
   Switch between **All**, **Next up**, **Sessions**, **Files** and **Commands** without retyping your search,
@@ -300,7 +306,8 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   you back to chat without removing it.
 - Interactive checklists open when they're ready. After you tick or untick an item, **Add update
   to draft** puts just your changes in the message box to review. Nothing is sent until you send it.
-- **MCP Apps** (SEP-1865) render in a sandboxed frame with their own content security policy.
+- **MCP Apps** (SEP-1865) render in a sandboxed frame that reaches only the domains their server
+  declares, and never Graysense itself.
 - **Customize** (in the sidebar) has your **MCP servers** (local commands or remote URLs, status,
   tools, restart; pick one to see its details beside the list), **plugins** (installed,
   marketplaces, browse and install), saved **prompts**, and the **custom agents and skills** the
@@ -314,10 +321,12 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
 **Look and feel**
-- **Graphite** pairs a near-black workspace with cyan controls. **Paper** uses light surfaces
-  and indigo accents. Both extend to the title bar, conversations, code and terminal.
-  Choose a preview in **Settings > Appearance** or type `> theme` in **Ctrl+K**.
-  Carbon and Slate users move to Graphite automatically.
+- **System** (the default) follows your device’s light or dark appearance as it changes.
+  Choose **Graphite** for a near-black workspace with cyan controls, or **Paper** for light
+  surfaces and indigo accents. The title bar, conversations, code and terminal follow your
+  choice. Pick a preview in **Settings > Appearance** or type `> theme` in **Ctrl+K**.
+  Updating from 0.16 or earlier moves Graphite to System once; **Keep Graphite** in the notice
+  puts it back.
 - Zoom the interface (Ctrl+= / Ctrl+-), set the size of text in conversations (**Settings >
   Appearance > Chat text**: Compact, Default or Large), run commands from the keyboard
   (Ctrl+Shift+P) and see every shortcut on one sheet (Ctrl+/).
@@ -565,6 +574,7 @@ src-tauri/          Rust: the Graysense core
 src/                React + TypeScript UI (Vite)
   components/       shell, agent bay (transcript, composer, prompts, dock), terminal, panels
   lib/              store (applies core updates), API, notes ranking, theming
+tests/browser/      layout, scrolling and the content security policy, in Chrome on the built page
 scripts/            release.ps1 (build, sign, package, publish), render-assets.ps1 (icons)
 .github/workflows/  ci.yml (checks), firebase.yml (site and rules), release.yml (Windows)
 ```
@@ -573,6 +583,11 @@ The core runs on its own thread: backend events in, batched UI updates out (only
 transcripts as per-item patches). The UI calls one `act` command with typed actions. Live
 agent updates refresh the open rows without sorting past sessions again. Full-app sharing
 keeps the same UI subscriptions and sends only the changed span of each updated section.
+
+The window shows only Graysense's own page, under the content security policy in `tauri.conf.json`:
+its own files, the core and Firebase. The Vite dev server doesn't apply it, so after adding
+something the page loads from elsewhere, run `npm run test:browser`, which does. MCP Apps' pages
+come from a scheme of their own (`mcp_app.rs`) with the policy their server declared.
 
 ## Develop
 
@@ -585,6 +600,7 @@ self-contained build instead.
 npm install
 npm run tauri dev           # Vite dev server + the debug app with hot reload
 npm test                    # frontend tests (vitest)
+npm run test:browser        # layout tests on the built page, in the Chrome you have
 npm run typecheck
 cd src-tauri; cargo test    # core tests
 ```
@@ -597,7 +613,8 @@ The Windows taskbar groups the installed app by its AppUserModelID. Velopack use
 
 `GRAYSENSE_CONFIG_DIR` points the app at another profile (settings, memory, workspace), handy for
 trying things without touching your own. `GRAYSENSE_LOG=debug` turns up logging
-(`%APPDATA%\Graysense\graysense.log`). `GRAYSENSE_SYNC_REMOTE` points sync at a folder of bare
+(`%APPDATA%\Graysense\graysense.log`; the four runs before are `graysense.1.log` to `.4.log`).
+Panics and errors in the page go there too. `GRAYSENSE_SYNC_REMOTE` points sync at a folder of bare
 repositories (`<owner>/<name>.git`) instead of github.com, to try sync (two profiles, one repository)
 without GitHub.
 

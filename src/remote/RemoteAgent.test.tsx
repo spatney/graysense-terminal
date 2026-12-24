@@ -103,3 +103,15 @@ it('routes the controls to the displayed chat, keeping drafts separate when movi
   expect(draft().value).toBe('Only for chat 1');
   expect([draft().selectionStart, draft().selectionEnd]).toEqual([3, 5]);
 });
+
+it('shows how subagents are going as hosts up to 0.16 say it, without a way in it can not offer', () => {
+  const old = (name: string, done: boolean | null) => ({ t: 'step', i: 0, item: { type: 'subagent', name, description: 'Look into it', done, tools: 3, current: 'view · app.ts' } });
+  const parts = [old('running one', null), old('done one', true), old('failed one', false)].map((p, i) => ({ ...p, i }));
+  const messages = [{ role: 'assistant', text: '', work: { live: true, took: null, tokens: 0, parts } }] as unknown as typeof chat.messages;
+  const { container } = render(<RemoteAgent view={{ ...chat, messages }} client={client} message="" setMessage={vi.fn()} />);
+  const cards = [...container.querySelectorAll('.sub-card')];
+  expect(cards.map((c) => c.className.split(' ').at(-1))).toEqual(['running', 'done', 'failed']);
+  expect(cards[0].textContent).toContain('view · app.ts');
+  expect(cards[1].textContent).toContain('3 tool calls');
+  expect(cards.every((c) => c.tagName === 'DIV')).toBe(true);
+});

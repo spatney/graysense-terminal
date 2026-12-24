@@ -18,7 +18,8 @@ import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { CopySetupDialog, WorktreeDialog } from './lazy';
-import { disconnectRemote, web } from '../lib/platform';
+import { stopsText } from '../lib/closing';
+import { disconnectRemote, native, web } from '../lib/platform';
 
 // Keep the mode check at the import site so Vite omits the host-only chunk.
 const RemoteDialog = import.meta.env.MODE === 'remote' || web ? RemoteConnection : lazy(() => import('../remote/RemoteDialog'));
@@ -1090,6 +1091,25 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
       </div>
     </Modal>
   );
+}
+
+/** The window is being closed, which would stop something. Above any other dialog, which stays as it is. */
+export function ClosingDialog() {
+  const stops = useUi((s) => s.closing);
+  // Only once it's asked does the window wait for the answer: a page that can't show this mustn't hold it open.
+  useEffect(() => {
+    if (stops) void native?.invoke('close_heard');
+  }, [stops]);
+  if (!stops) return null;
+  const o = {
+    kind: 'confirm' as const,
+    title: 'Close Graysense?',
+    body: stopsText(stops),
+    confirm: 'Close',
+    danger: stops.commands > 0,
+    onConfirm: () => void native?.invoke('close_now'),
+  };
+  return <Confirm o={o} onClose={() => useUi.setState({ closing: null })} />;
 }
 
 function Confirm({ o, onClose }: { o: Extract<Overlay, { kind: 'confirm' }>; onClose: () => void }) {

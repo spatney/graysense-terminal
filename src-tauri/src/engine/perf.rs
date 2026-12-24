@@ -121,9 +121,7 @@ mod tests {
         let read = t.elapsed();
         let t = Instant::now();
         let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
-        for e in &events {
-            let _ = v.apply(e);
-        }
+        v.replay(&events);
         v.settle();
         let replay = t.elapsed();
         let t = Instant::now();
@@ -139,6 +137,38 @@ mod tests {
             v.items.len(),
             bytes / 1024,
         );
+        // Opening each of its subagents: reading what it did, and sending it in pieces.
+        let mut slowest = (Duration::ZERO, String::new());
+        for (id, name) in v.subagents.iter().map(|x| (x.card.id.clone(), x.card.name.clone())).collect::<Vec<_>>() {
+            let its: Vec<SessionEvent> = events.iter().filter(|e| e.agent_id.as_deref() == Some(id.as_str())).cloned().collect();
+            assert!(v.read_subagent(&id));
+            let t = Instant::now();
+            v.subagent_read(&id, Ok(its));
+            let built = t.elapsed();
+            let thread = v.subagent(&id).unwrap().thread().unwrap();
+            let mut sent = SentItems::default();
+            sent.show_from(0);
+            let (mut pieces, mut total, mut longest) = (0, 0, Duration::ZERO);
+            loop {
+                let t = Instant::now();
+                let Some(p) = sent.patch_up_to(1, &thread.items, false, 384 * 1024) else { break };
+                total += json_size(&p);
+                longest = longest.max(t.elapsed());
+                pieces += 1;
+                if !p.more {
+                    break;
+                }
+            }
+            if built + longest > slowest.0 {
+                slowest = (built + longest, format!("{name}: {} items built in {built:?}, {} KB sent in {pieces} pieces (the longest took {longest:?})", thread.items.len(), total / 1024));
+            }
+        }
+        eprintln!("PERF {} subagents; the slowest to open is {}", v.subagents.len(), slowest.1);
+        let states = v.subagents.iter().fold(std::collections::BTreeMap::<&str, usize>::new(), |mut n, x| {
+            *n.entry(x.card.state.label()).or_default() += 1;
+            n
+        });
+        eprintln!("PERF subagents by state: {states:?}; {} files changed, {} KB of paths", v.files.len(), json_size(&v.files) / 1024);
     }
 
     /// A long answer and a noisy command streaming into a conversation of 300 items: what the core

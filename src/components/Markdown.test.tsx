@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadHighlighter } from '../lib/highlight';
-import { Markdown } from './Markdown';
+import { Markdown, MarkdownActions } from './Markdown';
 
 vi.mock('../lib/api', () => ({ openLink: vi.fn() }));
 
@@ -68,4 +68,18 @@ describe('an answer streaming in', () => {
     rerender(<Markdown text={text} />);
     expect(screen.getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('https://example.org');
   });
+});
+
+it('opens a link in the browser on a click of either kind, never in the window', () => {
+  const openLink = vi.fn();
+  render(
+    <MarkdownActions.Provider value={{ openLink, copyText: vi.fn() }}>
+      <Markdown text={'See [the docs](https://example.com/docs) or [this](javascript:alert(1)).'} />
+    </MarkdownActions.Provider>,
+  );
+  const [link, ...others] = screen.getAllByRole('link');
+  expect(others).toEqual([]);
+  const middle = (button: number) => fireEvent(link, new MouseEvent('auxclick', { button, bubbles: true, cancelable: true }));
+  expect([fireEvent.click(link), middle(1), middle(2)]).toEqual([false, false, true]);
+  expect(openLink.mock.calls).toEqual([['https://example.com/docs'], ['https://example.com/docs']]);
 });

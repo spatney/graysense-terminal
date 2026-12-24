@@ -49,7 +49,7 @@ function inView(el: Element): boolean {
  */
 export function mayClaimFocus(bay: BayId, card: Element | null): boolean {
   const s = useUi.getState();
-  if (s.overlay || s.app?.focused !== bay || !document.hasFocus() || typedWithin(1500)) return false;
+  if (s.overlay || s.closing || s.app?.focused !== bay || !document.hasFocus() || typedWithin(1500)) return false;
   if (card && !inView(card)) return false;
   const active = document.activeElement;
   if (!active || active === document.body || (card && card.contains(active))) return true;

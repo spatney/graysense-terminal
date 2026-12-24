@@ -114,6 +114,7 @@ export default function FileViewer({ bay, path, line, onClose }: Props) {
     const stop = native?.getCurrentWebview().window.onCloseRequested((e) => {
       e.preventDefault();
       if (!saving) setConfirm('close');
+      void native?.invoke('close_heard');
     });
     return () => {
       window.removeEventListener('beforeunload', warn);

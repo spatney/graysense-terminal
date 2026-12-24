@@ -1,7 +1,7 @@
 import { native } from './lib/platform';
 import { Suspense, useEffect, useRef } from 'react';
 import { MissionDragGhost, preloadRest } from './components/lazy';
-import { Overlays } from './components/Overlays';
+import { ClosingDialog, Overlays } from './components/Overlays';
 import { Sidebar, SIDEBAR_WIDTH } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
 import { Boundary, MenuHost, Tooltips, useMedia } from './components/ui';
@@ -11,11 +11,10 @@ import { useDrag } from './lib/drag';
 import { useFileDrop } from './lib/drop';
 import { useShortcuts } from './lib/shortcuts';
 import { useUi } from './lib/store';
-import { applyTheme, cssVar } from './lib/theme';
+import { cssVar } from './lib/theme';
 
 export function App() {
   const ready = useUi((s) => s.ready);
-  const theme = useUi((s) => s.settings?.theme);
   const zoom = useUi((s) => s.settings?.zoom);
   const chatText = useUi((s) => s.settings?.chat_text);
   const collapsed = useUi((s) => s.settings?.sidebar_collapsed ?? false);
@@ -29,12 +28,6 @@ export function App() {
   const unpeek = () => useUi.setState({ sidebarPeek: false });
 
   useEffect(() => {
-    if (!theme) return;
-    applyTheme(theme);
-    localStorage.setItem('gs-theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
     if (zoom && native) void native.getCurrentWebview().setZoom(zoom).catch(() => {});
   }, [zoom]);
 
@@ -44,13 +37,13 @@ export function App() {
   useEffect(() => {
     if (!ready || revealed.current) return;
     revealed.current = true;
-    // Show the window once the first real frame is on screen, then load the rest of the app.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (native) void native.invoke('window_reveal', { background: cssVar('--bg') }).catch(() => {});
-        preloadRest();
-      }),
-    );
+    // Show the window once the first real frame is on screen, icons included, then load the rest of the app.
+    const reveal = () => {
+      if (native) void native.invoke('window_reveal', { background: cssVar('--bg') }).catch(() => {});
+      preloadRest();
+    };
+    const icons = document.fonts?.load('16px codicon') ?? Promise.resolve();
+    void icons.catch(() => {}).then(() => requestAnimationFrame(() => requestAnimationFrame(reveal)));
   }, [ready]);
 
   useShortcuts();
@@ -87,6 +80,7 @@ export function App() {
       <Boundary label="This window">
         <Overlays />
       </Boundary>
+      {native && <ClosingDialog />}
       <Toasts />
       <Tooltips />
       <MenuHost />

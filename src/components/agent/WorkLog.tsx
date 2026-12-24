@@ -4,6 +4,7 @@ import type { AgentDto, ItemDto, NoticeItem, StatusDto } from '../../lib/types';
 import { Icon } from '../Icon';
 import { CopyButton, Markdown } from '../Markdown';
 import { ReadingHistory } from './scroll';
+import { SubagentCard, subagentState } from './SubagentCard';
 import { type Part, stepRow, type ToolRow, type Work } from './turns';
 
 /** The step a find is on: its work log opens, and so does the step when the match is inside it. */
@@ -11,7 +12,8 @@ export const FindReveal = createContext<{ i: number; detail: boolean } | null>(n
 
 export type Activity = Pick<AgentDto, 'busySince' | 'intent'> & { status: Pick<StatusDto, 'kind' | 'attention' | 'label'> };
 
-function useNow(on: boolean): number {
+/** The time, every second while `on`. */
+export function useNow(on: boolean): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!on) return;
@@ -61,7 +63,15 @@ export function Well({ title, text, cmd }: { title?: string; text: string; cmd?:
   );
 }
 
-function Step<T extends ToolRow>({ part, now, toolDetail, showThinking }: { part: Part<T>; now: number; toolDetail: (tool: T) => ReactNode; showThinking?: boolean }) {
+interface StepProps<T extends ToolRow> {
+  part: Part<T>;
+  now: number;
+  toolDetail: (tool: T) => ReactNode;
+  onSubagent?: (id: string) => void;
+  showThinking?: boolean;
+}
+
+function Step<T extends ToolRow>({ part, now, toolDetail, onSubagent, showThinking }: StepProps<T>) {
   const [userOpen, setOpen] = useState<boolean | null>(null);
   const found = useContext(FindReveal);
   const revealed = found?.i === part.i && found.detail;
@@ -77,15 +87,24 @@ function Step<T extends ToolRow>({ part, now, toolDetail, showThinking }: { part
       </div>
     );
   }
+  if (it.type === 'subagent') {
+    // A host that doesn't say which one it is (Remote) can't show what it did.
+    const show = onSubagent && it.id ? () => onSubagent(it.id) : undefined;
+    return (
+      <div className={`step subagent ${subagentState(it) === 'running' ? 'running' : ''}`} data-find={part.i}>
+        <SubagentCard x={it} now={now} onOpen={show} />
+      </div>
+    );
+  }
   const { label, target } = stepRow(it);
-  const prose = it.type === 'reasoning' || it.type === 'subagent';
+  // What it thought, or a subagent's name: words, not code.
+  const prose = it.type === 'reasoning' || (it.type === 'tool' && it.family === 'task');
   let icon = 'circle-small';
   let meta: string | null = null;
   let metaTip: string | undefined;
   let stats: ReactNode = null;
   let state: 'running' | 'ok' | 'failed' = 'ok';
   let detail: ReactNode = null;
-  let sub: ReactNode = null;
   switch (it.type) {
     case 'tool':
       icon = FAMILY_ICON[it.family];
@@ -102,12 +121,6 @@ function Step<T extends ToolRow>({ part, now, toolDetail, showThinking }: { part
           <Markdown className="worklog-note" text={it.text} streaming={!it.done} />
         </div>
       );
-      break;
-    case 'subagent':
-      icon = 'hubot';
-      state = it.done == null ? 'running' : it.done ? 'ok' : 'failed';
-      meta = plural(it.tools, 'step');
-      if (it.done == null && it.current) sub = <div className="step-sub mono ellipsis">{it.current}</div>;
       break;
     case 'permission':
       icon = 'shield';
@@ -144,7 +157,6 @@ function Step<T extends ToolRow>({ part, now, toolDetail, showThinking }: { part
         {meta && <span className="step-meta" data-tip={metaTip}>{meta}</span>}
         {detail && <Icon name="chevron-right" className="step-caret" />}
       </button>
-      {sub}
       {open && detail}
     </div>
   );
@@ -195,12 +207,16 @@ interface WorkLogProps<T extends ToolRow> {
   agent?: Activity | null;
   toolDetail: (tool: T) => ReactNode;
   onPrompt?: (i: number) => void;
+  /** Show what a subagent said and did. */
+  onSubagent?: (id: string) => void;
   showThinking?: boolean;
+  /** Unfolded, when the steps are all there is to see. */
+  startOpen?: boolean;
 }
 
-export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDetail, onPrompt, showThinking }: WorkLogProps<T>) {
+export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDetail, onPrompt, onSubagent, showThinking, startOpen }: WorkLogProps<T>) {
   const now = useNow(turn.live);
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const [userOpen, setUserOpen] = useState<boolean | null>(startOpen && !turn.live ? true : null);
   const [autoOpen, setAutoOpen] = useState(turn.live);
   const [first, setFirst] = useState<number | null>(null);
   const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note' || p.t === 'prompt');
@@ -215,12 +231,12 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
       setAutoOpen(true);
       return;
     }
-    if (!autoOpen || hovered || userOpen != null) return;
+    if (!autoOpen || hovered || userOpen != null || startOpen) return;
     const log = body.current?.parentElement;
     const pane = log?.closest('.chat-scroll');
     if (latestAnswer && log && pane?.clientHeight && pane.scrollHeight - pane.clientHeight < log.offsetHeight) return;
     setAutoOpen(false);
-  }, [turn.live, autoOpen, userOpen, hovered, latestAnswer]);
+  }, [turn.live, autoOpen, userOpen, hovered, latestAnswer, startOpen]);
   // Don't fold a live log away under a reader, or drop the step they're inspecting from the window.
   const keepOpen = () => {
     setUserOpen(true);
@@ -259,7 +275,9 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
         ? `Worked for ${duration(endedAt - startedAt)}`
         : 'Worked';
   const n = steps.filter((p) => p.t === 'step').length;
-  const shown = open && !revealed && (first ?? start) > 0 ? steps.slice(first ?? start) : steps;
+  const from = open && !revealed ? (first ?? start) : 0;
+  // Subagents still at work stay in sight, however much was done since they were started.
+  const shown = from > 0 ? steps.filter((p, i) => i >= from || (p.item.type === 'subagent' && subagentState(p.item) === 'running')) : steps;
   return (
     <div className={`worklog ${turn.live ? 'live' : ''} ${open ? 'open' : ''}`}>
       <button type="button" className="worklog-head" onClick={() => setUserOpen(!open)} aria-expanded={open}>
@@ -290,7 +308,7 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
           )}
           {shown.map((p) => p.t === 'prompt' && onPrompt
             ? <WaitingStep key={p.i} part={p} onPrompt={onPrompt} />
-            : <Step key={p.i} part={p} now={now} toolDetail={toolDetail} showThinking={showThinking} />)}
+            : <Step key={p.i} part={p} now={now} toolDetail={toolDetail} onSubagent={onSubagent} showThinking={showThinking} />)}
         </div>
       )}
     </div>

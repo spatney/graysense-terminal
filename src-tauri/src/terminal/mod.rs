@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::ipc::Channel;
 
 pub mod integration;
@@ -207,12 +208,53 @@ impl Terminals {
         }
     }
 
+    /// How many have something running in them, not just their shell at its prompt. (What runs
+    /// inside WSL can't be told from here.)
+    pub fn busy(&self) -> usize {
+        let shells: Vec<u32> = self.sessions.lock().unwrap().values().filter(|s| !s.exited.load(Ordering::Acquire)).filter_map(|s| s.pid).collect();
+        if shells.is_empty() {
+            return 0;
+        }
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let processes: Vec<Running> = sys
+            .processes()
+            .iter()
+            .map(|(pid, p)| Running { pid: pid.as_u32(), parent: p.parent().map(|p| p.as_u32()), started: p.start_time(), name: p.name().to_string_lossy().to_ascii_lowercase() })
+            .collect();
+        shells.into_iter().filter(|&shell| runs_something(&processes, shell)).count()
+    }
+
     fn get(&self, id: &str) -> Result<Arc<Session>, String> {
         self.sessions.lock().unwrap().get(id).cloned().ok_or_else(|| ENDED.into())
     }
 }
 
 const ENDED: &str = "That terminal has ended.";
+
+struct Running {
+    pid: u32,
+    parent: Option<u32>,
+    /// In seconds since the epoch.
+    started: u64,
+    name: String,
+}
+
+/// The shell `pid` has started something that's still running.
+fn runs_something(processes: &[Running], pid: u32) -> bool {
+    let Some(shell) = processes.iter().find(|p| p.pid == pid) else { return false };
+    processes
+        .iter()
+        // A process outlives the one that started it, whose number then goes to another.
+        .filter(|p| p.parent == Some(pid) && p.pid != pid && p.started >= shell.started)
+        .any(|p| match p.name.as_str() {
+            // Not the user's: what draws a console, and WSL's helper.
+            "conhost.exe" | "openconsole.exe" | "wslhost.exe" | "wslrelay.exe" => false,
+            // Git Bash and WSL start themselves again: what counts is what that one runs.
+            name if name == shell.name => runs_something(processes, p.pid),
+            _ => true,
+        })
+}
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 }
@@ -465,4 +507,51 @@ mod tests {
         let launch = Launch { id: "run".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some("echo graysense-%OS%".into()) };
         let out = run(launch, "graysense-Windows_NT");
         assert!(out.contains("graysense-Windows_NT"), "the command didn't run: {out}");
-    }}
+    }
+
+    #[test]
+    fn only_a_shell_that_runs_something_is_busy() {
+        let p = |pid, parent, started, name: &str| Running { pid, parent: Some(parent), started, name: name.into() };
+        let all = [
+            p(10, 1, 100, "pwsh.exe"),
+            p(11, 10, 101, "conhost.exe"),
+            // Git Bash: a shell in a shell, at its prompt and running something.
+            p(20, 1, 100, "bash.exe"),
+            p(21, 20, 101, "bash.exe"),
+            p(30, 1, 100, "bash.exe"),
+            p(31, 30, 101, "bash.exe"),
+            p(32, 31, 200, "node.exe"),
+            // Started by a process that had this shell's number before it.
+            p(40, 1, 100, "cmd.exe"),
+            p(41, 40, 50, "code.exe"),
+            p(50, 1, 100, "cmd.exe"),
+            p(51, 50, 100, "node.exe"),
+        ];
+        let busy: Vec<u32> = [10, 20, 30, 40, 50, 60].into_iter().filter(|&pid| runs_something(&all, pid)).collect();
+        assert_eq!(busy, [30, 50]);
+    }
+
+    #[test]
+    fn a_terminal_is_busy_while_a_command_runs_in_it() {
+        let terminals = Terminals::default();
+        let screen = terminals.clone();
+        let events = Channel::new(move |body| {
+            if matches!(&body, InvokeResponseBody::Json(json) if json.contains("\\u001b[6n")) {
+                let _ = screen.write("t", "\x1b[1;1R");
+            }
+            Ok(())
+        });
+        let comspec = std::env::var_os("ComSpec").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("cmd.exe"));
+        let shell = Shell::new("cmd", "Command Prompt", comspec, &["/D"]);
+        let info = terminals.spawn(Launch { id: "t".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: None }, events).unwrap();
+        assert!(info.pid.is_some());
+        assert_eq!(terminals.busy(), 0, "at its prompt");
+        terminals.write("t", "ping -n 30 127.0.0.1\r").unwrap();
+        let started = Instant::now();
+        while terminals.busy() == 0 && started.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(terminals.busy(), 1);
+        terminals.kill("t");
+    }
+}

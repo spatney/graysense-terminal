@@ -18,15 +18,18 @@ import './styles/panels/sync.css';
 import './styles/pages.css';
 import { App } from './App';
 import { MarkdownActions } from './components/Markdown';
+import { ThemeProvider } from './components/ThemeProvider';
 import { copyText } from './components/ui';
 import { act, connect, openLink } from './lib/api';
+import { installClosing } from './lib/closing';
+import { installDocks } from './lib/docks';
 import { installDrafts } from './lib/drafts';
+import { installErrorLog } from './lib/errors';
 import { installKeyClock } from './lib/focus';
 import { focusComposer, useUi } from './lib/store';
 import { listen } from '@tauri-apps/api/event';
 
-// Paper is the only light theme. Older dark themes start on the default Graphite palette.
-if (localStorage.getItem('gs-theme') === 'paper') document.documentElement.dataset.theme = 'paper';
+installErrorLog();
 
 // The page is the app: no browser context menu, no reload or zoom keys.
 window.addEventListener('contextmenu', (e) => {
@@ -40,12 +43,16 @@ window.addEventListener('keydown', (e) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MarkdownActions.Provider value={{ openLink, copyText }}>
-      <App />
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
     </MarkdownActions.Provider>
   </StrictMode>,
 );
 
 installDrafts();
+installDocks();
+installClosing();
 installKeyClock();
 // Minimized or covered, nobody sees updates: the core sends fewer, bigger ones.
 document.addEventListener('visibilitychange', () => void act({ type: 'windowVisible', visible: document.visibilityState === 'visible' }));

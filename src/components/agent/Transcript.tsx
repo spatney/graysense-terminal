@@ -6,8 +6,8 @@ import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
 import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
-import { setDraft, fillDraft, focusComposer, openOverlay, revealPrompt, type Sending, setDock, useUi } from '../../lib/store';
-import type { AgentDto, BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
+import { setDraft, fillDraft, focusComposer, openOverlay, openSubagent, revealPrompt, type Sending, setDock, useUi } from '../../lib/store';
+import type { BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
 import { appPoint } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
@@ -19,7 +19,7 @@ import { FilesChanged } from './FilesChanged';
 import { findHits, matcher, paint, rangesIn, reveal } from './find';
 import { ReadingHistory, useChatScroll } from './scroll';
 import { type AgentTurn, group } from './turns';
-import { FindReveal, Notice, Well, WorkLog } from './WorkLog';
+import { type Activity, FindReveal, Notice, Well, WorkLog } from './WorkLog';
 
 export { type Block, group } from './turns';
 
@@ -84,6 +84,18 @@ function CanvasLinks({ bay, ids }: { bay: number; ids: string[] }) {
   );
 }
 
+/** From a step about a subagent to what it said and did. */
+function SubagentLink({ id }: { id: string }) {
+  const bay = useContext(InBay);
+  const name = useUi((s) => (bay == null ? null : s.subagents[bay]?.find((x) => x.id === id)?.name));
+  if (bay == null || !name) return null;
+  return (
+    <button type="button" className="file-chip no-find" data-tip="Show what it said and did" onClick={() => openSubagent(bay, id)}>
+      <Icon name="hubot" /> <span className="ellipsis">Open {name}</span>
+    </button>
+  );
+}
+
 function ToolDetail({ tool, cwd }: { tool: ToolDto; cwd: string | null }) {
   const a = tool.args ?? {};
   const output = tool.output || tool.result || '';
@@ -109,8 +121,9 @@ function ToolDetail({ tool, cwd }: { tool: ToolDto; cwd: string | null }) {
       else if (a.file_text != null) blocks.push(<CodeBlock key="file" code={String(a.file_text)} lang={langOf(a.path)} maxHeight={320} />);
       break;
     case 'task':
-      if (a.prompt) blocks.push(<Markdown key="prompt" className="worklog-note" text={String(a.prompt)} />);
+      if (a.prompt || a.message) blocks.push(<Markdown key="prompt" className="worklog-note" text={String(a.prompt || a.message)} />);
       if (output) blocks.push(<Well key="out" title="Result" text={output} />);
+      if (typeof a.agent_id === 'string') blocks.push(<SubagentLink key="agent" id={a.agent_id} />);
       break;
     default:
       if (tool.family === 'other' || tool.family === 'graysense' || tool.family === 'canvas' || tool.family === 'sql') {
@@ -235,7 +248,7 @@ interface AgentTurnProps {
   bayId: number;
   turn: AgentTurn;
   /** Only for the live turn (its status and timing change constantly). */
-  agent: AgentDto | null;
+  agent: Activity | null;
   sessionId: string | null;
   sessionTitle: string;
   /** The session's folder, which file paths show relative to. */
@@ -246,6 +259,8 @@ interface AgentTurnProps {
   last: boolean;
   /** It came after the conversation was shown (it fades in). */
   fresh: boolean;
+  /** Its steps start unfolded when it has no answer. */
+  startOpen?: boolean;
 }
 
 const sameTurn = (a: AgentTurnProps, b: AgentTurnProps) =>
@@ -273,7 +288,8 @@ function QuoteMessage({ bay, text }: { bay: number; text: string }) {
   );
 }
 
-const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, last, fresh }: AgentTurnProps) {
+/** What an agent did about a message, and what it answered: the session's own, or a subagent. */
+export const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionId, sessionTitle, cwd, retry, last, fresh, startOpen }: AgentTurnProps) {
   const notices = turn.parts.filter((p) => p.t === 'notice');
   const memories = turn.parts.filter((p) => p.t === 'memory');
   const answer = turn.answer;
@@ -291,7 +307,8 @@ const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, sessionI
   // Prompts waiting for you show above the message box (PromptDock); the work log marks where they came.
   return (
     <div className={`turn${last ? ' turn--last' : ''}${turn.live ? ' turn--live' : ''}${fresh ? ' turn--new' : ''}`}>
-      <WorkLog turn={turn} latestAnswer={!!answer && (turn.live || last)} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)} />
+      <WorkLog turn={turn} latestAnswer={!!answer && (turn.live || last)} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)}
+        onSubagent={(id) => openSubagent(bayId, id)} startOpen={startOpen && !answer} />
       {answer && (
         <div className="answer" data-find={answer.i}>
           <Answer text={answer.item.text} done={answer.item.done} />
@@ -601,7 +618,7 @@ export function quotable(root: Element, sel: Selection | null): { text: string; 
 }
 
 /** Selecting text in an answer or a step offers to quote it in your reply. */
-function QuoteSelection({ bay, scroller }: { bay: number; scroller: React.RefObject<HTMLDivElement | null> }) {
+export function QuoteSelection({ bay, scroller }: { bay: number; scroller: React.RefObject<HTMLDivElement | null> }) {
   const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
     const el = scroller.current;

@@ -3,12 +3,15 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
 import { TerminalKeys } from '../components/terminal/TerminalKeys';
+import { usePalette } from '../components/ThemeProvider';
+import { terminalTheme } from '../lib/theme';
 import type { Client, Screen } from './relay';
 import { followRemoteTerminal } from './terminalViewport';
 
 export default function RemoteShell({ view, client }: { view: Extract<Screen, { kind: 'shell' }>; client: Client }) {
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
+  const theme = usePalette();
   const [error, setError] = useState('');
   useEffect(() => {
     const term = new Terminal({
@@ -17,7 +20,7 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
       fontSize: 13,
       cursorBlink: true,
       fontFamily: "'Graysense Terminal Symbols', 'Symbols Nerd Font Mono', Consolas, monospace",
-      theme: { background: '#07090b', foreground: '#e1e8ec', cursor: '#68d8ff' },
+      theme: terminalTheme(),
     });
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
@@ -53,6 +56,12 @@ export default function RemoteShell({ view, client }: { view: Extract<Screen, { 
       term.dispose();
     };
   }, [client]);
+  useEffect(() => {
+    const term = terminal.current;
+    if (!term) return;
+    term.options.theme = terminalTheme();
+    term.options.minimumContrastRatio = theme === 'paper' ? 4.5 : 1;
+  }, [client, theme]);
   useEffect(() => {
     const term = terminal.current!;
     term.resize(view.cols, view.rows);

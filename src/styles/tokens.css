@@ -54,6 +54,14 @@
   color-scheme: dark;
 }
 
+/* Before the app picks a palette, a light device gets a light page rather than a dark flash. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #fcfcfe;
+    color-scheme: light;
+  }
+}
+
 /* Paper: porcelain canvas, white input surfaces and indigo ink. */
 [data-theme='paper'] {
   --bg: #fcfcfe;

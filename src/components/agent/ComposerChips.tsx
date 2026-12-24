@@ -53,14 +53,15 @@ export function ModeChip({ bay, agent }: { bay: BayDto; agent: AgentDto }) {
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
         <Icon name={mode.icon} />
-        <span className="mode-name ellipsis">{name}</span>
+        {custom && <span className="mode-agent ellipsis">{custom.name}</span>}
+        <span className="mode-name">{mode.label}</span>
+        <Icon name="chevron-down" className="mode-caret" />
         {agent.autoApprove && (
           <span className="mode-auto">
             <Icon name="shield" />
             <span className="mode-auto-label">Approving all</span>
           </span>
         )}
-        <Icon name="chevron-down" className="mode-caret" />
       </button>
       {anchor && (
         <Popover anchor={anchor} onClose={close} label="Mode" className="mode-pop" onKeyDown={arrowKeys}>

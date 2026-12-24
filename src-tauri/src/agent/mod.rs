@@ -2,6 +2,9 @@
 
 pub mod backend;
 pub mod forms;
+mod subagents;
+
+pub use subagents::{SubState, Subagent, SubagentCard};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -60,6 +63,8 @@ pub enum Status {
     Thinking,
     Streaming,
     Tool(String),
+    /// Its subagents are working: it goes on when they answer.
+    Delegating,
     Waiting(String),
     Compacting,
     Error(String),
@@ -74,6 +79,7 @@ impl Status {
             Status::Thinking => "Thinking".into(),
             Status::Streaming => "Writing".into(),
             Status::Tool(t) => format!("Running {t}"),
+            Status::Delegating => "Waiting for subagents".into(),
             Status::Waiting(w) => format!("Needs {w}"),
             Status::Compacting => "Compacting".into(),
             Status::Error(_) => "Error".into(),
@@ -81,7 +87,7 @@ impl Status {
         }
     }
     pub fn is_busy(&self) -> bool {
-        matches!(self, Status::Thinking | Status::Streaming | Status::Tool(_) | Status::Compacting | Status::Booting)
+        matches!(self, Status::Thinking | Status::Streaming | Status::Tool(_) | Status::Delegating | Status::Compacting | Status::Booting)
     }
     pub fn needs_attention(&self) -> bool {
         matches!(self, Status::Waiting(_))
@@ -99,9 +105,18 @@ pub enum PermDecision {
 pub struct PermissionPrompt {
     pub request_id: String,
     pub raw: Value,
+    /// The subagent asking (its id); None: the session's own agent.
+    pub agent: Option<String>,
     pub reply: Option<oneshot::Sender<PermDecision>>,
     pub outcome: Option<String>,
     pub feedback: String,
+}
+
+impl PermissionPrompt {
+    /// The tool call it's about.
+    pub fn call(&self) -> Option<&str> {
+        ["/promptRequest/toolCallId", "/permissionRequest/toolCallId"].iter().find_map(|p| self.raw.pointer(p)?.as_str())
+    }
 }
 
 pub struct ElicitPrompt {
@@ -154,6 +169,8 @@ pub struct ToolCard {
     pub title: Option<String>,
     pub intention: Option<String>,
     pub args: Value,
+    /// Who it's about, when the arguments only have an id: a subagent's name.
+    pub about: Option<String>,
     pub mcp_server: Option<String>,
     pub state: ToolState,
     pub progress: Option<String>,
@@ -167,7 +184,8 @@ pub struct ToolCard {
     pub files: Vec<FileEdit>,
     /// The lines the tool added and removed in all, as the CLI counts them (its result can be cut short).
     pub lines: Option<(u32, u32)>,
-    pub started: Instant,
+    /// When it started (Unix ms), and how long it took (s).
+    pub started: i64,
     pub elapsed: Option<f32>,
     pub has_app: bool,
     /// Which event streams the output (some tools send it as both partial results and shell output).
@@ -202,6 +220,47 @@ impl ToolCard {
         Some(crate::memory::redact_secrets(&trunc(line, 160)))
     }
 
+    /// What it works on, in a word or a short line.
+    pub fn target(&self) -> Option<String> {
+        self.about.clone().or_else(|| tool_target(&self.name, &self.args))
+    }
+
+    /// More of its output.
+    fn print(&mut self, chunk: &str) {
+        self.output.push_str(chunk);
+        if self.output.len() > 96_000 {
+            let cut = self.output.len() - 64_000;
+            let cut = (cut..self.output.len()).find(|i| self.output.is_char_boundary(*i)).unwrap_or(cut);
+            self.output.drain(..cut);
+            self.dropped += cut;
+        }
+    }
+
+    /// It finished at `at` (Unix ms): `d` is what its `tool.execution_complete` event says.
+    fn complete(&mut self, d: &Value, at: i64) {
+        let result = d.get("result").unwrap_or(&Value::Null);
+        self.state = if d.get("success").and_then(Value::as_bool).unwrap_or(true) { ToolState::Ok } else { ToolState::Failed };
+        self.elapsed = Some((at - self.started).max(0) as f32 / 1000.0);
+        self.result = s(result, "detailedContent").or_else(|| s(result, "content"));
+        self.error = d.pointer("/error/message").and_then(Value::as_str).map(str::to_owned);
+        self.exit_code = d.pointer("/shellExecution/exitCode").and_then(Value::as_i64);
+        if let Some(edits) = d.get("fileEdits").and_then(Value::as_array) {
+            self.files = edits
+                .iter()
+                .filter_map(|e| {
+                    let kind = match e.get("kind").and_then(Value::as_str) {
+                        Some("create") => "create",
+                        Some("delete") => "delete",
+                        _ => "edit",
+                    };
+                    Some(FileEdit { path: s(e, "path")?, kind })
+                })
+                .collect();
+        }
+        self.lines = line_counts(d);
+        self.has_app = result.get("uiResource").is_some_and(|v| !v.is_null());
+    }
+
     /// The files the tool created or edited: the one it was asked to write, and those it reported
     /// writing when it finished (a patch names its files only then).
     fn changed_paths(&self) -> Vec<String> {
@@ -234,14 +293,6 @@ pub enum Level {
     Error,
 }
 
-pub struct SubagentCard {
-    pub name: String,
-    pub description: String,
-    pub done: Option<bool>,
-    pub tools: u32,
-    pub current: Option<String>,
-}
-
 pub enum Item {
     /// `files`: attached files' full paths (a name for attachments without one). `took`: how long
     /// the agent worked on it, in ms (from the turn's first to its last event). `event_id`: its
@@ -257,7 +308,7 @@ pub enum Item {
     Plan(PlanPrompt),
     Switch(SwitchPrompt),
     Notice { level: Level, text: String },
-    Subagent(SubagentCard),
+    Subagent(Box<SubagentCard>),
     /// Something was saved to memory from this conversation (with Undo).
     Memory { ids: Vec<crate::memory::MemoryId>, text: String, learned: bool, undone: bool },
     /// Memories attached to a prompt or found by the agent.
@@ -419,6 +470,8 @@ pub enum Effect {
     Log(LogLine),
     OpenApp(AppRequest),
     Finished,
+    /// What this subagent did before is needed from the history: it's working again.
+    ReadSubagent(String),
     /// MCP server status/tools changed; the MCP panel should refresh.
     McpChanged,
 }
@@ -450,9 +503,19 @@ pub struct AgentView {
     pub status: Status,
     pub intent: Option<String>,
     pub items: Vec<Item>,
+    /// Where messages, thoughts, tools and subagents ("msg:…", "rsn:…", "tool:…", "sub:…") are in `items`.
     index: HashMap<String, usize>,
     intents: HashMap<String, String>,
-    sub_by_agent: HashMap<String, usize>,
+    /// The subagents it started, and those they did, oldest first.
+    pub subagents: Vec<Subagent>,
+    /// The subagents' running tool calls, and whose they are.
+    calls: HashMap<String, String>,
+    /// The last [Subagent::rev] given.
+    sub_rev: u64,
+    /// Events are being read again from the history: what subagents did stays there.
+    replaying: bool,
+    /// The agent's own turn is over (its subagents may still be working).
+    loop_idle: bool,
     local_echo: VecDeque<Echo>,
     /// The last [Echo::key] given.
     echo_key: u64,
@@ -466,11 +529,13 @@ pub struct AgentView {
     pub context: Option<(i64, i64)>,
     pub tool_count: u32,
     pub turns: u32,
+    /// The files the agent and its subagents changed.
     pub files: Vec<String>,
+    /// The same, to tell whether one is there already.
+    changed: HashSet<String>,
     pub busy_since: Option<Since>,
     pub auto_approve: Arc<AtomicBool>,
     pub mission: Option<u64>,
-    pub subagents_active: u32,
     pub sent_history: Vec<String>,
     pub canvases: Vec<crate::canvas::CanvasInstance>,
     pub apps: Vec<AppTab>,
@@ -592,6 +657,9 @@ pub fn tool_verb(name: &str) -> String {
         "web_fetch" => "Fetch".into(),
         "web_search" => "Web search".into(),
         "task" => "Delegate to subagent".into(),
+        "read_agent" => "Check on".into(),
+        "write_agent" => "Message".into(),
+        "list_agents" => "List subagents".into(),
         "skill" => "Use skill".into(),
         "sql" => "Query".into(),
         "store_memory" => "Remember".into(),
@@ -629,7 +697,13 @@ pub fn tool_label(card: &ToolCard, target: Option<&str>) -> String {
             _ => {}
         }
     }
-    let meaningful = |s: &str| s.trim().chars().filter(|c| c.is_alphanumeric()).count() >= 3 && Some(s.trim()) != target;
+    let path = s(&card.args, "path").filter(|p| p.len() > 3);
+    let meaningful = |s: &str| {
+        s.trim().chars().filter(|c| c.is_alphanumeric()).count() >= 3
+            && Some(s.trim()) != target
+            // "View the file at C:\app\cart.js" says no more than "Read cart.js".
+            && !path.as_deref().is_some_and(|p| s.contains(p))
+    };
     let pick = card.intention.as_deref().filter(|s| meaningful(s)).or(card.title.as_deref().filter(|s| meaningful(s)));
     match pick {
         Some(s) => {
@@ -641,7 +715,106 @@ pub fn tool_label(card: &ToolCard, target: Option<&str>) -> String {
     }
 }
 
+/// Fold an event about what an agent says, thinks or does into its conversation (the session's own,
+/// or a subagent's). Returns the item it added or changed.
+fn fold(items: &mut Vec<Item>, index: &mut HashMap<String, usize>, intents: &mut HashMap<String, String>, ev: &SessionEvent) -> Option<usize> {
+    let d = &ev.data;
+    fn add(items: &mut Vec<Item>, index: &mut HashMap<String, usize>, id: String, item: Item) -> Option<usize> {
+        items.push(item);
+        index.insert(id, items.len() - 1);
+        Some(items.len() - 1)
+    }
+    match ev.event_type.as_str() {
+        kind @ ("assistant.reasoning_delta" | "assistant.message_delta") => {
+            let thought = kind == "assistant.reasoning_delta";
+            let id = if thought { format!("rsn:{}", s(d, "reasoningId").unwrap_or_default()) } else { format!("msg:{}", s(d, "messageId").unwrap_or_default()) };
+            let delta = s(d, "deltaContent").unwrap_or_default();
+            let Some(i) = index.get(&id).copied() else {
+                return add(items, index, id, if thought { Item::Reasoning { text: delta, done: false } } else { Item::Assistant { text: delta, done: false } });
+            };
+            // Once it's done, the whole text is there.
+            if let Some(Item::Reasoning { text, done: false } | Item::Assistant { text, done: false }) = items.get_mut(i) {
+                text.push_str(&delta);
+            }
+            Some(i)
+        }
+        kind @ ("assistant.reasoning" | "assistant.message") => {
+            for r in d.get("toolRequests").and_then(Value::as_array).into_iter().flatten() {
+                if let (Some(id), Some(intent)) = (s(r, "toolCallId"), s(r, "intentionSummary")) {
+                    intents.insert(id, intent);
+                }
+            }
+            let thought = kind == "assistant.reasoning";
+            let id = if thought { format!("rsn:{}", s(d, "reasoningId").unwrap_or_default()) } else { format!("msg:{}", s(d, "messageId").unwrap_or_default()) };
+            let content = s(d, "content").unwrap_or_default();
+            match index.get(&id).copied() {
+                Some(i) => {
+                    if let Some(Item::Reasoning { text, done } | Item::Assistant { text, done }) = items.get_mut(i) {
+                        if !content.is_empty() {
+                            *text = content;
+                        }
+                        *done = true;
+                    }
+                    Some(i)
+                }
+                None if content.trim().is_empty() => None,
+                None => add(items, index, id, if thought { Item::Reasoning { text: content, done: true } } else { Item::Assistant { text: content, done: true } }),
+            }
+        }
+        "tool.execution_start" => {
+            let id = s(d, "toolCallId").unwrap_or_default();
+            let name = s(d, "toolName").unwrap_or_else(|| "tool".into());
+            if name == "report_intent" {
+                return None;
+            }
+            let card = ToolCard {
+                name,
+                title: s(d, "toolTitle"),
+                intention: intents.get(&id).cloned(),
+                args: d.get("arguments").cloned().unwrap_or(Value::Null),
+                about: None,
+                mcp_server: s(d, "mcpServerName"),
+                state: ToolState::Running,
+                progress: None,
+                output: String::new(),
+                dropped: 0,
+                result: None,
+                error: None,
+                exit_code: None,
+                files: Vec::new(),
+                lines: None,
+                started: at_ms(ev),
+                elapsed: None,
+                has_app: false,
+                stream: None,
+            };
+            add(items, index, format!("tool:{id}"), Item::Tool(Box::new(card)))
+        }
+        "tool.execution_partial_result" | "tool.shell_output" | "tool.execution_progress" | "tool.execution_complete" => {
+            let i = index.get(&format!("tool:{}", s(d, "toolCallId").unwrap_or_default())).copied()?;
+            let Some(Item::Tool(card)) = items.get_mut(i) else { return None };
+            match ev.event_type.as_str() {
+                "tool.execution_progress" => card.progress = s(d, "progressMessage"),
+                "tool.execution_complete" => card.complete(d, at_ms(ev)),
+                kind => {
+                    let shell = kind == "tool.shell_output";
+                    if card.state == ToolState::Running && *card.stream.get_or_insert(shell) == shell {
+                        card.print(&s(d, "partialOutput").or_else(|| s(d, "output")).unwrap_or_default());
+                    }
+                }
+            }
+            Some(i)
+        }
+        _ => None,
+    }
+}
+
 impl AgentView {
+    /// [`fold`] an event into the session's own conversation.
+    fn fold(&mut self, ev: &SessionEvent) -> Option<usize> {
+        fold(&mut self.items, &mut self.index, &mut self.intents, ev)
+    }
+
     pub fn new(bay: BayId, cwd: PathBuf, mode: Mode) -> Self {
         let project = crate::memory::Project::for_dir(&cwd);
         let worktree = crate::worktree::detect(&cwd);
@@ -660,7 +833,11 @@ impl AgentView {
             items: Vec::new(),
             index: HashMap::new(),
             intents: HashMap::new(),
-            sub_by_agent: HashMap::new(),
+            subagents: Vec::new(),
+            calls: HashMap::new(),
+            sub_rev: 0,
+            replaying: false,
+            loop_idle: false,
             local_echo: VecDeque::new(),
             echo_key: 0,
             seen: HashSet::new(),
@@ -672,10 +849,10 @@ impl AgentView {
             tool_count: 0,
             turns: 0,
             files: Vec::new(),
+            changed: HashSet::new(),
             busy_since: None,
             auto_approve: Arc::new(AtomicBool::new(false)),
             mission: None,
-            subagents_active: 0,
             sent_history: Vec::new(),
             canvases: Vec::new(),
             apps: Vec::new(),
@@ -762,7 +939,12 @@ impl AgentView {
     /// echo of `sent` is matched to it). Sent mid-turn, it waits in [`Self::queued`] until the
     /// agent reads it: at its next step if `steer`, else after the turn.
     pub fn echo_user_shown(&mut self, shown: &str, sent: &str, files: Vec<String>, steer: bool) {
-        let mid_turn = matches!(self.status, Status::Thinking | Status::Streaming | Status::Tool(_) | Status::Waiting(_) | Status::Compacting);
+        let mid_turn = match self.status {
+            // Its turn is over: it reads the message at once.
+            Status::Delegating => !self.loop_idle,
+            Status::Thinking | Status::Streaming | Status::Tool(_) | Status::Waiting(_) | Status::Compacting => true,
+            _ => false,
+        };
         let message = QueuedMessage { text: shown.to_owned(), files, steer };
         let mut item = None;
         if !mid_turn {
@@ -823,12 +1005,9 @@ impl AgentView {
 
     /// Add a file the agent changed to the session's list, once however the tools wrote its path.
     fn note_changed(&mut self, path: String) {
-        let key = |p: &str| {
-            let p = Path::new(p);
-            crate::memory::project_key(&if p.is_relative() { self.cwd.join(p) } else { p.to_path_buf() })
-        };
-        let k = key(&path);
-        if !self.files.iter().any(|f| key(f) == k) {
+        let p = Path::new(&path);
+        let key = crate::memory::project_key(&if p.is_relative() { self.cwd.join(p) } else { p.to_path_buf() });
+        if self.changed.insert(key) {
             self.files.push(path);
         }
     }
@@ -886,15 +1065,11 @@ impl AgentView {
                     card.state = ToolState::Failed;
                     card.error.get_or_insert_with(|| "Interrupted before it finished.".into());
                 }
-                Item::Subagent(card) if card.done.is_none() => {
-                    card.done = Some(false);
-                    card.current = None;
-                }
                 _ => {}
             }
         }
         self.cancel_prompts();
-        self.subagents_active = 0;
+        self.finish_subagents(SubState::Stopped);
         self.busy_since = None;
         self.intent = None;
     }
@@ -915,6 +1090,7 @@ impl AgentView {
                 outcome.get_or_insert_with(|| "cancelled".into());
             }
         }
+        self.mark_asking();
     }
 
     /// The transcript's last item is the notice that the turn was stopped.
@@ -931,14 +1107,19 @@ impl AgentView {
         // Unanswered prompts are declined by dropping their reply channels.
         self.items.clear();
         self.index.clear();
-        self.sub_by_agent.clear();
+        self.mark_asking();
         self.learn_cursor = 0;
         for e in self.local_echo.iter_mut() {
             e.item = None;
         }
         if self.status.needs_attention() {
-            self.status = Status::Thinking;
+            self.status = self.at_work();
         }
+    }
+
+    /// What it's doing once nothing waits for you: its own work, or waiting for its subagents.
+    fn at_work(&self) -> Status {
+        if self.loop_idle && self.subagents_running() > 0 { Status::Delegating } else { Status::Thinking }
     }
 
     /// The conversation can be rewound now: the session is up, nothing is running in it, and
@@ -972,17 +1153,17 @@ impl AgentView {
         let (status, intent, cursor) = (self.status.clone(), self.intent.clone(), self.learn_cursor);
         self.index.clear();
         self.intents.clear();
-        self.sub_by_agent.clear();
         self.seen.clear();
         self.files.clear();
+        self.changed.clear();
         (self.tokens_in, self.tokens_out, self.tool_count, self.turns) = (0, 0, 0, 0);
         self.usage.clear();
         for e in self.local_echo.iter_mut() {
             e.item = None;
         }
-        for ev in events {
-            let _ = self.apply(ev);
-        }
+        let here = self.reset_subagents();
+        self.replay(events);
+        self.restore_subagents(here, events);
         for (after, item) in kept {
             // At the end of the turn its message started.
             let message = after.and_then(|id| self.items.iter().position(|i| matches!(i, Item::User { event_id: Some(e), .. } if *e == id)));
@@ -996,10 +1177,20 @@ impl AgentView {
         }
     }
 
+    /// Fold in events read from the history. What subagents did stays there until it's asked for.
+    pub fn replay(&mut self, events: &[SessionEvent]) {
+        self.replaying = true;
+        for ev in events {
+            let _ = self.apply(ev);
+        }
+        self.replaying = false;
+        self.show_cards();
+    }
+
     /// Put an item at `at`, keeping what points into the transcript on the same items.
     fn insert(&mut self, at: usize, item: Item) {
         self.items.insert(at, item);
-        for i in self.index.values_mut().chain(self.sub_by_agent.values_mut()) {
+        for i in self.index.values_mut() {
             if *i >= at {
                 *i += 1;
             }
@@ -1031,16 +1222,19 @@ impl AgentView {
     /// Forget the transcript from `index` on, once the runtime has rewound the conversation to
     /// the message there.
     pub fn truncate_at(&mut self, index: usize) {
+        self.drop_subagents_from(index);
         // Unanswered prompts are declined by dropping their reply channels.
         self.items.truncate(index);
         self.index.retain(|_, i| *i < index);
-        self.sub_by_agent.retain(|_, i| *i < index);
         self.local_echo.clear();
         self.files.clear();
+        self.changed.clear();
         let mut changed = Vec::new();
         for item in &self.items {
-            if let Item::Tool(c) = item {
-                changed.extend(c.changed_paths());
+            match item {
+                Item::Tool(c) => changed.extend(c.changed_paths()),
+                Item::Subagent(c) => changed.extend(self.files_of_subagent(&c.id)),
+                _ => {}
             }
         }
         for p in changed {
@@ -1075,7 +1269,7 @@ impl AgentView {
                 }
                 Item::Assistant { text, done: true } if !text.trim().is_empty() => s.push_str(&format!("AGENT: {}\n", trunc(text, 700))),
                 Item::Tool(c) => {
-                    let target = tool_target(&c.name, &c.args).map(|t| format!(" {t}")).unwrap_or_default();
+                    let target = c.target().map(|t| format!(" {t}")).unwrap_or_default();
                     let state = match (c.state, c.exit_code) {
                         (ToolState::Running, _) => "running".to_owned(),
                         (ToolState::Failed, _) => "failed".to_owned(),
@@ -1089,6 +1283,7 @@ impl AgentView {
                     }
                     s.push('\n');
                 }
+                Item::Subagent(c) => s.push_str(&format!("TOOL: {} {} ({})\n", tool_verb("task"), trunc(&c.description, 160), c.state.label())),
                 Item::Permission(p) => {
                     let pr = p.raw.get("promptRequest");
                     let what = pr
@@ -1137,30 +1332,21 @@ impl AgentView {
     /// Fold one session event into the view. Returns side effects for the app.
     pub fn apply(&mut self, ev: &SessionEvent) -> Vec<Effect> {
         let mut fx = Vec::new();
-        if !ev.id.is_empty() && !self.seen.insert(ev.id.clone()) {
+        // Streamed pieces aren't kept in the history, so they can't come again.
+        if ev.ephemeral != Some(true) && !ev.id.is_empty() && !self.seen.insert(ev.id.clone()) {
             return fx;
         }
         let d = &ev.data;
 
-        // Sub-agent internals are summarised on their parent card.
-        if let Some(agent) = ev.agent_id.as_deref() {
-            match ev.event_type.as_str() {
-                "subagent.started" | "subagent.completed" | "subagent.failed" | "subagent.selected" | "subagent.configured" | "subagent.deselected" => {}
-                "tool.execution_start" => {
-                    if let Some(&i) = self.sub_by_agent.get(agent)
-                        && let Some(Item::Subagent(card)) = self.items.get_mut(i) {
-                            card.tools += 1;
-                            let name = s(d, "toolName").unwrap_or_default();
-                            let args = d.get("arguments").cloned().unwrap_or(Value::Null);
-                            card.current = Some(match tool_target(&name, &args) {
-                                Some(t) => format!("{name} · {t}"),
-                                None => name,
-                            });
-                        }
-                    return fx;
-                }
-                _ => return fx,
-            }
+        // What a subagent does goes in its own conversation: here, its card sums it up.
+        if ev.event_type == "system.notification" {
+            self.subagent_news(ev);
+        }
+        if let Some(fx) = self.apply_subagent(ev) {
+            return fx;
+        }
+        if ev.agent_id.is_some() || (ev.event_type.starts_with("assistant.") && d.get("parentToolCallId").is_some_and(|v| !v.is_null())) {
+            return fx;
         }
 
         match ev.event_type.as_str() {
@@ -1187,6 +1373,7 @@ impl AgentView {
             }
             "user.message" => {
                 self.has_history = true;
+                self.loop_idle = false;
                 let source = s(d, "source").unwrap_or_default();
                 let sent = s(d, "content").unwrap_or_default();
                 // Graysense asking the agent to finish what its closing interrupted: the work goes
@@ -1256,6 +1443,7 @@ impl AgentView {
             }
             "assistant.turn_start" => {
                 self.turns += 1;
+                self.loop_idle = false;
                 if !matches!(self.status, Status::Tool(_)) {
                     self.status = Status::Thinking;
                 }
@@ -1268,87 +1456,19 @@ impl AgentView {
                 }
             }
             "assistant.reasoning_delta" => {
-                let id = format!("rsn:{}", s(d, "reasoningId").unwrap_or_default());
-                let delta = s(d, "deltaContent").unwrap_or_default();
-                match self.index.get(&id).copied() {
-                    Some(i) => {
-                        if let Some(Item::Reasoning { text, .. }) = self.items.get_mut(i) {
-                            text.push_str(&delta);
-                        }
-                    }
-                    None => {
-                        let i = self.push(Item::Reasoning { text: delta, done: false });
-                        self.index.insert(id, i);
-                    }
-                }
+                self.fold(ev);
                 self.status = Status::Thinking;
             }
-            "assistant.reasoning" => {
-                let id = format!("rsn:{}", s(d, "reasoningId").unwrap_or_default());
-                let content = s(d, "content").unwrap_or_default();
-                match self.index.get(&id).copied() {
-                    Some(i) => {
-                        if let Some(Item::Reasoning { text, done, .. }) = self.items.get_mut(i) {
-                            if !content.is_empty() {
-                                *text = content;
-                            }
-                            *done = true;
-                        }
-                    }
-                    None if !content.trim().is_empty() => {
-                        let i = self.push(Item::Reasoning { text: content, done: true });
-                        self.index.insert(id, i);
-                    }
-                    None => {}
-                }
+            "assistant.reasoning" | "tool.execution_partial_result" | "tool.shell_output" | "tool.execution_progress" => {
+                self.fold(ev);
             }
             "assistant.message_delta" => {
-                if d.get("parentToolCallId").is_some_and(|v| !v.is_null()) {
-                    return fx;
-                }
-                let id = format!("msg:{}", s(d, "messageId").unwrap_or_default());
-                let delta = s(d, "deltaContent").unwrap_or_default();
-                match self.index.get(&id).copied() {
-                    Some(i) => {
-                        if let Some(Item::Assistant { text, .. }) = self.items.get_mut(i) {
-                            text.push_str(&delta);
-                        }
-                    }
-                    None => {
-                        let i = self.push(Item::Assistant { text: delta, done: false });
-                        self.index.insert(id, i);
-                    }
-                }
+                self.fold(ev);
                 self.status = Status::Streaming;
             }
             "assistant.message" => {
-                if d.get("parentToolCallId").is_some_and(|v| !v.is_null()) {
-                    return fx;
-                }
-                if let Some(reqs) = d.get("toolRequests").and_then(|v| v.as_array()) {
-                    for r in reqs {
-                        if let (Some(id), Some(intent)) = (s(r, "toolCallId"), s(r, "intentionSummary")) {
-                            self.intents.insert(id, intent);
-                        }
-                    }
-                }
-                let id = format!("msg:{}", s(d, "messageId").unwrap_or_default());
+                self.fold(ev);
                 let content = s(d, "content").unwrap_or_default();
-                match self.index.get(&id).copied() {
-                    Some(i) => {
-                        if let Some(Item::Assistant { text, done }) = self.items.get_mut(i) {
-                            if !content.is_empty() {
-                                *text = content.clone();
-                            }
-                            *done = true;
-                        }
-                    }
-                    None if !content.trim().is_empty() => {
-                        let i = self.push(Item::Assistant { text: content.clone(), done: true });
-                        self.index.insert(id, i);
-                    }
-                    None => {}
-                }
                 if !content.trim().is_empty() {
                     fx.push(self.log(Level::Info, trunc(&content, 80)));
                 }
@@ -1387,157 +1507,63 @@ impl AgentView {
                 }
             }
             "tool.execution_start" => {
-                let id = s(d, "toolCallId").unwrap_or_default();
-                let name = s(d, "toolName").unwrap_or_else(|| "tool".into());
-                if name == "report_intent" {
-                    return fx;
-                }
-                let args = d.get("arguments").cloned().unwrap_or(Value::Null);
-                let intention = self.intents.get(&id).cloned();
-                let title = s(d, "toolTitle");
-                if matches!(name.as_str(), "edit" | "create" | "apply_patch")
-                    && let Some(p) = s(&args, "path")
-                {
-                    self.note_changed(p);
-                }
-                let target = tool_target(&name, &args);
-                self.tool_count += 1;
-                self.status = Status::Tool(tool_verb(&name).to_lowercase());
-                let card = ToolCard {
-                    name: name.clone(),
-                    title,
-                    intention,
-                    args,
-                    mcp_server: s(d, "mcpServerName"),
-                    state: ToolState::Running,
-                    progress: None,
-                    output: String::new(),
-                    dropped: 0,
-                    result: None,
-                    error: None,
-                    exit_code: None,
-                    files: Vec::new(),
-                    lines: None,
-                    started: Instant::now(),
-                    elapsed: None,
-                    has_app: false,
-                    stream: None,
+                let Some(i) = self.fold(ev) else { return fx };
+                self.name_agents_at(i);
+                let Some(Item::Tool(card)) = self.items.get(i) else { return fx };
+                let target = card.target();
+                let label = tool_label(card, target.as_deref());
+                let status = match card.name.as_str() {
+                    // It has nothing to do until they answer.
+                    "task" | "read_agent" => Status::Delegating,
+                    name => Status::Tool(tool_verb(name).to_lowercase()),
                 };
-                let label = tool_label(&card, target.as_deref());
+                let edited = card.changed_paths();
+                self.tool_count += 1;
+                self.status = status;
                 fx.push(self.log(Level::Info, match &target {
                     Some(t) => format!("{label} · {t}"),
                     None => label,
                 }));
-                let i = self.push(Item::Tool(Box::new(card)));
-                self.index.insert(format!("tool:{id}"), i);
-            }
-            "tool.execution_partial_result" | "tool.shell_output" => {
-                let id = format!("tool:{}", s(d, "toolCallId").unwrap_or_default());
-                let chunk = s(d, "partialOutput").or_else(|| s(d, "output")).unwrap_or_default();
-                let shell = ev.event_type == "tool.shell_output";
-                if let Some(Item::Tool(card)) = self.index.get(&id).copied().and_then(|i| self.items.get_mut(i))
-                    && *card.stream.get_or_insert(shell) == shell
-                {
-                    card.output.push_str(&chunk);
-                    if card.output.len() > 96_000 {
-                        let cut = card.output.len() - 64_000;
-                        let cut = (cut..card.output.len()).find(|i| card.output.is_char_boundary(*i)).unwrap_or(cut);
-                        card.output.drain(..cut);
-                        card.dropped += cut;
-                    }
-                }
-            }
-            "tool.execution_progress" => {
-                let id = format!("tool:{}", s(d, "toolCallId").unwrap_or_default());
-                if let Some(Item::Tool(card)) = self.index.get(&id).copied().and_then(|i| self.items.get_mut(i)) {
-                    card.progress = s(d, "progressMessage");
+                for p in edited {
+                    self.note_changed(p);
                 }
             }
             "session.mcp_server_status_changed" | "session.mcp_servers_loaded" | "session.mcp_server_removed" | "session.mcp_server_tools_loaded" => {
                 fx.push(Effect::McpChanged);
             }
             "tool.execution_complete" => {
-                let tid = s(d, "toolCallId").unwrap_or_default();
-                let id = format!("tool:{tid}");
-                let ok = d.get("success").and_then(|v| v.as_bool()).unwrap_or(true);
-                let result = d.get("result").cloned().unwrap_or(Value::Null);
-                let ui_resource = result.get("uiResource").cloned().filter(|v| !v.is_null());
-                let mut edited = Vec::new();
-                if let Some(Item::Tool(card)) = self.index.get(&id).copied().and_then(|i| self.items.get_mut(i)) {
-                    card.state = if ok { ToolState::Ok } else { ToolState::Failed };
-                    card.elapsed = Some(card.started.elapsed().as_secs_f32());
-                    card.result = s(&result, "detailedContent").or_else(|| s(&result, "content"));
-                    card.error = d.pointer("/error/message").and_then(|v| v.as_str()).map(str::to_owned);
-                    card.exit_code = d.pointer("/shellExecution/exitCode").and_then(Value::as_i64);
-                    if let Some(edits) = d.get("fileEdits").and_then(|v| v.as_array()) {
-                        card.files = edits
-                            .iter()
-                            .filter_map(|e| {
-                                let kind = match e.get("kind").and_then(Value::as_str) {
-                                    Some("create") => "create",
-                                    Some("delete") => "delete",
-                                    _ => "edit",
-                                };
-                                Some(FileEdit { path: s(e, "path")?, kind })
-                            })
-                            .collect();
-                    }
-                    edited = card.changed_paths();
-                    card.lines = line_counts(d);
-                    if let Some(res) = ui_resource {
-                        card.has_app = true;
+                if let Some(Item::Tool(card)) = self.fold(ev).and_then(|i| self.items.get(i)) {
+                    let edited = card.changed_paths();
+                    let result = d.get("result").cloned().unwrap_or(Value::Null);
+                    if let Some(resource) = result.get("uiResource").cloned().filter(|v| !v.is_null()) {
                         fx.push(Effect::OpenApp(AppRequest {
-                            tool_call_id: tid.clone(),
+                            tool_call_id: s(d, "toolCallId").unwrap_or_default(),
                             server: card.mcp_server.clone(),
                             tool: card.name.clone(),
                             label: card.title.clone(),
                             args: card.args.clone(),
-                            result: result.clone(),
-                            resource: res,
+                            result,
+                            resource,
                         }));
                     }
-                    if !ok {
+                    if card.state == ToolState::Failed {
                         let msg = card.error.clone().unwrap_or_else(|| "failed".into());
-                        let name = card.name.clone();
-                        fx.push(self.log(Level::Warn, format!("{name} failed · {}", trunc(&msg, 60))));
+                        fx.push(self.log(Level::Warn, format!("{} failed · {}", card.name, trunc(&msg, 60))));
+                    }
+                    for p in edited {
+                        self.note_changed(p);
                     }
                 }
-                for p in edited {
-                    self.note_changed(p);
-                }
-                if matches!(self.status, Status::Tool(_)) {
+                if matches!(self.status, Status::Tool(_) | Status::Delegating) {
                     self.status = Status::Thinking;
                 }
             }
-            "subagent.started" => {
-                let card = SubagentCard {
-                    name: s(d, "agentDisplayName").or_else(|| s(d, "agentName")).unwrap_or_else(|| "subagent".into()),
-                    description: s(d, "agentDescription").unwrap_or_default(),
-                    done: None,
-                    tools: 0,
-                    current: None,
-                };
-                fx.push(self.log(Level::Info, format!("Started subagent {}", card.name)));
-                let i = self.push(Item::Subagent(card));
-                if let Some(agent) = ev.agent_id.clone() {
-                    self.sub_by_agent.insert(agent, i);
+            "assistant.idle" => {
+                self.loop_idle = true;
+                // Its turn is over, but the session isn't idle until its subagents are done.
+                if self.status.is_busy() && self.subagents_running() > 0 {
+                    self.status = Status::Delegating;
                 }
-                if let Some(tc) = s(d, "toolCallId") {
-                    self.index.insert(format!("sub:{tc}"), i);
-                }
-                self.subagents_active += 1;
-            }
-            "subagent.completed" | "subagent.failed" => {
-                let ok = ev.event_type == "subagent.completed" && !d.get("cancelled").and_then(|v| v.as_bool()).unwrap_or(false);
-                if let Some(i) = s(d, "toolCallId").and_then(|tc| self.index.get(&format!("sub:{tc}")).copied())
-                    && let Some(Item::Subagent(card)) = self.items.get_mut(i) {
-                        card.done = Some(ok);
-                        card.current = None;
-                        if let Some(n) = d.get("totalToolCalls").and_then(|v| v.as_u64()) {
-                            card.tools = n as u32;
-                        }
-                    }
-                self.subagents_active = self.subagents_active.saturating_sub(1);
             }
             "session.idle" => {
                 let aborted = d.get("aborted").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1550,6 +1576,7 @@ impl AgentView {
                         _ => {}
                     }
                 }
+                self.finish_subagents(if aborted { SubState::Stopped } else { SubState::Done });
                 // Sent as the turn ended.
                 self.show_queued();
                 // Stopping a turn clears the messages that were waiting on it from the runtime,
@@ -1669,13 +1696,14 @@ impl AgentView {
 
     /// Recompute status after prompts are answered.
     pub fn refresh_waiting(&mut self) {
+        self.mark_asking();
         let pending = self.pending_prompts();
         if pending > 0 {
             if !self.status.needs_attention() {
                 self.status = Status::Waiting("approval".into());
             }
         } else if self.status.needs_attention() {
-            self.status = Status::Thinking;
+            self.status = self.at_work();
         }
     }
 }
@@ -1683,6 +1711,11 @@ impl AgentView {
 /// An event's time, in ms since the epoch.
 fn event_ms(ev: &SessionEvent) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(&ev.timestamp).ok().map(|t| t.timestamp_millis())
+}
+
+/// The same, or now when it doesn't say.
+fn at_ms(ev: &SessionEvent) -> i64 {
+    event_ms(ev).unwrap_or_else(|| chrono::Utc::now().timestamp_millis())
 }
 
 #[cfg(test)]
@@ -1983,9 +2016,11 @@ mod tests {
         v.apply(&ev("2", "user.message", json!({ "content": "Use tabs" })));
         v.apply(&ev("3", "session.idle", json!({})));
         assert_eq!(v.unfinished(), (false, Vec::new()));
-        // A session that's still starting isn't working on anything yet.
+        // A session that's still starting isn't working on anything yet. One that waits for you is.
         v.status = Status::Booting;
         assert!(!v.unfinished().0);
+        v.status = Status::Waiting("approval".into());
+        assert!(v.unfinished().0);
     }
 
     #[test]
@@ -2047,7 +2082,7 @@ mod tests {
         let notices = |v: &AgentView| v.items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
         let mut v = working();
         let (tx, mut rx) = oneshot::channel();
-        v.push(Item::Permission(PermissionPrompt { request_id: "permission".into(), raw: json!({}), reply: Some(tx), outcome: None, feedback: String::new() }));
+        v.push(Item::Permission(PermissionPrompt { request_id: "permission".into(), raw: json!({}), agent: None, reply: Some(tx), outcome: None, feedback: String::new() }));
         v.apply(&ev("2", "abort", json!({ "reason": "user_initiated" })));
         v.apply(&ev("3", "session.info", json!({ "infoType": "notification", "message": "Operation cancelled by user" })));
         v.apply(&ev("4", "session.idle", json!({ "aborted": true })));

@@ -14,7 +14,7 @@ use github_copilot_sdk::handler::{
 };
 use github_copilot_sdk::rpc::{
     CanvasProviderCloseRequest, CanvasProviderInvokeActionRequest, CanvasProviderOpenRequest, CanvasProviderOpenResult,
-    HistoryFileRestoreSkipReason, HistoryPreviewRewindRequest, HistoryPreviewRewindResult, HistoryRewindChangeType,
+    EventLogReadRequest, HistoryFileRestoreSkipReason, HistoryPreviewRewindRequest, HistoryPreviewRewindResult, HistoryRewindChangeType,
     HistoryRewindMode, HistoryRewindOutcome, HistoryRewindRequest, HistoryRewindResult, HistoryRewindUnavailableReason,
     McpAppsCallToolRequest, McpAppsReadResourceRequest, McpConfigAddRequest, McpConfigDisableRequest,
     McpConfigEnableRequest, McpConfigRemoveRequest, McpConfigUpdateRequest, McpDiscoverRequest, McpListToolsRequest,
@@ -22,7 +22,7 @@ use github_copilot_sdk::rpc::{
     PermissionDecision, PluginsDisableRequest, PluginsEnableRequest, PluginsInstallRequest,
     PluginsMarketplacesAddRequest, PluginsMarketplacesBrowseRequest, PluginsMarketplacesRemoveRequest,
     AgentSelectRequest, PluginsUninstallRequest, PluginsUpdateRequest, QueueSendNowRequest, QueueWithdrawMessageRequest, SessionsForkRequest,
-    AgentInfoSource,
+    AgentInfoSource, TasksCancelRequest,
 };
 use github_copilot_sdk::session::Session;
 use github_copilot_sdk::session_events::{ContextTier, SessionMode, SkillSource};
@@ -172,6 +172,10 @@ pub enum Cmd {
     /// Ask an agent whose work Graysense closing interrupted to pick up where it left off.
     CarryOn { bay: BayId },
     Abort { bay: BayId },
+    /// Read what a subagent said and did from the session's history: answered with [`Evt::SubagentRead`].
+    ReadSubagent { bay: BayId, agent: String },
+    /// Stop one subagent; the session goes on.
+    StopSubagent { bay: BayId, agent: String },
     SetModel { bay: BayId, model: String, effort: Change, tier: Change },
     SetMode { bay: BayId, mode: Mode },
     /// Move a session to another folder; memory follows it to `project` once the runtime agrees.
@@ -533,6 +537,8 @@ pub enum Evt {
     Sent { bay: BayId, text: String, message_id: String },
     /// Whether the runtime lets queued messages be taken back or sent at once.
     QueueEdits(bool),
+    /// What the history has of a subagent.
+    SubagentRead { bay: BayId, agent: String, result: Result<Vec<SessionEvent>, String> },
     /// The custom agents and skills a session offers, and the agent it works as.
     Abilities { bay: BayId, agents: Vec<AgentChoice>, agent: Option<String>, skills: Vec<SkillChoice> },
     /// Message `message_id` was taken back (`Ok(true)`), or the agent had read it already (`Ok(false)`).
@@ -640,7 +646,7 @@ fn needs_client(cmd: &Cmd) -> bool {
 fn bay_of(cmd: &Cmd) -> Option<BayId> {
     match cmd {
         Cmd::Send { bay, .. } | Cmd::Withdraw { bay, .. } | Cmd::SendNow { bay, .. } | Cmd::SelectAgent { bay, .. } | Cmd::CarryOn { bay } | Cmd::Abort { bay } | Cmd::SetModel { bay, .. } | Cmd::SetMode { bay, .. } | Cmd::SetCwd { bay, .. } | Cmd::Close { bay } | Cmd::NameSession { bay, .. } => Some(*bay),
-        Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } | Cmd::Resync { bay } => Some(*bay),
+        Cmd::RewindPreview { bay, .. } | Cmd::Rewind { bay, .. } | Cmd::SessionCost { bay } | Cmd::Resync { bay } | Cmd::ReadSubagent { bay, .. } | Cmd::StopSubagent { bay, .. } => Some(*bay),
         Cmd::App(AppCmd::CallTool { bay, .. }) | Cmd::App(AppCmd::ReadResource { bay, .. }) => Some(*bay),
         Cmd::Mcp(McpCmd::Tools { bay, .. }) | Cmd::Mcp(McpCmd::Restart { bay, .. }) | Cmd::Mcp(McpCmd::Stop { bay, .. }) | Cmd::Mcp(McpCmd::Start { bay, .. }) => Some(*bay),
         _ => None,
@@ -688,6 +694,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                     ui.send(Evt::RewindPreview { bay, request_id, result: Err(OFFLINE.into()) });
                 } else if let Cmd::Rewind { event_id, .. } = cmd {
                     ui.send(Evt::Rewound { bay, event_id, result: Err(OFFLINE.into()) });
+                } else if let Cmd::ReadSubagent { agent, .. } = cmd {
+                    ui.send(Evt::SubagentRead { bay, agent, result: Err(OFFLINE.into()) });
                 } else if !matches!(cmd, Cmd::Close { .. } | Cmd::SessionCost { .. } | Cmd::Resync { .. }) {
                     ui.send(Evt::Notice { bay, error: true, text: OFFLINE.into() });
                 }
@@ -902,6 +910,23 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                 let s = sessions[&bay].clone();
                 tokio::spawn(async move {
                     let _ = s.abort().await;
+                });
+            }
+            Cmd::ReadSubagent { bay, agent } => {
+                let s = sessions[&bay].clone();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    let result = subagent_events(&s, &agent).await;
+                    ui.send(Evt::SubagentRead { bay, agent, result });
+                });
+            }
+            Cmd::StopSubagent { bay, agent } => {
+                let s = sessions[&bay].clone();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = s.rpc().tasks().cancel(TasksCancelRequest { id: agent }).await {
+                        ui.send(Evt::Toast { error: true, text: format!("Couldn't stop the subagent: {e}") });
+                    }
                 });
             }
             Cmd::SetModel { bay, model, effort, tier } => {
@@ -1241,6 +1266,48 @@ fn canvas_identity() -> github_copilot_sdk::CanvasProviderIdentity {
     id
 }
 
+/// The events a subagent's conversation is built from.
+const SUBAGENT_EVENTS: [&str; 8] = [
+    "user.message",
+    "assistant.message",
+    "assistant.turn_end",
+    "tool.execution_start",
+    "tool.execution_complete",
+    "session.compaction_complete",
+    "session.warning",
+    "session.error",
+];
+
+/// What a session's history has of one subagent (`agent`: its id, or the call that started it in
+/// older sessions), oldest first.
+async fn subagent_events(s: &Session, agent: &str) -> Result<Vec<SessionEvent>, String> {
+    let mut events = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = EventLogReadRequest { agent_ids: Some(vec![agent.to_owned()]), include_ephemeral: Some(false), max: Some(1000), types: Some(json!(SUBAGENT_EVENTS)), cursor: cursor.clone(), ..Default::default() };
+        match s.rpc().event_log().read(page).await {
+            Ok(page) => {
+                events.extend(page.events);
+                // An empty page isn't always the last, but one that leads nowhere is.
+                if !page.has_more || cursor.as_ref() == Some(&page.cursor) {
+                    break;
+                }
+                cursor = Some(page.cursor);
+            }
+            // A runtime that can't read just these: take them from the whole history.
+            Err(e) if events.is_empty() => {
+                tracing::info!("session.eventLog.read failed, reading the whole history: {e}");
+                events = s.get_events().await.map_err(|e| e.to_string())?;
+                break;
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let its = |ev: &SessionEvent| ev.agent_id.as_deref().or_else(|| ev.data.get("parentToolCallId")?.as_str()) == Some(agent);
+    events.retain(its);
+    Ok(events)
+}
+
 /// How many of a session's events wait for Graysense to read them (the SDK's default is 512): a
 /// burst of streamed output while the core is busy must never skip any.
 const EVENT_BUFFER: usize = 4096;
@@ -1281,7 +1348,7 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
             .with_request_canvas_renderer(true)
             .with_enable_mcp_apps(true)
             .with_interactive_user(true)
-            .with_include_sub_agent_streaming_events(false)
+            .with_include_sub_agent_streaming_events(true)
             .with_enable_file_change_tracking(spec.track_files)
             .with_memory(memory_config);
         if let Some(store) = memory_store {
@@ -1317,7 +1384,7 @@ async fn start_session(client: &Client, bay: BayId, spec: AgentSpec, ui: UiTx, s
             .with_enable_mcp_apps(true)
             .with_tools(tools)
             .with_interactive_user(true)
-            .with_include_sub_agent_streaming_events(false)
+            .with_include_sub_agent_streaming_events(true)
             .with_enable_file_change_tracking(spec.track_files)
             .with_memory(memory_config);
         if let Some(store) = memory_store {
@@ -1767,7 +1834,7 @@ impl PermissionHandler for Bridge {
             return PermissionResult::approve_once();
         }
         let (tx, rx) = oneshot::channel();
-        let prompt = PermissionPrompt { request_id: uuid::Uuid::new_v4().to_string(), raw: raw.clone(), reply: Some(tx), outcome: None, feedback: String::new() };
+        let prompt = PermissionPrompt { request_id: uuid::Uuid::new_v4().to_string(), raw: raw.clone(), agent: None, reply: Some(tx), outcome: None, feedback: String::new() };
         self.ui.send(Evt::Permission { bay: self.bay, prompt });
         match rx.await {
             Ok(PermDecision::Once) => approved_once(),

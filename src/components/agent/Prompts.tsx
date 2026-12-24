@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
 import { act, openLink } from '../../lib/api';
 import { isEditable, useArmed, useJumpTarget, usePromptFocus } from '../../lib/focus';
-import { focusComposer } from '../../lib/store';
+import { focusComposer, openSubagent, useUi } from '../../lib/store';
 import { used } from '../../lib/tips';
 import type { AskItem, ElicitItem, FormField, ItemDto, PermissionDto, PlanItem, Reply, SwitchItem } from '../../lib/types';
 import { Markdown } from '../Markdown';
@@ -56,6 +56,20 @@ function KeyHints({ hints }: { hints: [string, string][] }) {
   );
 }
 
+/** The subagent that's asking, and the way to what it's doing. */
+function Asker({ bay, id }: { bay: number; id: string }) {
+  const name = useUi((s) => s.subagents[bay]?.find((x) => x.id === id)?.name);
+  if (!name) return null;
+  return (
+    <>
+      {' · '}
+      <button type="button" className="link-btn" data-tip="Show what this subagent is doing" onClick={() => openSubagent(bay, id)}>
+        {name}
+      </button>
+    </>
+  );
+}
+
 function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: PermissionDto; cwd: string | null }) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,6 +90,7 @@ function Permission({ bay, index, p, cwd }: { bay: number; index: number; p: Per
         <Icon name="shield" />
         <span>
           Approval needed <span className="faint">· {p.what}</span>
+          {p.agent && <Asker bay={bay} id={p.agent} />}
         </span>
       </div>
       <div className="qcard-body">

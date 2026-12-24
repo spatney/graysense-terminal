@@ -19,7 +19,8 @@ export type SharedUi = Pick<Ui,
   | 'plugins' | 'mcp' | 'sync' | 'update' | 'stats' | 'cpuHistory' | 'activity' | 'toasts' | 'savedDraftSessions'
   | 'drafts' | 'reviewDraft' | 'dock' | 'drawer' | 'drawerHeight' | 'settingsCat' | 'memoryTab'
   | 'revealMission' | 'revealMemory' | 'revealEdit' | 'captureTick' | 'settingsLink'
-> & { overlay: SharedOverlay | null; transcripts: TranscriptPatch[]; terminals: Record<number, TerminalFrame>; uploadLimit?: number; fileEditor?: boolean };
+> & Partial<Pick<Ui, 'subagents' | 'threads'>>
+  & { overlay: SharedOverlay | null; transcripts: TranscriptPatch[]; terminals: Record<number, TerminalFrame>; uploadLimit?: number; fileEditor?: boolean };
 
 export type AppScreen = { kind: 'app'; epoch: string; state: SharedUi | null };
 

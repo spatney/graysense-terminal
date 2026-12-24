@@ -3,9 +3,11 @@
 mod agent;
 mod canvas;
 mod commands;
+mod crash;
 mod editor;
 mod engine;
 mod google;
+mod mcp_app;
 mod memory;
 mod missions;
 mod notify;
@@ -20,6 +22,7 @@ mod terminal;
 mod update;
 mod util;
 mod win;
+mod window;
 mod worktree;
 
 use std::sync::Arc;
@@ -41,7 +44,7 @@ fn main() {
     // Installer hooks (install, update, uninstall) run and exit here, and an update that was
     // downloaded but not installed yet is applied before the app starts.
     velopack::VelopackApp::build().run();
-    init_tracing();
+    let ended_badly = crash::start();
 
     let runtime = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
@@ -80,7 +83,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(summon::plugin())
+        .register_asynchronous_uri_scheme_protocol(mcp_app::SCHEME, |ctx, request, responder| mcp_app::serve(ctx.app_handle(), &request, responder))
         .manage(google::BrowserLogin::default())
+        .manage(window::Maximize::default())
         .manage(terminals.clone())
         // Terminals live on the page: a page that loads again (a reload) starts its shells anew.
         .on_page_load(move |webview, payload| {
@@ -93,9 +98,13 @@ fn main() {
             #[cfg(windows)]
             std::thread::spawn(notify::register);
             let courier = engine::Courier::start(app.handle().clone());
-            let (core, rx) = engine::Core::new(runtime, startup, terminals, courier);
+            let (mut core, rx) = engine::Core::new(runtime, startup, terminals, courier);
+            if ended_badly {
+                core.note_unexpected_end();
+            }
             summon::start(app.handle().clone(), core.settings.summon_key.as_deref());
             let focused = core.window_focused.clone();
+            app.manage(window::Closing::new(core.unfinished.clone()));
             let core = Arc::new(Mutex::new(core));
             app.manage(CoreState(core.clone()));
             engine::run_loop(core, rx);
@@ -125,6 +134,9 @@ fn main() {
             commands::terminal_pause,
             commands::terminal_kill,
             commands::window_reveal,
+            commands::close_heard,
+            commands::close_now,
+            commands::page_error,
             commands::window_theme,
             commands::worktree_review,
             commands::worktree_setup,
@@ -136,10 +148,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while starting Graysense")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event
-                && let Some(state) = app.try_state::<CoreState>()
-            {
-                state.0.lock().on_exit();
+            if let tauri::RunEvent::Exit = event {
+                // First: Windows shutting down doesn't wait for everything after it.
+                crash::closed();
+                if let Some(state) = app.try_state::<CoreState>() {
+                    state.0.lock().on_exit();
+                }
             }
         });
 }
@@ -150,8 +164,13 @@ fn open_main_window(app: &tauri::AppHandle, focused: Arc<AtomicBool>) -> tauri::
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Err(tauri::Error::WindowNotFound);
     };
-    // Clipboard access lets the terminal paste without a prompt. The window only shows Graysense's page.
-    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?.enable_clipboard_access();
+    // Clipboard access lets the terminal paste without a prompt. The window only shows Graysense's page,
+    // which opens links in the browser itself: a request to the core made while WebView2 asks about a
+    // new window is lost, and Tauri then does without its faster way to answer.
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?.enable_clipboard_access().on_navigation(window::is_ours).on_new_window(|url, _| {
+        window::open_outside(&url);
+        tauri::webview::NewWindowResponse::Deny
+    });
     // Development builds can expose the page to DevTools automation (never release builds).
     #[cfg(debug_assertions)]
     let builder = match std::env::var("GRAYSENSE_DEVTOOLS_PORT") {
@@ -163,29 +182,21 @@ fn open_main_window(app: &tauri::AppHandle, focused: Arc<AtomicBool>) -> tauri::
     if let Err(e) = win::set_taskbar_icon(&window) {
         tracing::warn!("Couldn't set the taskbar icon: {e}");
     }
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Focused(f) = event {
+    window::restore(&window);
+    let this = window.clone();
+    window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Focused(f) => {
             focused.store(*f, Ordering::Relaxed);
+            if !f {
+                window::save(&this);
+            }
         }
+        tauri::WindowEvent::CloseRequested { api, .. } if window::close_requested(&this) => api.prevent_close(),
+        _ => {}
     });
-    let shown = window.as_ref().window();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(4));
-        commands::reveal(&shown);
+        window::reveal(&window);
     });
     Ok(())
-}
-
-fn init_tracing() {
-    use tracing_subscriber::{EnvFilter, fmt};
-    let filter = EnvFilter::try_from_env("GRAYSENSE_LOG").unwrap_or_else(|_| EnvFilter::new("info,tao=warn,wry=warn"));
-    let log_path = settings::config_dir().join("graysense.log");
-    match std::fs::File::create(&log_path) {
-        Ok(file) => {
-            let _ = fmt().with_env_filter(filter).with_ansi(false).with_writer(std::sync::Mutex::new(file)).try_init();
-        }
-        Err(_) => {
-            let _ = fmt().with_env_filter(filter).try_init();
-        }
-    }
 }

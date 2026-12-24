@@ -28,7 +28,6 @@ export default function Desktop({ state, epoch, client, disconnect }: {
   const bridge = useRef<ReturnType<typeof browserBackend> | null>(null);
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
-    const theme = document.documentElement.dataset.theme;
     const link = browserBackend(client, epoch, disconnect);
     const remove = installBackend(link.backend);
     bridge.current = link;
@@ -44,7 +43,6 @@ export default function Desktop({ state, epoch, client, disconnect }: {
       closeMenu();
       remove();
       link.close();
-      document.documentElement.dataset.theme = theme;
     };
   }, [client, epoch, disconnect]);
   useLayoutEffect(() => bridge.current?.update(state), [state]);

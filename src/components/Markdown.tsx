@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, type MouseEvent, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { splitBlocks } from '../lib/blocks';
@@ -108,12 +108,12 @@ const components: Components = {
     const desktop = useContext(MarkdownActions);
     if (!href || !/^https?:\/\//i.test(href)) return <>{children}</>;
     if (!desktop) return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-    return (
-      <a href={href} data-tip={href} onClick={(e) => {
-        e.preventDefault();
-        desktop.openLink(href);
-      }}>{children}</a>
-    );
+    const open = (e: MouseEvent) => {
+      if (e.button > 1) return;
+      e.preventDefault();
+      desktop.openLink(href);
+    };
+    return <a href={href} data-tip={href} onClick={open} onAuxClick={open}>{children}</a>;
   },
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children }) => {

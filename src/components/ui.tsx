@@ -1,6 +1,7 @@
 import { Component, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
+import { report } from '../lib/errors';
 import { web } from '../lib/platform';
 import { toast } from '../lib/store';
 import { appPoint, appRect, MOBILE, popupViewport } from '../remote/viewport';
@@ -408,6 +409,7 @@ export class Boundary extends Component<{ children: ReactNode; label: string }, 
 
   componentDidCatch(error: Error) {
     console.error(`${this.props.label} crashed`, error);
+    report(`${this.props.label} crashed`, error);
   }
 
   render() {
@@ -441,6 +443,8 @@ export function Modal({ onClose, children, width = 520, className = '', labelled
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // Another dialog is over this one.
+      if (Array.from(document.querySelectorAll('.scrim')).at(-1) !== box.current?.parentElement) return;
       // Fields marked `data-keep-escape` (an inline rename, say) use Esc themselves.
       if (e.key === 'Escape' && !e.isComposing && !useMenuStore.getState().menu && !(e.target instanceof Element && e.target.closest('[data-keep-escape]'))) {
         e.stopPropagation();

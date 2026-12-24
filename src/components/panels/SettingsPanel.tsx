@@ -265,7 +265,7 @@ function GroupView({ id, title, rows, words }: { id?: string; title?: string; ro
 
 const THEME_KEYS: Partial<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 };
 
-/** Each miniature uses its own palette, not the one selected for Settings. */
+/** System shows the two palettes together, regardless of the current setting. */
 function ThemePicker({ value }: { value: ThemeId }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const at = THEMES.findIndex((t) => t.id === value);
@@ -304,23 +304,25 @@ function ThemePicker({ value }: { value: ThemeId }) {
             className={`set-theme ${on ? 'on' : ''}`}
             onClick={() => pick(i)}
           >
-            <span className="set-theme-preview" data-theme={t.id} aria-hidden>
-              <span className="set-tp-rail">
-                <BrandMark />
-                <span className="set-tp-new" />
-                <span className="set-tp-line" />
-                <span className="set-tp-line" />
-              </span>
-              <span className="set-tp-chat">
-                <span className="set-tp-bubble" />
-                <span className="set-tp-line" />
-                <span className="set-tp-line" />
-                <span className="set-tp-composer">
-                  <Icon name="add" />
-                  <Icon name="arrow-up" />
+            {(t.id === 'system' ? ['graphite', 'paper'] : [t.id]).map((palette) => (
+              <span key={palette} className="set-theme-preview" data-theme={palette} aria-hidden>
+                <span className="set-tp-rail">
+                  <BrandMark />
+                  <span className="set-tp-new" />
+                  <span className="set-tp-line" />
+                  <span className="set-tp-line" />
+                </span>
+                <span className="set-tp-chat">
+                  <span className="set-tp-bubble" />
+                  <span className="set-tp-line" />
+                  <span className="set-tp-line" />
+                  <span className="set-tp-composer">
+                    <Icon name="add" />
+                    <Icon name="arrow-up" />
+                  </span>
                 </span>
               </span>
-            </span>
+            ))}
             <span className="set-theme-name">{t.name}</span>
             <span className="set-theme-mode">{t.mode}</span>
             {on && <span className="set-theme-check"><Icon name="check" /></span>}
@@ -919,7 +921,8 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             {
               id: 'theme',
               label: 'Theme',
-              keywords: `colour color dark light mode ${THEMES.map((t) => t.name).join(' ')}`,
+              desc: 'System follows your device’s light or dark appearance.',
+              keywords: `colour color dark light mode automatic OS ${THEMES.map((t) => t.name).join(' ')}`,
               below: <ThemePicker value={settings.theme} />,
             },
           ],
@@ -1231,7 +1234,7 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             {
               id: 'log',
               label: 'Log file',
-              desc: 'Starts fresh each time Graysense opens.',
+              desc: 'Starts fresh each time Graysense opens. The last few are kept beside it.',
               keywords: 'logs logging debug troubleshoot',
               below: <PathField path={log} home={app.home} onOpen={() => void act({ type: 'openPath', path: log })} />,
             },

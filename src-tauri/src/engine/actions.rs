@@ -55,6 +55,10 @@ pub enum Action {
     RemoteSend { bay: BayId, text: String },
     RemoteReply { bay: BayId, request_id: String, reply: Reply },
     Abort { bay: BayId },
+    /// Send what a subagent (`agent`: its id) said and did, and keep it up to date.
+    SubagentShow { bay: BayId, agent: String },
+    /// Stop a subagent; the session goes on.
+    SubagentStop { bay: BayId, agent: String },
     /// Switch model, thinking effort and/or context window (one left out keeps the current one when the model offers it).
     SetModel {
         bay: BayId,
@@ -450,6 +454,17 @@ impl Core {
             Action::Abort { bay } => {
                 if self.agent(bay).is_some_and(|v| !v.deferred) {
                     self.backend.send(Cmd::Abort { bay });
+                }
+                ok
+            }
+            Action::SubagentShow { bay, agent } => {
+                self.agent_mut(bay).ok_or("That agent is closed.")?.open_subagent(&agent)?;
+                self.sent.show_thread(bay, agent);
+                ok
+            }
+            Action::SubagentStop { bay, agent } => {
+                if self.agent(bay).and_then(|v| v.subagent(&agent)).is_some_and(|x| x.running()) {
+                    self.backend.send(Cmd::StopSubagent { bay, agent });
                 }
                 ok
             }
@@ -1010,8 +1025,8 @@ impl Core {
                 ok
             }
             Action::UpdateRestart { confirmed } => {
-                let working = self.restart_to_update(confirmed)?;
-                Ok(json!({ "working": working }))
+                let stops = self.restart_to_update(confirmed)?;
+                Ok(json!(stops))
             }
             Action::SearchRefresh => {
                 self.backend.send(Cmd::ListSessions);
@@ -1245,7 +1260,7 @@ mod tests {
     #[test]
     fn remote_replies_bind_to_a_live_request_and_never_grant_a_session() {
         let mut items = vec![
-            Item::Permission(PermissionPrompt { request_id: "current".into(), raw: json!({}), reply: Some(oneshot::channel().0), outcome: None, feedback: String::new() }),
+            Item::Permission(PermissionPrompt { request_id: "current".into(), raw: json!({}), agent: None, reply: Some(oneshot::channel().0), outcome: None, feedback: String::new() }),
             Item::Ask(AskPrompt { request_id: "question".into(), question: "Pick".into(), choices: vec!["A".into()], freeform: false, reply: Some(oneshot::channel().0), outcome: None }),
         ];
         let decide = |s: &str| Reply::Permission { decision: s.into(), feedback: None };

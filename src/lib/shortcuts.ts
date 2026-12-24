@@ -20,7 +20,7 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useUi.getState();
-      if (s.overlay || e.defaultPrevented) return;
+      if (s.overlay || s.closing || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const inTerminal = !!target?.closest?.('.xterm');
       const k = e.key.toLowerCase();

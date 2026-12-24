@@ -7,8 +7,10 @@ import { cssVar } from '../../lib/theme';
 import type { BayDto, CanvasDto, DirEntry } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { PanelResize } from '../PanelResize';
+import { usePalette } from '../ThemeProvider';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 import { shownPath } from './diff';
+import { Subagents, useSubagents } from './Subagents';
 
 // ------------------------------------------------------------------ canvases
 
@@ -180,36 +182,8 @@ interface AppViewData {
   server: string;
   tool: string;
   toolCallId: string;
-  html: string;
-  meta: any;
   args: any;
   result: any;
-}
-
-function domains(list: unknown): string {
-  return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string' && !/[;'"\s]/.test(s)).join(' ') : '';
-}
-
-/** The page an MCP App shipped, with a content security policy from its metadata. */
-function appDocument(app: AppViewData): string {
-  const csp = app.meta?.ui?.csp ?? {};
-  const res = domains(csp.resourceDomains);
-  const connect = domains(csp.connectDomains);
-  const frames = domains(csp.frameDomains);
-  const policy = [
-    "default-src 'none'",
-    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${res}`,
-    `style-src 'unsafe-inline' ${res}`,
-    `img-src data: blob: ${res}`,
-    `font-src data: ${res}`,
-    `media-src data: blob: ${res}`,
-    `connect-src ${connect || "'none'"}`,
-    `frame-src ${frames || "'none'"}`,
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join('; ');
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy.replace(/"/g, '&quot;')}">`;
-  return /<head[^>]*>/i.test(app.html) ? app.html.replace(/<head[^>]*>/i, (m) => `${m}${meta}`) : `<!doctype html><html><head>${meta}</head><body>${app.html}</body></html>`;
 }
 
 function hostStyles(): Record<string, string> {
@@ -234,14 +208,14 @@ function hostStyles(): Record<string, string> {
 }
 
 /**
- * An MCP App (SEP-1865) in a sandboxed frame: no same-origin access, its own CSP, and JSON-RPC
- * over postMessage. Tool calls and resource reads go to the agent's MCP server through Graysense.
+ * An MCP App (SEP-1865) in a sandboxed frame: no same-origin access, its own CSP (the core serves
+ * its page, `mcp_app.rs`), and JSON-RPC over postMessage. Tool calls and resource reads go to the agent's MCP server through Graysense.
  */
 function AppFrame({ bay, view }: { bay: number; view: number }) {
   const [app, setApp] = useState<AppViewData | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const theme = useUi((s) => s.settings?.theme);
+  const theme = usePalette();
   const version = useUi((s) => s.app?.version ?? '0');
 
   useEffect(() => {
@@ -253,8 +227,6 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
       .then(setApp)
       .catch((e) => setFailed(String(e)));
   }, [view]);
-
-  const srcDoc = useMemo(() => (app ? appDocument(app) : ''), [app]);
 
   useEffect(() => {
     if (!app) return;
@@ -339,13 +311,10 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
   }, [app, view, version]);
 
   useEffect(() => {
-    // Tell the app when the theme changes.
-    if (!theme || !app) return;
-    requestAnimationFrame(() =>
-      frame.current?.contentWindow?.postMessage(
-        { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: theme === 'paper' ? 'light' : 'dark', styles: { variables: hostStyles() } } },
-        '*',
-      ),
+    if (!app) return;
+    frame.current?.contentWindow?.postMessage(
+      { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: theme === 'paper' ? 'light' : 'dark', styles: { variables: hostStyles() } } },
+      '*',
     );
   }, [theme, app]);
 
@@ -359,7 +328,7 @@ function AppFrame({ bay, view }: { bay: number; view: number }) {
           <Icon name="close" />
         </button>
       </div>
-      <iframe ref={frame} className="app-frame" title={app.title} sandbox="allow-scripts allow-forms" srcDoc={srcDoc} />
+      <iframe ref={frame} className="app-frame" title={app.title} sandbox="allow-scripts allow-forms" src={native?.convertFileSrc(String(view), 'mcp-app')} />
     </div>
   );
 }
@@ -544,17 +513,21 @@ export function Dock({ bay, files }: { bay: BayDto; files: RefObject<FilePositio
     root: bay.cwd, dir: bay.cwd, shown: FILE_PAGE, filesTop: 0, changesTop: 0,
   }, [files, bay.cwd]);
   useLayoutEffect(() => { files.current = place; }, [files, place]);
+  const subagents = useSubagents(bay.id).length;
+  const wanted = dock.tab.startsWith('agent:') ? 'agents' : dock.tab;
   const tabs = [
+    // Open when the session is back, it stays until its subagents are too.
+    ...(subagents || wanted === 'agents' ? [{ id: 'agents', icon: 'hubot', label: subagents ? `Subagents ${subagents}` : 'Subagents' }] : []),
     ...agent.canvases.map((c) => ({ id: `canvas:${c.instanceId}`, icon: c.canvasId === 'table' ? 'table' : c.canvasId === 'checklist' ? 'checklist' : c.canvasId === 'dashboard' ? 'dashboard' : 'book', label: c.title })),
     ...agent.apps.map((a) => ({ id: `app:${a.view}`, icon: 'window', label: a.title })),
     { id: 'changes', icon: 'git-compare', label: agent.changedFiles.length ? `Changes ${agent.changedFiles.length}` : 'Changes' },
     { id: 'files', icon: 'files', label: 'Files' },
   ];
-  const tab = tabs.some((t) => t.id === dock.tab) ? dock.tab : tabs[0].id;
+  const tab = tabs.some((t) => t.id === wanted) ? wanted : (tabs.find((t) => t.id !== 'agents') ?? tabs[0]).id;
   const canvas = tab.startsWith('canvas:') ? agent.canvases.find((c) => `canvas:${c.instanceId}` === tab) : null;
   const app = tab.startsWith('app:') ? Number(tab.slice(4)) : null;
   return (
-    <aside className="dock" style={{ width: dock.width }}>
+    <aside className="dock" data-bay-dock={bay.id} style={{ width: dock.width }}>
       <PanelResize className="dock-resize" label="Resize the side panel" edge="left" target=".dock" property="width"
         size={dock.width} min={280} max={900} reset={DOCK_WIDTH} save={(width) => setDock(bay.id, { width })}
       />
@@ -578,6 +551,7 @@ export function Dock({ bay, files }: { bay: BayDto; files: RefObject<FilePositio
       )}
       {canvas && <CanvasView key={canvas.instanceId} bay={bay.id} c={canvas} />}
       {app != null && <AppFrame key={app} bay={bay.id} view={app} />}
+      {tab === 'agents' && <Subagents bay={bay} tab={dock.tab} />}
       {tab === 'changes' && <ChangesView key={bay.cwd} bay={bay} place={place} />}
       {tab === 'files' && (agent.worktree?.pending ? (
         <div className="empty"><Icon name="git-branch" /><p>{agent.worktree.busy ?? 'Your files will appear here when you send a message or open Terminal to create the separate copy.'}</p></div>

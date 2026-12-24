@@ -4,7 +4,7 @@ import { tryAct, writeTerminal } from '../lib/api';
 import { statusClass } from '../lib/bays';
 import { shortPath } from '../lib/format';
 import { useUi } from '../lib/store';
-import type { AgentDto, BayDto, ItemDto, RemoteReply, ToolDto } from '../lib/types';
+import type { AgentDto, BayDto, ItemDto, RemoteReply, SubagentDto, ToolDto } from '../lib/types';
 import { type Controls, type Message, type PeerView, type Preview, record, type Request, type Screen, type Source, type Workspace } from './relay';
 import { useTerminals } from './terminals';
 
@@ -55,6 +55,9 @@ function preview(tool: ToolDto): Preview {
   return row;
 }
 
+/** How a subagent is going, as pages opened before 0.17 read it. */
+export const asBefore = ({ state, step, target }: SubagentDto) => ({ done: state === 'running' ? null : state === 'done', current: step && head([step, target].filter(Boolean).join(' '), 240) });
+
 function step({ t, i, item }: Part): Part<Preview> | undefined {
   switch (item.type) {
     case 'assistant':
@@ -62,11 +65,14 @@ function step({ t, i, item }: Part): Part<Preview> | undefined {
       return { t, i, item: { type: item.type, text: tail(item.text, 8000), done: item.done } };
     case 'tool':
       return { t, i, item: preview(item) };
-    case 'subagent':
-      return { t, i, item: {
-        type: 'subagent', name: head(item.name, 120), description: head(item.description, 240), done: item.done,
-        tools: item.tools, current: item.current && head(item.current, 240),
-      } };
+    case 'subagent': {
+      // This page shows what it was asked to do and how it's going, not what it said and did.
+      const row = {
+        ...item, id: '', parent: null, name: head(item.name, 120), description: head(item.description, 240),
+        error: item.error && head(item.error, 240), step: item.step && head(item.step, 180), target: item.target && head(item.target, 240),
+      };
+      return { t, i, item: { ...row, ...asBefore(row) } };
+    }
   }
 }
 

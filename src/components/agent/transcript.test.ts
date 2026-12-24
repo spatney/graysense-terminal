@@ -61,6 +61,12 @@ describe('transcript turns', () => {
     expect(turn.parts[0].t).toBe('prompt');
     expect(turn.live).toBe(true);
 
+    // The agent asking makes what it said so far narration. A subagent asking doesn't: the answer stays where it is.
+    const said: ItemDto = { type: 'assistant', text: 'Two reviewers are on it.', done: true };
+    const asks = (agent: string | null) => group([items[0], said, { ...items[1], agent } as ItemDto], true, true)[1];
+    expect(asks(null)).toMatchObject({ answer: null, parts: [{ t: 'note' }, { t: 'prompt' }] });
+    expect(asks('reviewer')).toMatchObject({ answer: { item: said }, parts: [{ t: 'prompt' }] });
+
     const waiting = group([{ type: 'user', text: 'hi', files: [] }], true, true);
     expect(waiting).toHaveLength(2);
     expect(waiting[1].kind === 'agent' && waiting[1].live).toBe(true);

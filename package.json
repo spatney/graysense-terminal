@@ -1,7 +1,7 @@
 {
   "name": "graysense",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.0",
   "type": "module",
   "description": "Graysense - a fast, modern terminal for GitHub Copilot agents",
   "scripts": {
@@ -11,6 +11,7 @@
     "build:desktop": "tauri build --no-bundle --features bundled -- --locked",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -61,6 +62,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^29.1.1",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"

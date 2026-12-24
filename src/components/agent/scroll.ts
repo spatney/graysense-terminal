@@ -32,6 +32,8 @@ export function useChatScroll(activity: string, visible = true, position?: { top
   const [away, setAway] = useState(position?.top != null);
   const [unread, setUnread] = useState(false);
   const last = useRef(activity);
+  // Where following the end last put the view (nowhere yet, so any scroll before that is the reader's).
+  const placed = useRef(Infinity);
 
   const restore = useCallback(() => {
     const el = scroller.current;
@@ -40,6 +42,7 @@ export function useChatScroll(activity: string, visible = true, position?: { top
     const mark = saved.current;
     if (following.current) {
       el.scrollTop = el.scrollHeight;
+      placed.current = el.scrollTop;
     } else if (mark?.node && el.contains(mark.node)) {
       const bounds = el.getBoundingClientRect();
       if (!bounds.height) return;
@@ -100,8 +103,12 @@ export function useChatScroll(activity: string, visible = true, position?: { top
     // WebKit can move to an anchor before reporting a keyboard resize. That isn't a user gesture.
     const size = measured.current;
     if (following.current && size && (el.clientWidth !== size.width || el.clientHeight !== size.height)) return;
-    // A deliberate one-line scroll must win over the next chunk, even on a trackpad.
-    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) {
+    // Our own move to the end is reported late, often after more of the reply has arrived below it.
+    // Only moving up from there is the reader leaving.
+    if (following.current && el.scrollTop >= placed.current - 1) return;
+    // A deliberate one-line scroll must win over the next chunk, even on a trackpad. Display scaling
+    // rounds these, so the very end can measure just over a pixel away.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
       if (!following.current) latest();
     } else {
       following.current = false;

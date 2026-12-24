@@ -44,6 +44,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test layout in Chrome
+        run: npm run test:browser
+
       - name: Build
         run: npm run build
 

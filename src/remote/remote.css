@@ -792,6 +792,12 @@ body:has(.web-desktop) #root {
   flex-wrap: nowrap;
 }
 
+/* This toolbar stays on one line: don't give the gap before Send a line of its own. */
+.remote-chat .composer-bar .grow {
+  flex: 1;
+  height: auto;
+}
+
 [data-remote] .composer-tools {
   display: contents;
 }
@@ -800,14 +806,14 @@ body:has(.web-desktop) #root {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: #07090b;
+  background: var(--code-bg);
   user-select: text;
 }
 
 .remote-terminal {
   padding: 6px;
   width: max-content;
-  background: #07090b;
+  background: var(--code-bg);
 }
 
 .remote-keys {

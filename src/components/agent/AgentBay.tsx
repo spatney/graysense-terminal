@@ -2,8 +2,8 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, setAutoApprove, setProjectLearning, toggleDrawer, worktreeReview } from '../../lib/api';
 import { statusClass } from '../../lib/bays';
 import { inFolder, plural } from '../../lib/format';
-import { openOverlay, setDock, toast, useUi } from '../../lib/store';
-import type { BayDto, ItemDto } from '../../lib/types';
+import { dockOf, openOverlay, openSubagent, setDock, toast, useUi } from '../../lib/store';
+import type { BayDto, ItemDto, SubagentDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
 import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, showMenu } from '../ui';
@@ -76,11 +76,33 @@ function CopyChip({ bay }: { bay: BayDto }) {
   );
 }
 
+const onSubagents = (tab: string | undefined) => tab === 'agents' || !!tab?.startsWith('agent:');
+
+/** To the subagents the session started, once it has. */
+function SubagentsButton({ bay }: { bay: number }) {
+  const list = useUi((s) => s.subagents[bay]);
+  const open = useUi((s) => !!s.dock[bay]?.open && onSubagents(s.dock[bay].tab));
+  if (!list?.length) return null;
+  const working = list.filter((x) => x.state === 'running').length;
+  const asking = list.some((x) => x.asking);
+  const what = asking ? 'A subagent needs your approval' : working ? `${plural(working, 'subagent')} working` : plural(list.length, 'subagent');
+  const show = (x: SubagentDto[]) => (x.length === 1 ? openSubagent(bay, x[0].id) : setDock(bay, { open: true, tab: 'agents' }));
+  return (
+    <button type="button" className={`icon-btn sm sub-btn${open ? ' on' : ''}${asking ? ' asking' : working ? ' working' : ''}`} data-tip={open ? 'Hide subagents' : what}
+      aria-label={`Subagents: ${what}`} aria-pressed={open} onClick={() => (open ? setDock(bay, { open: false }) : show(list))}>
+      <Icon name="hubot" />
+      <span className="sess-tool-label">Subagents</span>
+      <span className="count sess-count">{working || list.length}</span>
+    </button>
+  );
+}
+
 /** The session's header: its name (a menu), where it works, and its tools. */
 function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
   const agent = bay.agent!;
   const [renaming, setRenaming] = useState<string | null>(null);
-  const dockOpen = useUi((s) => s.dock[bay.id]?.open ?? false);
+  // Files, changes and canvases: the panel's subagents have a button of their own.
+  const dockOpen = useUi((s) => !!s.dock[bay.id]?.open && !onSubagents(s.dock[bay.id].tab));
   const hasItems = useUi((s) => (s.transcripts[bay.id]?.length ?? 0) > 0);
   const drawerOpen = useUi((s) => !!s.drawer[bay.id] && s.bays.some((b) => b.owner === bay.id));
   const pinned = useUi((s) => (agent.sessionId ? (s.sessions.items.find((x) => x.id === agent.sessionId)?.pinned ?? false) : false));
@@ -184,6 +206,7 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
         </button>
       )}
       <div className="sess-actions">
+        <SubagentsButton bay={bay.id} />
         {hasItems && (
           <button type="button" className="icon-btn sm" data-tip="Find in conversation" data-keys="Ctrl+F" aria-label="Find in conversation" onClick={() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: bay.id }))}>
             <Icon name="search" />
@@ -193,7 +216,10 @@ function SessionHead({ bay, pane }: { bay: BayDto; pane: PaneMode }) {
           <Icon name="terminal" />
           <span className="sess-tool-label">Terminal</span>
         </button>
-        <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => setDock(bay.id, { open: !dockOpen })}>
+        <button type="button" className={`icon-btn sm${dockOpen ? ' on' : ''}`} data-tip={dockOpen ? 'Hide side panel' : 'Files, changes and canvases'} aria-label="Files, changes and canvases" aria-pressed={dockOpen} onClick={() => {
+          const tab = useUi.getState().dock[bay.id]?.tab;
+          setDock(bay.id, { open: !dockOpen, ...(onSubagents(tab) ? { tab: 'files' } : {}) });
+        }}>
           <Icon name={dockOpen ? 'layout-sidebar-right-off' : 'files'} />
           <span className="sess-tool-label">Files</span>
           {extras > 0 && !dockOpen && <span className="count sess-count">{extras}</span>}
@@ -314,7 +340,7 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
           </div>
         )}
         {dockOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<aside className="dock" style={{ width: dockOf(bay.id).width }} />}>
             <Dock bay={bay} files={files} />
           </Suspense>
         )}

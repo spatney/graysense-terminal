@@ -4,16 +4,17 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-/// Color themes (the CSS has a matching `[data-theme]` palette for each).
+/// The saved preference. Each display resolves System to one of the two palettes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeId {
+    System,
     #[serde(alias = "Carbon", alias = "Slate")]
     Graphite,
     Paper,
 }
 
 impl ThemeId {
-    pub const ALL: [Self; 2] = [Self::Graphite, Self::Paper];
+    pub const ALL: [Self; 3] = [Self::System, Self::Graphite, Self::Paper];
 }
 
 /// `%APPDATA%\Graysense` (created on first use). `GRAYSENSE_CONFIG_DIR` points Graysense at
@@ -167,7 +168,7 @@ impl MemorySettings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemeId::Graphite,
+            theme: ThemeId::System,
             term_font_size: 13.5,
             side_panel: None,
             sidebar_collapsed: false,
@@ -200,17 +201,49 @@ impl Default for Settings {
     }
 }
 
+/// `settings.json`. A version before 0.17 would take one that names System for damaged, and start
+/// afresh: it's said beside a theme they know.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    #[serde(flatten)]
+    settings: Settings,
+    /// None: one of those versions saved it.
+    #[serde(default)]
+    theme_system: Option<bool>,
+}
+
+impl Saved {
+    fn new(settings: &Settings) -> Self {
+        let mut settings = settings.clone();
+        let system = settings.theme == ThemeId::System;
+        if system {
+            settings.theme = ThemeId::Graphite;
+        }
+        Self { settings, theme_system: Some(system) }
+    }
+
+    /// Graphite was the default before 0.17, saved as if it were a choice: it becomes the new one,
+    /// once. Paper was always a choice.
+    fn open(self) -> Settings {
+        let mut settings = self.settings;
+        if self.theme_system.unwrap_or(settings.theme == ThemeId::Graphite) {
+            settings.theme = ThemeId::System;
+        }
+        settings
+    }
+}
+
 impl Settings {
     fn path() -> PathBuf {
         config_dir().join("settings.json")
     }
 
     pub fn load() -> Self {
-        read_json_backed(&Self::path()).unwrap_or_default()
+        read_json_backed(&Self::path()).map(Saved::open).unwrap_or_default()
     }
 
     pub fn save(&self) -> bool {
-        write_json_backed(&Self::path(), self).is_ok()
+        write_json_backed(&Self::path(), &Saved::new(self)).is_ok()
     }
 
     pub fn push_recent_dir(&mut self, dir: &Path) {
@@ -249,7 +282,7 @@ impl Settings {
             out.insert(key.to_owned(), json!({ "value": value, "accepts": accepts, "description": about, "asks_user": !SAFE_KEYS.contains(&key) }));
         };
         let model_choice = json!({ "one_of": models, "or": "null for the default" });
-        add("theme", json!(theme_key(self.theme)), json!(ThemeId::ALL.map(theme_key)), "Color theme: Graphite (dark) or Paper (light).");
+        add("theme", json!(theme_key(self.theme)), json!(ThemeId::ALL.map(theme_key)), "Color theme: System (follow the device), Graphite (dark) or Paper (light).");
         add("terminal_font_size", json!(self.term_font_size), json!("number from 9 to 28"), "Font size of terminals, in points.");
         add("layout", json!(layout_key(self.layout)), json!(["grid", "focus", "columns", "rows"]), "How sessions shown side by side are arranged.");
         add("side_panel", json!(self.side_panel.map(panel_key).unwrap_or("hidden")), json!(PANELS), "Which page shows in the main area in place of the sessions (hidden: none). mcp, plugins, prompts and skills (custom agents and skills) are the tabs of the Customize page; customize opens it. sessions shows the sessions list in the sidebar.");
@@ -305,13 +338,30 @@ impl Settings {
     /// The preferences sync carries, under the keys `apply_patch` takes.
     pub fn synced_values(&self) -> BTreeMap<String, Value> {
         let all = self.values();
-        SYNCED_KEYS.iter().filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone()))).collect()
+        let mut synced: BTreeMap<String, Value> = SYNCED_KEYS.iter().filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone()))).collect();
+        // Versions before 0.17 don't know System. The theme there stays theirs to pick.
+        let system = self.theme == ThemeId::System;
+        if system {
+            synced.remove("theme");
+        }
+        synced.insert(FOLLOW_DEVICE.into(), json!(system));
+        synced
     }
 
     /// Apply preferences that came from another PC, one by one: a model this account doesn't
     /// offer must not stop the theme from changing. Returns what changed.
     pub fn apply_synced(&mut self, changes: &BTreeMap<String, Value>, models: &[String]) -> Vec<String> {
         let mut done = Vec::new();
+        let mut changes = changes.clone();
+        match changes.remove(FOLLOW_DEVICE).and_then(|v| v.as_bool()) {
+            Some(true) => {
+                changes.insert("theme".into(), json!(theme_key(ThemeId::System)));
+            }
+            Some(false) if self.theme == ThemeId::System => {
+                changes.entry("theme".into()).or_insert_with(|| json!(theme_key(ThemeId::Graphite)));
+            }
+            _ => {}
+        }
         for (key, value) in changes.iter().filter(|(k, _)| SYNCED_KEYS.contains(&k.as_str())) {
             let mut one = Map::new();
             one.insert(key.clone(), value.clone());
@@ -438,12 +488,16 @@ pub const CHAT_TEXT: [&str; 3] = ["compact", "default", "large"];
 /// Settings an agent may change without asking: appearance and layout only.
 pub const SAFE_KEYS: &[&str] = &["theme", "terminal_font_size", "layout", "side_panel", "sidebar_collapsed", "sidebar_width", "show_cli_sessions", "show_reasoning", "smooth_streaming", "chat_text", "show_tips", "cursor_blink", "shell_integration", "performance_hud", "desktop_notifications", "zoom"];
 
+/// How sync says the theme is System (see [`Settings::synced_values`]).
+pub const FOLLOW_DEVICE: &str = "theme_system";
+
 /// Preferences that make sense on any PC, which sync carries. Not what's about one PC (folders,
 /// shell, window, zoom, updates), and nothing that changes what agents may do without asking
 /// (`default_auto_approve`) or what program runs (`shell`): a repository must never be able to
 /// switch those on.
 pub const SYNCED_KEYS: &[&str] = &[
     "theme",
+    FOLLOW_DEVICE,
     "layout",
     "show_reasoning",
     "smooth_streaming",
@@ -465,6 +519,7 @@ const PANELS: [&str; 10] = ["missions", "sessions", "memory", "customize", "mcp"
 
 fn theme_key(t: ThemeId) -> &'static str {
     match t {
+        ThemeId::System => "system",
         ThemeId::Graphite => "graphite",
         ThemeId::Paper => "paper",
     }
@@ -783,6 +838,155 @@ mod tests {
     }
 
     #[test]
+    fn system_theme_is_the_default_and_syncs_as_a_preference() {
+        let mut settings: Settings = serde_json::from_value(json!({ "sidebar_width": 305 })).unwrap();
+        assert_eq!(settings.values()["theme"], "system");
+        assert_eq!(settings.describe(&[])["theme"]["accepts"], json!(["system", "graphite", "paper"]));
+        settings.apply_patch(json!({ "theme": "dark" }).as_object().unwrap(), &[]).unwrap();
+        let mut restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.theme, ThemeId::Graphite);
+        settings.apply_patch(json!({ "theme": "system" }).as_object().unwrap(), &[]).unwrap();
+        restored.apply_synced(&settings.synced_values(), &[]);
+        assert_eq!((restored.theme, restored.sidebar_width), (ThemeId::System, 305.0));
+    }
+
+    #[test]
+    fn graphite_saved_before_it_was_a_choice_becomes_system_once() {
+        let opened = |saved: Value| serde_json::from_value::<Saved>(saved).unwrap().open();
+        assert_eq!(opened(json!({ "theme": "Slate" })).theme, ThemeId::System);
+        assert_eq!(opened(json!({ "theme": "Paper" })).theme, ThemeId::Paper);
+        let mut s = opened(json!({ "theme": "Graphite", "sidebar_width": 305 }));
+        assert_eq!((s.theme, s.sidebar_width), (ThemeId::System, 305.0));
+        // Versions that don't know System can still read the file.
+        let saved = serde_json::to_value(Saved::new(&s)).unwrap();
+        assert_eq!((&saved["theme"], &saved["sidebar_width"]), (&json!("Graphite"), &json!(305.0)));
+        assert_eq!(opened(saved).theme, ThemeId::System);
+        // Picked since, Graphite stays.
+        s.apply_patch(json!({ "theme": "graphite" }).as_object().unwrap(), &[]).unwrap();
+        assert_eq!(opened(serde_json::to_value(Saved::new(&s)).unwrap()).theme, ThemeId::Graphite);
+    }
+
+    /// A PC and what it last synced.
+    struct Pc {
+        settings: Settings,
+        base: BTreeMap<String, String>,
+    }
+
+    type Repo = BTreeMap<String, Value>;
+
+    impl Pc {
+        fn fresh() -> Self {
+            Self { settings: Settings::default(), base: BTreeMap::new() }
+        }
+
+        fn pick(&mut self, theme: &str) {
+            self.settings.apply_patch(json!({ "theme": theme }).as_object().unwrap(), &[]).unwrap();
+        }
+
+        fn sync(&mut self, repo: &mut Repo) {
+            use crate::sync::items::{Base, Snapshot};
+            use crate::sync::merge::{Inputs, Strategy, merge};
+            let of = |settings: Repo| Snapshot { settings, ..Default::default() };
+            let options = crate::sync::Options { files: true, settings: true, missions: true };
+            let inputs = Inputs {
+                base: &Base { settings: self.base.clone(), ..Default::default() },
+                local: &of(self.settings.synced_values()),
+                remote: &of(repo.clone()),
+                unreadable: &Default::default(),
+                rejected: &[],
+                defaults: &Settings::default().synced_values(),
+                options,
+                strategy: Strategy::Merge,
+            };
+            self.settings.apply_synced(&merge(&inputs).setting_changes, &[]);
+            let mine = self.settings.synced_values();
+            self.base = crate::sync::hash_settings(&mine);
+            repo.extend(mine);
+        }
+
+        fn theme(&self) -> &'static str {
+            theme_key(self.settings.theme)
+        }
+    }
+
+    /// One on a version before 0.17: it syncs the themes it knows, and leaves what it doesn't alone.
+    struct OldPc {
+        theme: &'static str,
+        base: &'static str,
+    }
+
+    impl OldPc {
+        fn new(theme: &'static str) -> Self {
+            Self { theme, base: theme }
+        }
+
+        fn sync(&mut self, repo: &mut Repo) {
+            let there = if repo.get("theme").is_some_and(|t| t == "paper") { "paper" } else { "graphite" };
+            if self.theme == self.base {
+                self.theme = there;
+            }
+            self.base = self.theme;
+            repo.insert("theme".into(), json!(self.theme));
+        }
+
+        fn update(self) -> Pc {
+            let saved = json!({ "theme": if self.theme == "paper" { "Paper" } else { "Graphite" } });
+            let base = Repo::from([("theme".into(), json!(self.base))]);
+            Pc { settings: serde_json::from_value::<Saved>(saved).unwrap().open(), base: crate::sync::hash_settings(&base) }
+        }
+    }
+
+    #[test]
+    fn the_theme_syncs_between_versions_that_know_system_and_those_that_do_not() {
+        let mut repo = Repo::from([("theme".into(), json!("graphite"))]);
+        let (mut new, mut old) = (OldPc::new("graphite").update(), OldPc::new("graphite"));
+        new.sync(&mut repo);
+        old.sync(&mut repo);
+        assert_eq!((new.theme(), old.theme), ("system", "graphite"));
+        // The older one picks a theme: it keeps it, and the other goes on following its device.
+        old.theme = "paper";
+        for _ in 0..3 {
+            old.sync(&mut repo);
+            new.sync(&mut repo);
+            assert_eq!((new.theme(), old.theme), ("system", "paper"));
+        }
+        // A theme picked on the new one is one the older knows too, and one picked there reaches it.
+        new.pick("graphite");
+        new.sync(&mut repo);
+        old.sync(&mut repo);
+        assert_eq!(old.theme, "graphite");
+        old.theme = "paper";
+        old.sync(&mut repo);
+        new.sync(&mut repo);
+        assert_eq!(new.theme(), "paper");
+    }
+
+    #[test]
+    fn a_theme_picked_after_updating_reaches_the_pcs_that_update_later() {
+        for (before, pick) in [("paper", "system"), ("graphite", "graphite"), ("graphite", "paper")] {
+            let mut repo = Repo::from([("theme".into(), json!(before))]);
+            let (mut first, mut later) = (OldPc::new(before).update(), OldPc::new(before));
+            first.pick(pick);
+            first.sync(&mut repo);
+            later.sync(&mut repo);
+            let mut later = later.update();
+            later.sync(&mut repo);
+            first.sync(&mut repo);
+            assert_eq!((first.theme(), later.theme()), (pick, pick), "from {before}");
+        }
+    }
+
+    #[test]
+    fn a_fresh_install_takes_the_theme_the_others_share_and_changes_none() {
+        for (shared, there) in [("paper", "paper"), ("graphite", "system")] {
+            let mut repo = Repo::from([("theme".into(), json!(shared))]);
+            let mut fresh = Pc::fresh();
+            fresh.sync(&mut repo);
+            assert_eq!((fresh.theme(), &repo["theme"]), (there, &json!(shared)));
+        }
+    }
+
+    #[test]
     fn retired_dark_themes_load_without_resetting_preferences_and_sync_as_graphite() {
         for name in ["Carbon", "Slate"] {
             let mut settings: Settings = serde_json::from_value(json!({ "theme": name, "sidebar_width": 305 })).unwrap();
@@ -791,7 +995,6 @@ mod tests {
             assert_eq!(settings.theme, ThemeId::Paper);
             settings.apply_synced(&BTreeMap::from([("theme".into(), json!(name.to_lowercase()))]), &[]);
             assert_eq!(settings.synced_values()["theme"], "graphite");
-            assert_eq!(settings.describe(&[])["theme"]["accepts"], json!(["graphite", "paper"]));
         }
     }
 

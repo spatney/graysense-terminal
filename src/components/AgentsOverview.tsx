@@ -141,6 +141,7 @@ export function AgentsOverview({ onClose }: { onClose: () => void }) {
             a.busySince && a.status.busy ? duration(now - a.busySince) : null,
             a.tokensIn + a.tokensOut > 0 ? `${human(a.tokensIn + a.tokensOut)} tokens` : null,
             a.premiumCost ? plural(a.premiumCost, 'premium request') : null,
+            a.subagentsActive ? `${plural(a.subagentsActive, 'subagent')} working` : null,
             a.queued.length ? `${a.queued.length} waiting to send` : null,
             a.changedFiles.length ? plural(a.changedFiles.length, 'file') + ' changed' : null,
           ].filter(Boolean);

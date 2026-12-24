@@ -85,6 +85,8 @@ code {
 }
 
 .codicon {
+  /* Also before its font is here, so what's beside it doesn't move once it is. */
+  width: 1em;
   font-size: 16px;
   line-height: 1;
   flex: none;

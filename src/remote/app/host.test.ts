@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSessionFile, saveSessionFile, tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
-import type { AppDto, BayDto, Settings } from '../../lib/types';
+import type { AppDto, BayDto, ItemDto, Settings, SubagentDto } from '../../lib/types';
 import { appSource } from './host';
 import { browserBackend } from './client';
 import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
@@ -107,6 +107,39 @@ it('only reads and saves files for a shared session, never as a generic host wri
   useUi.setState({ bays: [{ ...chat, cwd: 'C:\\other' }] });
   await expect(send(write)).rejects.toThrow();
   expect(saveSessionFile).toHaveBeenCalledTimes(1);
+  off();
+});
+
+it('shows what a shared session\'s subagents did, never a private one\'s, and can stop only its own', async () => {
+  const { peer, send, off, view } = paired();
+  const sub = (name: string) => ({ id: 'a', name, state: 'running', step: 'Read', target: 'a.ts' }) as SubagentDto;
+  const said = (text: string) => ({ ready: true, items: [{ type: 'reasoning', text: 'secret', done: true }, { type: 'assistant', text, done: true }] as ItemDto[] });
+  const row = (state: SubagentDto['state']): ItemDto => ({ type: 'subagent', ...sub('review'), state });
+  useUi.setState({
+    subagents: { 2: [sub('review')], 3: [sub('secret')] }, threads: { '2:a': said('No bugs.'), '3:a': said('secret') },
+    transcripts: { 2: [row('running'), row('done'), row('failed')], 3: [{ type: 'assistant', text: 'secret', done: true }] },
+  });
+  const screen = peer.screen();
+  if (screen.kind !== 'app' || !screen.state) throw new Error('Expected shared state');
+  expect(JSON.stringify(screen)).not.toContain('secret');
+  expect(screen.state.threads!['2:a'].items).toEqual([{ type: 'assistant', text: 'No bugs.', done: true }]);
+  // A page opened before 0.17 reads how they're going its own way.
+  expect(screen.state.transcripts[0].items.map(([, item]) => item)).toMatchObject([{ state: 'running', done: null, current: 'Read a.ts' }, { done: true }, { done: false }]);
+  for (const type of ['subagentShow', 'subagentStop'] as const) {
+    await send({ kind: 'action', action: { type, bay: 2, agent: 'a' } });
+    expect(tryAct).toHaveBeenLastCalledWith({ type, bay: 2, agent: 'a' });
+    await expect(send({ kind: 'action', action: { type, bay: 3, agent: 'a' } })).rejects.toThrow();
+  }
+  // The browser shows them as the desktop does; a host that doesn't have them yet leaves none.
+  const link = browserBackend({ send: vi.fn(), close: vi.fn() }, view.epoch, vi.fn());
+  link.update(screen.state);
+  expect(useUi.getState()).toMatchObject({ subagents: { 2: [{ name: 'review' }] }, threads: { '2:a': { ready: true } } });
+  link.close();
+  const { subagents: _s, threads: _t, ...older } = screen.state;
+  const old = browserBackend({ send: vi.fn(), close: vi.fn() }, view.epoch, vi.fn());
+  old.update(older);
+  expect(useUi.getState()).toMatchObject({ subagents: {}, threads: {} });
+  old.close();
   off();
 });
 

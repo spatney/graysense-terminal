@@ -19,7 +19,7 @@ mod worktrees;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -216,7 +216,60 @@ struct Sent {
     memory: Option<u64>,
     update: Option<crate::update::UpdateStatus>,
     items: HashMap<BayId, SentItems>,
+    subagents: HashMap<BayId, SentSubagents>,
+    /// Subagents' conversations that are shown, or were lately (the last asked for at the end).
+    threads: Vec<ShownThread>,
+    /// The ones since then that the UI can let go of.
+    gone: Vec<(BayId, String)>,
     title: String,
+}
+
+/// What the UI has of a subagent's conversation.
+struct ShownThread {
+    bay: BayId,
+    agent: String,
+    items: SentItems,
+    /// The [`crate::agent::Subagent::rev`] it's up to; None until it has all of it.
+    rev: Option<u64>,
+}
+
+/// How many subagents' conversations the UI holds of each session.
+const MAX_THREADS: usize = 12;
+/// About how much of a subagent's conversation goes to the UI at a time (bytes): taking in a long
+/// one at once would hold up the window.
+const THREAD_CHUNK: usize = 384 * 1024;
+
+impl Sent {
+    /// The UI wants a subagent's conversation.
+    fn show_thread(&mut self, bay: BayId, agent: String) {
+        self.gone.retain(|(b, a)| (*b, a) != (bay, &agent));
+        let shown = match self.threads.iter().position(|t| t.bay == bay && t.agent == agent) {
+            Some(i) => self.threads.remove(i),
+            None => {
+                let mut items = SentItems::default();
+                items.show_from(0);
+                ShownThread { bay, agent, items, rev: None }
+            }
+        };
+        self.threads.push(shown);
+        if self.threads.iter().filter(|t| t.bay == bay).count() > MAX_THREADS
+            && let Some(i) = self.threads.iter().position(|t| t.bay == bay)
+        {
+            self.gone.push((bay, self.threads.remove(i).agent));
+        }
+    }
+
+    fn close_bay(&mut self, bay: BayId) {
+        self.items.remove(&bay);
+        self.subagents.remove(&bay);
+        self.threads.retain(|t| t.bay != bay);
+        self.gone.retain(|(b, _)| *b != bay);
+    }
+
+    /// More of a long conversation is waiting to go out.
+    fn has_more(&self) -> bool {
+        self.threads.iter().any(|t| t.rev.is_none() && t.items.started())
+    }
 }
 
 /// Domains that changed without a cheap way to tell.
@@ -338,6 +391,8 @@ pub struct Core {
     pub window_focused: Arc<AtomicBool>,
     /// The window can be seen (not minimized or covered): while it can't, updates come less often.
     pub window_visible: Arc<AtomicBool>,
+    /// How many sessions' agents haven't finished, for closing the window to ask about.
+    pub unfinished: Arc<AtomicUsize>,
     /// The runtime lets queued messages be taken back or sent at once.
     queue_edits: bool,
     /// What has to be set up before Copilot can be used, if anything.
@@ -383,6 +438,8 @@ pub struct Core {
     os_notes: Vec<crate::notify::Note>,
     /// Git at work on sessions' worktrees.
     worktrees: worktrees::Worktrees,
+    /// When the user was last told that an event couldn't be handled.
+    stumbled: Option<Instant>,
 }
 
 /// How long nothing may change before a flush stops waiting to batch more changes.
@@ -443,6 +500,7 @@ impl Core {
             quit: false,
             window_focused: Arc::new(AtomicBool::new(true)),
             window_visible: Arc::new(AtomicBool::new(true)),
+            unfinished: Default::default(),
             queue_edits: false,
             setup: None,
             setup_checking: false,
@@ -470,6 +528,7 @@ impl Core {
             quota_stale: false,
             os_notes: Vec::new(),
             worktrees: worktrees::Worktrees::new(),
+            stumbled: None,
         };
         crate::memory::set_switches(core.settings.memory.enabled, core.settings.memory.inject);
         core.note_new_version();
@@ -1043,7 +1102,7 @@ impl Core {
             }
             BayKind::Shell(_) => self.terminals.kill(&terminal_id(bay.id)),
         }
-        self.sent.items.remove(&bay.id);
+        self.sent.close_bay(bay.id);
         let was_pane = self.split.contains(&bay.id);
         let panes = self.split.clone();
         panes::close_pane(&mut self.split, bay.id);
@@ -1291,17 +1350,27 @@ impl Core {
         self.settings_dirty = true;
     }
 
-    /// Install the downloaded update and reopen Graysense with the same bays. Returns how many
-    /// agents are working when it needs the user to confirm first (restarting interrupts them;
-    /// they carry on when Graysense is back).
-    pub fn restart_to_update(&mut self, confirmed: bool) -> Result<usize, String> {
-        let working = self.bays.iter().filter(|b| matches!(&b.kind, BayKind::Agent(v) if v.status.is_busy())).count();
-        if working > 0 && !confirmed {
-            return Ok(working);
+    /// The last run didn't get to close: say so, with where to look.
+    pub fn note_unexpected_end(&mut self) {
+        let log = crate::crash::last_log().display().to_string();
+        self.toast_with(Level::Warn, "Graysense didn't close properly last time. Your sessions are back where they were.", Some(("Show log".into(), json!({ "type": "revealPath", "path": log }))));
+    }
+
+    /// Sessions whose agent hasn't finished (its subagents, or it waits for the user): closing
+    /// Graysense interrupts them, and they carry on when it's back.
+    fn count_unfinished(&self) -> usize {
+        self.bays.iter().filter(|b| matches!(&b.kind, BayKind::Agent(v) if v.unfinished().0 || v.subagents_running() > 0)).count()
+    }
+
+    /// Install the downloaded update and reopen Graysense with the same bays. Returns what that
+    /// would stop when it needs the user to confirm first.
+    pub fn restart_to_update(&mut self, confirmed: bool) -> Result<crate::window::AtStake, String> {
+        let stake = if confirmed { Default::default() } else { crate::window::AtStake { agents: self.count_unfinished(), commands: self.terminals.busy() } };
+        if stake == Default::default() {
+            self.updater.restart()?;
+            self.quit = true;
         }
-        self.updater.restart()?;
-        self.quit = true;
-        Ok(0)
+        Ok(stake)
     }
 
     /// Apply settings that changed (from the UI or an agent).
@@ -1344,6 +1413,18 @@ impl Core {
     }
 
     // ------------------------------------------------------------------ events
+
+    /// Do `work`, going on without it if it panics: a bug in one session must not stop the others.
+    /// (What panicked is in the log.)
+    fn survive<T: Default>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(self)));
+        if done.is_err() && self.stumbled.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+            self.stumbled = Some(Instant::now());
+            let log = crate::crash::log().display().to_string();
+            self.toast_with(Level::Error, "Something went wrong inside Graysense. If a session looks stuck, close it and open it again.", Some(("Show log".into(), json!({ "type": "revealPath", "path": log }))));
+        }
+        done.unwrap_or_default()
+    }
 
     pub fn handle_event(&mut self, evt: Evt) {
         match evt {
@@ -1496,9 +1577,7 @@ impl Core {
                 // A message sent before the history came back may have started a turn that's still going.
                 let live = v.status.clone();
                 v.items.retain(|i| !matches!(i, Item::Notice { text, .. } if text == "Resuming session…"));
-                for ev in &events {
-                    let _ = v.apply(ev);
-                }
+                v.replay(&events);
                 tracing::info!(bay, events = events.len(), items = v.items.len(), ms = started.elapsed().as_millis() as u64, "replayed the conversation");
                 // Learning picks up from here: the history was read when it happened.
                 if v.learn_cursor == usize::MAX {
@@ -1531,7 +1610,10 @@ impl Core {
                 }
             }
             Evt::Toast { error, text } => self.toast(if error { Level::Error } else { Level::Ok }, text),
-            Evt::Permission { bay, prompt } => self.push_prompt(bay, Item::Permission(prompt), "approval"),
+            Evt::Permission { bay, mut prompt } => {
+                prompt.agent = self.agent(bay).and_then(|v| v.asker(prompt.call()));
+                self.push_prompt(bay, Item::Permission(prompt), "approval");
+            }
             Evt::Elicit { bay, prompt } => self.push_prompt(bay, Item::Elicit(prompt), "input"),
             Evt::Ask { bay, prompt } => self.push_prompt(bay, Item::Ask(prompt), "an answer"),
             Evt::Plan { bay, prompt } => self.push_prompt(bay, Item::Plan(prompt), "plan review"),
@@ -1592,6 +1674,11 @@ impl Core {
                 }
             }
             Evt::QueueEdits(on) => self.queue_edits = on,
+            Evt::SubagentRead { bay, agent, result } => {
+                if let Some(v) = self.agent_mut(bay) {
+                    v.subagent_read(&agent, result);
+                }
+            }
             Evt::Abilities { bay, agents, agent, skills } => {
                 if let Some(v) = self.agent_mut(bay) {
                     v.agents = agents;
@@ -1715,14 +1802,20 @@ impl Core {
             _ => None,
         };
         let Some(v) = self.agent_mut(bay) else { return };
+        let subagent = if let Item::Permission(p) = &item { p.agent.as_deref().and_then(|id| v.subagent(id)).map(|x| x.card.name.clone()) } else { None };
         v.push(item);
         v.status = Status::Waiting(what.to_owned());
+        v.refresh_waiting();
         let title = v.display_title();
+        let (who, needs) = match &subagent {
+            Some(name) => (format!("{title} · {name}"), format!("{name} needs {what}")),
+            None => (title, format!("Needs {what}")),
+        };
         if !focused {
-            self.toast_with(Level::Warn, format!("{title} needs {what}"), Some(("Show".into(), json!({ "type": "focusBay", "bay": bay }))));
+            self.toast_with(Level::Warn, format!("{who} needs {what}"), Some(("Show".into(), json!({ "type": "focusBay", "bay": bay }))));
         }
         self.attention = true;
-        self.notify_os(bay, &format!("Needs {what}"), question, true);
+        self.notify_os(bay, &needs, question, true);
     }
 
     /// A Windows notification, while Graysense is in the background (and they're on). The
@@ -1744,6 +1837,7 @@ impl Core {
             match e {
                 Effect::Log(line) => self.log(line),
                 Effect::OpenApp(req) => self.open_app(bay, req),
+                Effect::ReadSubagent(agent) => self.backend.send(Cmd::ReadSubagent { bay, agent }),
                 Effect::Finished => {
                     self.missions.on_agent_finished(bay);
                     if let Some(v) = self.agent_mut(bay) {
@@ -1838,6 +1932,7 @@ impl Core {
         changed |= self.setup_tick();
         if self.last_save.elapsed() > Duration::from_secs(3) {
             self.save();
+            self.let_go_of_subagents();
             self.last_save = Instant::now();
         }
         changed || self.has_news() || self.sent.memory != Some(self.memory.lock().revision) || (self.settings.perf_hud && self.last_stats.elapsed() >= STATS_EVERY)
@@ -1856,7 +1951,19 @@ impl Core {
             || self.dirty.memory
             || self.dirty.mcp
             || self.dirty.plugins
+            || self.sent.has_more()
             || settings::has_file_problems()
+    }
+
+    /// What subagents said and did stays in the history once they're done, unless it's shown.
+    fn let_go_of_subagents(&mut self) {
+        let now = chrono::Utc::now().timestamp_millis();
+        let threads = &self.sent.threads;
+        for b in &mut self.bays {
+            if let BayKind::Agent(v) = &mut b.kind {
+                v.let_go_of_subagents(now, |id| threads.iter().any(|t| t.bay == b.id && t.agent == id));
+            }
+        }
     }
 
     /// Read conversations that missed events again, once nothing is going on in them.
@@ -2104,6 +2211,47 @@ impl Core {
             let BayKind::Agent(v) = &b.kind else { continue };
             out.extend(self.sent.items.entry(b.id).or_default().patch(b.id, &v.items, full));
         }
+        if full {
+            // A UI starting over asks again for the ones it shows.
+            self.sent.threads.clear();
+            self.sent.gone.clear();
+            return out;
+        }
+        let gone = |(bay, agent)| TranscriptPatch { bay, agent: Some(agent), gone: true, more: false, len: 0, from: 0, items: Vec::new(), appends: Vec::new() };
+        out.extend(std::mem::take(&mut self.sent.gone).into_iter().map(gone));
+        // Rewinding a conversation can take subagents back.
+        let bays = &self.bays;
+        self.sent.threads.retain(|t| bays.iter().any(|b| b.id == t.bay && matches!(&b.kind, BayKind::Agent(v) if v.subagent(&t.agent).is_some())));
+        for shown in &mut self.sent.threads {
+            let Some(BayKind::Agent(v)) = self.bays.iter_mut().find(|b| b.id == shown.bay).map(|b| &mut b.kind) else { continue };
+            if v.read_subagent(&shown.agent) {
+                self.backend.send(Cmd::ReadSubagent { bay: shown.bay, agent: shown.agent.clone() });
+                continue;
+            }
+            let Some((rev, thread)) = v.subagent(&shown.agent).and_then(|x| Some((x.rev, x.thread()?))) else { continue };
+            if shown.rev == Some(rev) {
+                continue;
+            }
+            // One that has said nothing yet is news too: the UI stops waiting for it.
+            let first = !shown.items.started();
+            let patch = shown.items.patch_up_to(shown.bay, &thread.items, false, THREAD_CHUNK);
+            let patch = patch.or_else(|| first.then(|| TranscriptPatch { bay: shown.bay, agent: None, gone: false, more: false, len: 0, from: 0, items: Vec::new(), appends: Vec::new() }));
+            shown.items.start();
+            shown.rev = (!patch.as_ref().is_some_and(|p| p.more)).then_some(rev);
+            out.extend(patch.map(|p| TranscriptPatch { agent: Some(shown.agent.clone()), ..p }));
+        }
+        out
+    }
+
+    /// The subagents that came or changed, per agent bay (all of them when `full`).
+    fn subagent_patches(&mut self, full: bool) -> Vec<SubagentsPatch> {
+        let mut out = Vec::new();
+        for b in &self.bays {
+            let BayKind::Agent(v) = &b.kind else { continue };
+            if !v.subagents.is_empty() || self.sent.subagents.contains_key(&b.id) {
+                out.extend(self.sent.subagents.entry(b.id).or_default().patch(b.id, &v.subagents, full));
+            }
+        }
         out
     }
 
@@ -2116,6 +2264,7 @@ impl Core {
     /// Everything that changed since the last flush.
     fn flush(&mut self) -> Outbox {
         let started = Instant::now();
+        self.unfinished.store(self.count_unfinished(), Ordering::Relaxed);
         for p in settings::take_file_problems() {
             self.toast_with(Level::Warn, p.text, Some(("Show file".into(), json!({ "type": "revealPath", "path": p.path.display().to_string() }))));
         }
@@ -2136,6 +2285,7 @@ impl Core {
         u.bays = bays;
         u.bay_changes = changed;
         u.transcripts = self.transcript_patches(false);
+        u.subagents = self.subagent_patches(false);
         let missions: Vec<MissionDto> = self.missions.missions.iter().map(mission_dto).collect();
         let s = sig(&missions);
         if s != self.sent.missions {
@@ -2215,6 +2365,7 @@ impl Core {
             bays: self.sent.bays.diff(self.bay_dtos(), true).0,
             bay_changes: Vec::new(),
             transcripts: self.transcript_patches(true),
+            subagents: self.subagent_patches(true),
             missions: Some(self.missions.missions.iter().map(mission_dto).collect()),
             sessions: Some(self.sessions_dto()),
             memory: Some(self.memory_dto()),
@@ -2297,6 +2448,9 @@ fn deliver(app: &AppHandle, out: Outbox) {
         });
     }
     if out.quit {
+        if let Some(w) = app.get_webview_window("main") {
+            crate::window::save(&w);
+        }
         app.exit(0);
     }
 }
@@ -2319,20 +2473,20 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
             let held = Instant::now();
             gap = if c.window_visible.load(Ordering::Relaxed) { FLUSH_GAP } else { HIDDEN_FLUSH_GAP };
             if let Some(e) = first {
-                c.handle_event(e);
+                c.survive(|c| c.handle_event(e));
                 while let Ok(e) = rx.try_recv() {
-                    c.handle_event(e);
+                    c.survive(|c| c.handle_event(e));
                 }
                 pending = true;
             }
             if last_tick.elapsed() >= TICK {
-                pending |= c.tick();
+                pending |= c.survive(Core::tick);
                 last_tick = Instant::now();
             }
             if pending && last_flush.elapsed() >= gap {
-                pending = false;
                 last_flush = Instant::now();
-                drop(c.send_out());
+                c.survive(|c| drop(c.send_out()));
+                pending = c.sent.has_more();
             }
             perf::held(held);
         }

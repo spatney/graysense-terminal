@@ -99,7 +99,8 @@ export function group(items: ItemDto[], busy: boolean, showReasoning: boolean): 
       default:
         // An approval that went through is the step itself; only a denial is worth a row.
         if (item.type === 'permission' && !item.pending && item.outcome !== 'denied') return;
-        narrate(t);
+        // A subagent asking doesn't make what the agent said narration: its own work may be over.
+        if (item.type !== 'permission' || !item.agent) narrate(t);
         t.parts.push({ t: item.pending ? 'prompt' : 'step', i, item });
     }
   });

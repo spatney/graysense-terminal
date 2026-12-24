@@ -8,13 +8,13 @@ import '../styles/base.css';
 import '../styles/sidebar.css';
 import '../styles/chat.css';
 import { Icon } from '../components/Icon';
+import { ThemeProvider } from '../components/ThemeProvider';
 import { RemoteAccount } from './Account';
 import { Join } from './Join';
 import { takeLink } from './tab';
 import { ComposerKeyboard, watchRemoteViewport } from './viewport';
 
 const Desktop = lazy(() => import('./app/Desktop'));
-if (window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'paper';
 
 function desktop(view: AppScreen, client: Client, disconnect: () => void) {
   return createPortal(
@@ -65,4 +65,8 @@ function Browser() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Browser />);
+createRoot(document.getElementById('root')!).render(
+  <ThemeProvider>
+    <Browser />
+  </ThemeProvider>,
+);

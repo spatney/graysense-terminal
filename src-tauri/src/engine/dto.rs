@@ -2,8 +2,8 @@
 //! patches (only items whose fingerprint changed), everything else as whole snapshots of the
 //! domains that changed.
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -174,10 +174,6 @@ pub fn clip_value(v: &Value, max: usize) -> Value {
     }
 }
 
-fn unix_ms_of(t: Instant) -> i64 {
-    chrono::Utc::now().timestamp_millis() - t.elapsed().as_millis() as i64
-}
-
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusDto {
@@ -195,6 +191,7 @@ pub fn status_dto(s: &Status) -> StatusDto {
         Status::Thinking => ("thinking", None),
         Status::Streaming => ("streaming", None),
         Status::Tool(t) => ("tool", Some(t.clone())),
+        Status::Delegating => ("delegating", None),
         Status::Waiting(w) => ("waiting", Some(w.clone())),
         Status::Compacting => ("compacting", None),
         Status::Error(e) => ("error", Some(e.clone())),
@@ -218,9 +215,94 @@ pub enum ItemDto {
     Plan { request_id: String, summary: String, plan: Option<String>, actions: Vec<String>, recommended: String, pending: bool, outcome: Option<String> },
     Switch { request_id: String, text: String, pending: bool, outcome: Option<String> },
     Notice { level: &'static str, text: String },
-    Subagent { name: String, description: String, done: Option<bool>, tools: u32, current: Option<String> },
+    Subagent(Box<SubagentDto>),
     Memory { ids: Vec<u64>, text: String, learned: bool, undone: bool },
     Recall { entries: Vec<crate::memory::Recall> },
+}
+
+/// What a subagent was asked to do and how it's going.
+#[derive(Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentDto {
+    pub id: String,
+    /// The subagent that started it (null: the session's own agent).
+    pub parent: Option<String>,
+    pub name: String,
+    pub kind: String,
+    pub description: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// "running", "done", "failed" or "stopped".
+    pub state: &'static str,
+    pub error: Option<String>,
+    /// It wants to do something that needs the user's approval.
+    pub asking: bool,
+    pub tools: u32,
+    /// The step it's on: what it does, and to what.
+    pub step: Option<String>,
+    pub target: Option<String>,
+    pub tokens: u64,
+    /// When it was started, and when what it's working on now was asked of it (Unix ms).
+    pub started: i64,
+    pub since: Option<i64>,
+    /// How long it worked before that, in all (ms).
+    pub took: u64,
+}
+
+pub fn subagent_dto(c: &agent::SubagentCard) -> SubagentDto {
+    let (step, target) = c.step.clone().map_or((None, None), |(step, target)| (Some(step), target.map(|t| clip_head(&t, 240))));
+    SubagentDto {
+        id: c.id.clone(),
+        parent: c.parent.clone(),
+        name: c.name.clone(),
+        kind: c.kind.clone(),
+        description: c.description.clone(),
+        model: c.model.clone(),
+        effort: c.effort.clone(),
+        state: c.state.label(),
+        error: c.error.as_deref().map(|e| clip_head(e, 2_000)),
+        asking: c.asking,
+        tools: c.tools,
+        step,
+        target,
+        tokens: c.tokens,
+        started: c.started,
+        since: c.since,
+        took: c.took,
+    }
+}
+
+/// A session's subagents that changed since the UI last heard (all of them when `all`), oldest first.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentsPatch {
+    pub bay: BayId,
+    pub all: bool,
+    pub list: Vec<SubagentDto>,
+}
+
+/// What the UI has of a session's subagents: their order, and a signature of each.
+#[derive(Default)]
+pub struct SentSubagents(Vec<(String, u64)>);
+
+impl SentSubagents {
+    /// New ones only ever come at the end: until one goes, only the ones that changed go out.
+    pub fn patch(&mut self, bay: BayId, subagents: &[agent::Subagent], full: bool) -> Option<SubagentsPatch> {
+        let now: Vec<(String, u64)> = subagents
+            .iter()
+            .map(|x| {
+                let mut h = DefaultHasher::new();
+                x.card.hash(&mut h);
+                (x.card.id.clone(), h.finish())
+            })
+            .collect();
+        let all = full || now.len() < self.0.len() || self.0.iter().zip(&now).any(|(was, now)| was.0 != now.0);
+        let list: Vec<SubagentDto> = subagents.iter().zip(&now).enumerate().filter(|(i, (_, now))| all || self.0.get(*i).is_none_or(|was| was.1 != now.1)).map(|(_, (x, _))| subagent_dto(&x.card)).collect();
+        // A UI starting over has none until it's told.
+        let news = !list.is_empty() || (all && !full);
+        self.0 = now;
+        news.then_some(SubagentsPatch { bay, all, list })
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -288,6 +370,8 @@ pub struct PermissionDto {
     pub can_session: bool,
     pub pending: bool,
     pub outcome: Option<String>,
+    /// The subagent asking (its id); null: the session's own agent.
+    pub agent: Option<String>,
 }
 
 pub fn tool_family(name: &str) -> &'static str {
@@ -411,6 +495,7 @@ fn permission_dto(p: &agent::PermissionPrompt) -> PermissionDto {
         can_session: crate::agent::backend::can_offer_session(&p.raw),
         pending: p.reply.is_some(),
         outcome: p.outcome.clone(),
+        agent: p.agent.clone(),
         kind,
     }
 }
@@ -421,7 +506,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
         Item::Assistant { text, done } => ItemDto::Assistant { text: text.clone(), done: *done },
         Item::Reasoning { text, done, .. } => ItemDto::Reasoning { text: text.clone(), done: *done },
         Item::Tool(c) => {
-            let target = agent::tool_target(&c.name, &c.args);
+            let target = c.target();
             let family = tool_family(&c.name);
             let diff = c.result.as_deref().filter(|_| c.state == ToolState::Ok && matches!(family, "edit" | "create")).and_then(|r| diff_dto(r, c.lines));
             ItemDto::Tool(Box::new(ToolDto {
@@ -441,7 +526,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
                 error: c.error.clone(),
                 files: c.files.clone(),
                 elapsed: c.elapsed,
-                started: unix_ms_of(c.started),
+                started: c.started,
                 mcp_server: c.mcp_server.clone(),
                 has_app: c.has_app,
                 args: clip_value(&c.args, MAX_ARG),
@@ -470,7 +555,7 @@ pub fn item_dto(item: &Item) -> ItemDto {
         },
         Item::Switch(s) => ItemDto::Switch { request_id: s.request_id.clone(), text: s.text.clone(), pending: s.reply.is_some(), outcome: s.outcome.clone() },
         Item::Notice { level, text } => ItemDto::Notice { level: level_str(*level), text: text.clone() },
-        Item::Subagent(s) => ItemDto::Subagent { name: s.name.clone(), description: s.description.clone(), done: s.done, tools: s.tools, current: s.current.clone() },
+        Item::Subagent(c) => ItemDto::Subagent(Box::new(subagent_dto(c))),
         Item::Memory { ids, text, learned, undone } => ItemDto::Memory { ids: ids.clone(), text: text.clone(), learned: *learned, undone: *undone },
         Item::Recall { entries } => ItemDto::Recall { entries: entries.clone() },
     }
@@ -513,11 +598,13 @@ pub fn fingerprint(item: &Item) -> u64 {
             c.elapsed.map(f32::to_bits).hash(&mut h);
             c.has_app.hash(&mut h);
             c.intention.hash(&mut h);
+            c.about.hash(&mut h);
         }
         Item::Permission(p) => {
             p.request_id.hash(&mut h);
             p.reply.is_some().hash(&mut h);
             p.outcome.hash(&mut h);
+            p.agent.hash(&mut h);
         }
         Item::Elicit(e) => {
             e.request_id.hash(&mut h);
@@ -543,11 +630,7 @@ pub fn fingerprint(item: &Item) -> u64 {
             (*level as u8).hash(&mut h);
             hash_str(&mut h, text);
         }
-        Item::Subagent(s) => {
-            s.done.hash(&mut h);
-            s.tools.hash(&mut h);
-            s.current.hash(&mut h);
-        }
+        Item::Subagent(c) => c.hash(&mut h),
         Item::Memory { ids, undone, text, .. } => {
             ids.hash(&mut h);
             undone.hash(&mut h);
@@ -563,6 +646,15 @@ pub fn fingerprint(item: &Item) -> u64 {
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptPatch {
     pub bay: BayId,
+    /// The subagent whose conversation it is (its id); left out for the session's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The UI can let go of it: it's sent again when it's asked for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
+    /// It's long, and the rest follows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The transcript's length now (the UI drops anything past it).
     pub len: usize,
     /// The first item the UI holds: a long conversation's earlier items stay in the core until
@@ -619,6 +711,7 @@ fn split(item: &Item) -> (u64, Option<(&'static str, std::borrow::Cow<'_, str>)>
             c.elapsed.map(f32::to_bits).hash(&mut h);
             c.has_app.hash(&mut h);
             c.intention.hash(&mut h);
+            c.about.hash(&mut h);
             (h.finish(), Some(("output", output_view(&c.output, c.dropped).into())))
         }
         _ => (fingerprint(item), None),
@@ -645,6 +738,20 @@ pub struct SentItems {
     from: usize,
     /// The window was chosen by the UI (earlier messages were asked for): it stays put.
     pinned: bool,
+    /// See [`Self::started`].
+    started: bool,
+}
+
+/// About how much of an item goes to the UI, in bytes.
+fn weight(item: &Item) -> usize {
+    match item {
+        Item::User { text, .. } | Item::Assistant { text, .. } | Item::Reasoning { text, .. } => text.len(),
+        Item::Tool(c) => {
+            let args: usize = c.args.as_object().into_iter().flat_map(|a| a.values()).map(|v| v.as_str().map_or(16, str::len).min(MAX_ARG)).sum();
+            args + c.output.len().min(OUTPUT_WINDOW) + c.result.as_ref().map_or(0, |r| r.len().min(MAX_OUTPUT))
+        }
+        _ => 256,
+    }
 }
 
 impl SentItems {
@@ -655,11 +762,25 @@ impl SentItems {
         self.pinned = true;
     }
 
+    /// The UI has heard of it.
+    pub fn started(&self) -> bool {
+        self.started
+    }
+
+    pub fn start(&mut self) {
+        self.started = true;
+    }
+
     /// The items that changed since the last patch (all of them when `full`); None when nothing did.
     /// An item whose only change is text added to its end (an answer or a command's output as it
     /// streams in) is sent as that text. Only the window's items go: the latest few hundred,
     /// moving forward a few hundred at a time as the conversation grows (unless the UI chose it).
     pub fn patch(&mut self, bay: BayId, items: &[Item], full: bool) -> Option<TranscriptPatch> {
+        self.patch_up_to(bay, items, full, usize::MAX)
+    }
+
+    /// [`Self::patch`], leaving what doesn't fit in about `most` bytes for the next one (`more`).
+    pub fn patch_up_to(&mut self, bay: BayId, items: &[Item], full: bool, most: usize) -> Option<TranscriptPatch> {
         let before_from = self.from;
         if full {
             self.pinned = false;
@@ -675,12 +796,19 @@ impl SentItems {
         }
         let mut out = Vec::new();
         let mut appends = Vec::new();
+        let mut bytes = 0;
+        let mut more = false;
         for (i, item) in items.iter().enumerate().skip(from) {
             let fp = fingerprint(item);
             let before = self.sent.get(i).copied().flatten();
             if !full && before.is_some_and(|s| s.fp == fp) {
                 continue;
             }
+            if bytes >= most {
+                more = true;
+                break;
+            }
+            bytes += weight(item);
             let (meta, text) = split(item);
             let grown = match (before, &text) {
                 (Some(b), Some((field, t))) if !full && b.meta == meta => match b.text {
@@ -701,7 +829,7 @@ impl SentItems {
         }
         let shrank = self.sent.len() > items.len();
         self.sent.truncate(items.len());
-        (full || shrank || from != before_from || !out.is_empty() || !appends.is_empty()).then(|| TranscriptPatch { bay, len: items.len(), from, items: out, appends })
+        (full || shrank || from != before_from || !out.is_empty() || !appends.is_empty()).then(|| TranscriptPatch { bay, agent: None, gone: false, more, len: items.len(), from, items: out, appends })
     }
 }
 
@@ -782,7 +910,7 @@ pub struct AgentDto {
     pub auto_approve: bool,
     pub pending: usize,
     pub memory_used: usize,
-    pub subagents_active: u32,
+    pub subagents_active: usize,
     pub project: String,
     /// The memory scope key of the agent's project.
     pub project_key: String,
@@ -928,32 +1056,100 @@ pub struct BayDto {
     pub owner: Option<BayId>,
 }
 
-/// What the UI has of the bays: their order, and a signature of each.
+/// What the UI has of the bays: their order, and a signature of each and of each of its fields.
 #[derive(Default)]
-pub struct SentBays(Vec<(BayId, u64)>);
+pub struct SentBays(Vec<SentBay>);
+
+struct SentBay {
+    id: BayId,
+    sig: u64,
+    fields: HashMap<String, u64>,
+}
+
+/// A signature of each of a bay's fields, its agent's own ones too ("agent.status").
+fn field_sigs(bay: &Value) -> HashMap<String, u64> {
+    let mut sigs = HashMap::new();
+    for (k, v) in bay.as_object().into_iter().flatten() {
+        match v.as_object().filter(|_| k == "agent") {
+            Some(agent) => sigs.extend(agent.iter().map(|(k, v)| (format!("agent.{k}"), sig(v)))),
+            None => {
+                sigs.insert(k.clone(), sig(v));
+            }
+        }
+    }
+    sigs
+}
+
+/// The fields of `bay` whose signatures aren't in `was`, and null for the ones that went; its id too.
+fn changed_fields(bay: Value, was: &HashMap<String, u64>, now: &HashMap<String, u64>) -> Value {
+    let Value::Object(mut bay) = bay else { return bay };
+    let news = |k: &str| was.get(k) != now.get(k);
+    let mut agent = match bay.remove("agent") {
+        Some(Value::Object(agent)) => agent.into_iter().filter(|(k, _)| news(&format!("agent.{k}"))).collect(),
+        other => {
+            bay.extend(other.map(|v| ("agent".to_owned(), v)));
+            Map::new()
+        }
+    };
+    bay.retain(|k, _| k == "id" || news(k));
+    for k in was.keys().filter(|k| !now.contains_key(*k)) {
+        match k.strip_prefix("agent.") {
+            Some(k) => agent.insert(k.to_owned(), Value::Null),
+            None => bay.insert(k.clone(), Value::Null),
+        };
+    }
+    if !agent.is_empty() {
+        bay.insert("agent".into(), Value::Object(agent));
+    }
+    Value::Object(bay)
+}
 
 impl SentBays {
     /// What to send of `bays`: all of them (the first) when they're new to the UI, or bays came,
-    /// went or moved; otherwise only the ones that changed (the second), so what shows the others
-    /// needn't render again.
-    pub fn diff(&mut self, bays: Vec<BayDto>, full: bool) -> (Option<Vec<BayDto>>, Vec<BayDto>) {
-        let sigs: Vec<(BayId, u64)> = bays.iter().map(|b| (b.id, sig(b))).collect();
-        let same = !full && sigs.len() == self.0.len() && sigs.iter().zip(&self.0).all(|(now, was)| now.0 == was.0);
+    /// went or moved; otherwise only what changed of the ones that did (the second), so what shows
+    /// the rest needn't render again.
+    pub fn diff(&mut self, bays: Vec<BayDto>, full: bool) -> (Option<Vec<BayDto>>, Vec<Value>) {
+        let json = |b: &BayDto| serde_json::to_value(b).unwrap_or_default();
+        let same = !full && bays.len() == self.0.len() && bays.iter().zip(&self.0).all(|(now, was)| now.id == was.id);
         if !same {
-            self.0 = sigs;
+            self.0 = bays.iter().map(|b| SentBay { id: b.id, sig: sig(b), fields: field_sigs(&json(b)) }).collect();
             return (Some(bays), Vec::new());
         }
-        let changed = bays.into_iter().zip(sigs.iter().zip(&self.0)).filter(|(_, (now, was))| now.1 != was.1).map(|(b, _)| b).collect();
-        self.0 = sigs;
+        let mut changed = Vec::new();
+        for (bay, was) in bays.iter().zip(&mut self.0) {
+            let now = sig(bay);
+            if now == was.sig {
+                continue;
+            }
+            let bay = json(bay);
+            let fields = field_sigs(&bay);
+            changed.push(changed_fields(bay, &was.fields, &fields));
+            (was.sig, was.fields) = (now, fields);
+        }
         (None, changed)
     }
 
-    /// Send `bay` next time even if it hasn't changed.
+    /// Send all of `bay` next time, even if it hasn't changed.
     pub fn forget(&mut self, bay: BayId) {
-        if let Some(s) = self.0.iter_mut().find(|(id, _)| *id == bay) {
-            s.1 = 0;
+        if let Some(b) = self.0.iter_mut().find(|b| b.id == bay) {
+            b.sig = 0;
+            b.fields.clear();
         }
     }
+}
+
+/// How a session is doing, naming the subagents it waits for.
+fn agent_status(v: &AgentView) -> StatusDto {
+    let mut status = status_dto(&v.status);
+    if v.status == Status::Delegating {
+        let mut running = v.subagents.iter().filter(|x| x.running());
+        match (running.next(), running.count()) {
+            (Some(x), 0) => status.label = format!("Waiting for {}", x.card.name),
+            (Some(_), n) => status.label = format!("Waiting for {} subagents", n + 1),
+            _ => {}
+        }
+    }
+    status
 }
 
 /// `queue_edits`: the runtime lets queued messages be taken back or sent at once.
@@ -970,7 +1166,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         effort: v.effort.clone(),
         context_tier: v.context_tier.clone(),
         mode: mode_str(v.mode),
-        status: status_dto(&v.status),
+        status: agent_status(v),
         intent: v.intent.clone(),
         name: v.name.clone(),
         // A session whose worktree is being made shows its first message meanwhile.
@@ -998,7 +1194,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         auto_approve: v.auto_approve.load(Ordering::Relaxed),
         pending: v.pending_prompts(),
         memory_used: v.memory_used.len(),
-        subagents_active: v.subagents_active,
+        subagents_active: v.subagents_running(),
         project: v.project.name.clone(),
         project_key: v.project.key.clone(),
         sent_history: v.sent_history.iter().rev().take(50).rev().cloned().collect(),
@@ -1570,11 +1766,13 @@ pub struct UiUpdate {
     pub settings: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bays: Option<Vec<BayDto>>,
-    /// Bays that changed, when the set of bays didn't (`bays` is then left out).
+    /// What changed of the bays that did, when the set of bays didn't (`bays` is then left out).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub bay_changes: Vec<BayDto>,
+    pub bay_changes: Vec<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub transcripts: Vec<TranscriptPatch>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SubagentsPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missions: Option<Vec<MissionDto>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1606,6 +1804,7 @@ impl UiUpdate {
             && self.bays.is_none()
             && self.bay_changes.is_empty()
             && self.transcripts.is_empty()
+            && self.subagents.is_empty()
             && self.missions.is_none()
             && self.sessions.is_none()
             && self.memory.is_none()
@@ -1668,7 +1867,7 @@ mod tests {
         // One changed: only it goes out.
         let (all, changed) = sent.diff(vec![bay(1, "one"), bay(2, "two, renamed")], false);
         assert!(all.is_none());
-        assert_eq!(changed.iter().map(|b| b.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(changed, [serde_json::json!({ "id": 2, "title": "two, renamed" })]);
         // Moved, or one more: all of them.
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one")], false).0.is_some());
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], false).0.is_some());
@@ -1676,9 +1875,28 @@ mod tests {
         sent.forget(1);
         let (all, changed) = sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], false);
         assert!(all.is_none());
-        assert_eq!(changed.iter().map(|b| b.id).collect::<Vec<_>>(), [1]);
+        assert_eq!((changed.len(), &changed[0]["id"], &changed[0]["title"]), (1, &serde_json::json!(1), &serde_json::json!("one")));
         // A UI starting over gets them all.
         assert!(sent.diff(vec![bay(2, "two, renamed"), bay(1, "one"), bay(3, "three")], true).0.is_some());
+    }
+
+    #[test]
+    fn an_agent_s_status_goes_out_without_the_rest_of_it() {
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
+        v.files = (0..1000).map(|i| format!("src/file{i}.ts")).collect();
+        let bay = |v: &AgentView, branch: Option<&str>| BayDto { id: 1, kind: "agent", title: "one".into(), cwd: "C:\\app".into(), folder: "app".into(), agent: Some(agent_dto(v, false)), shell: None, private_shell: false, copy_branch: branch.map(str::to_owned), owner: None };
+        let mut sent = SentBays::default();
+        sent.diff(vec![bay(&v, Some("fix"))], false);
+        v.status = Status::Thinking;
+        let (_, changed) = sent.diff(vec![bay(&v, None)], false);
+        let status = serde_json::to_value(status_dto(&Status::Thinking)).unwrap();
+        // A field that's gone is sent as null, so the UI doesn't keep what it was.
+        assert_eq!(changed, [serde_json::json!({ "id": 1, "copyBranch": null, "agent": { "status": status } })]);
+        // The UI showed a choice before the core had it: it's told everything, even if nothing changed.
+        sent.forget(1);
+        let (_, changed) = sent.diff(vec![bay(&v, None)], false);
+        assert_eq!(changed[0]["agent"]["changedFiles"].as_array().map(Vec::len), Some(1000));
+        assert!(sent.diff(vec![bay(&v, None)], false).1.is_empty());
     }
 
     /// What the UI has of `items` after `patch` (as the store folds it in).
@@ -1802,6 +2020,7 @@ mod tests {
             title: None,
             intention: None,
             args: Value::Null,
+            about: None,
             mcp_server: None,
             state,
             progress: None,
@@ -1812,11 +2031,59 @@ mod tests {
             exit_code: None,
             files: Vec::new(),
             lines: None,
-            started: Instant::now(),
+            started: 0,
             elapsed: Some(0.2),
             has_app: false,
             stream: None,
         }))
+    }
+
+    #[test]
+    fn a_long_conversation_can_go_out_in_pieces() {
+        let mut items: Vec<Item> = (0..10).map(|n| tool_card("powershell", ToolState::Ok, &format!("{n}").repeat(1000))).collect();
+        let mut sent = SentItems::default();
+        sent.show_from(0);
+        let mut ui = Vec::new();
+        let mut pieces = Vec::new();
+        loop {
+            let p = sent.patch_up_to(1, &items, false, 3000).unwrap();
+            assert_eq!(p.len, 10);
+            pieces.push(p.items.len());
+            fold(&mut ui, &p);
+            if !p.more {
+                break;
+            }
+            // What changes meanwhile goes out too.
+            items[0] = tool_card("powershell", ToolState::Failed, "late");
+        }
+        assert_eq!(pieces, [3, 4, 3, 1]);
+        assert_eq!((ui[0]["state"].as_str(), ui.iter().filter(|v| v.is_null()).count()), (Some("failed"), 0));
+        assert!(sent.patch_up_to(1, &items, false, 3000).is_none());
+    }
+
+    #[test]
+    fn only_the_subagents_that_came_or_changed_go_out() {
+        let ev = |id: &str, agent: &str, ty: &str, data: Value| -> github_copilot_sdk::SessionEvent {
+            serde_json::from_value(serde_json::json!({ "id": id, "timestamp": "2026-12-24T00:00:00Z", "type": ty, "agentId": agent, "data": data })).unwrap()
+        };
+        let start = |n: usize| ev(&format!("s{n}"), &format!("a{n}"), "subagent.started", serde_json::json!({ "toolCallId": format!("c{n}"), "agentDisplayName": format!("agent {n}") }));
+        let ids = |p: SubagentsPatch| (p.all, p.list.into_iter().map(|x| x.id).collect::<Vec<_>>());
+        let mut v = AgentView::new(1, std::env::temp_dir(), Mode::Interactive);
+        let mut sent = SentSubagents::default();
+        assert!(sent.patch(1, &v.subagents, false).is_none());
+        v.apply(&start(1));
+        v.apply(&start(2));
+        assert_eq!(ids(sent.patch(1, &v.subagents, false).unwrap()), (false, vec!["a1".into(), "a2".into()]));
+        assert!(sent.patch(1, &v.subagents, false).is_none());
+        v.apply(&ev("t", "a2", "tool.execution_start", serde_json::json!({ "toolCallId": "x", "toolName": "view", "arguments": { "path": "a.ts" } })));
+        v.apply(&start(3));
+        assert_eq!(ids(sent.patch(1, &v.subagents, false).unwrap()), (false, vec!["a2".into(), "a3".into()]));
+        // Some were taken back: the UI gets the ones there are.
+        v.subagents.remove(0);
+        assert_eq!(ids(sent.patch(1, &v.subagents, false).unwrap()), (true, vec!["a2".into(), "a3".into()]));
+        v.subagents.clear();
+        assert_eq!(ids(sent.patch(1, &v.subagents, false).unwrap()), (true, vec![]));
+        assert!(sent.patch(1, &v.subagents, true).is_none());
     }
 
     #[test]

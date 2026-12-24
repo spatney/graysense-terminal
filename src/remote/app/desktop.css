@@ -138,14 +138,7 @@
     padding-inline: 6px;
   }
 
-  /* Once the mode is just icons, truncate the model instead of squeezing the shield. */
-  @container chat (max-width: 520px) {
-    .web-desktop .composer-bar .mode-chip {
-      flex: none;
-    }
-  }
-
-  @container chat (min-width: 320px) {
+  @container chat (min-width: 360px) {
     .web-desktop .composer-bar .model-chip .codicon {
       display: inline-flex;
     }

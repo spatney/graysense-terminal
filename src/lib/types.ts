@@ -5,7 +5,7 @@ export type Level = 'info' | 'ok' | 'warn' | 'error';
 export type ModeId = 'interactive' | 'plan' | 'autopilot';
 
 export interface StatusDto {
-  kind: 'booting' | 'idle' | 'thinking' | 'streaming' | 'tool' | 'waiting' | 'compacting' | 'error' | 'offline';
+  kind: 'booting' | 'idle' | 'thinking' | 'streaming' | 'tool' | 'delegating' | 'waiting' | 'compacting' | 'error' | 'offline';
   label: string;
   detail: string | null;
   busy: boolean;
@@ -254,7 +254,7 @@ export interface BayDto {
   agent: AgentDto | null;
   shell: string | null;
   /** A managed copy at a terminal's last reported location. */
-  copyBranch?: string;
+  copyBranch?: string | null;
   /** A session's own terminal (shown in its drawer): the session. */
   owner: BayId | null;
 }
@@ -343,6 +343,8 @@ export interface PermissionDto {
   canSession: boolean;
   pending: boolean;
   outcome: string | null;
+  /** The subagent asking (its id); null: the session's own agent. */
+  agent?: string | null;
 }
 
 export interface UserItem {
@@ -408,13 +410,41 @@ export interface NoticeItem {
   level: Level;
   text: string;
 }
-export interface SubagentItem {
-  type: 'subagent';
+export type SubagentState = 'running' | 'done' | 'failed' | 'stopped';
+
+/** What a subagent was asked to do and how it's going. */
+export interface SubagentDto {
+  id: string;
+  /** The subagent that started it (null: the session's own agent). */
+  parent: string | null;
   name: string;
+  /** The kind of agent it is ("explore", "code-review"…). */
+  kind: string;
+  /** What it was asked to do, in a few words. */
   description: string;
-  done: boolean | null;
+  model: string | null;
+  effort: string | null;
+  state: SubagentState;
+  /** What went wrong, when it failed. */
+  error: string | null;
+  /** It wants to do something that needs your approval. */
+  asking: boolean;
+  /** The steps it took, and the latest while it works: what it does, and to what. */
   tools: number;
-  current: string | null;
+  step: string | null;
+  target: string | null;
+  /** Tokens its model calls used, in and out. */
+  tokens: number;
+  /** When it was started, and when what it's working on now was asked of it (Unix ms). */
+  started: number;
+  since: number | null;
+  /** How long it worked before that, in all (ms). */
+  took: number;
+}
+
+/** Its row in the conversation that started it. */
+export interface SubagentItem extends SubagentDto {
+  type: 'subagent';
 }
 export interface MemoryItem {
   type: 'memory';
@@ -445,6 +475,12 @@ export type ItemDto =
 
 export interface TranscriptPatch {
   bay: BayId;
+  /** The subagent whose conversation it is (its id); left out for the session's own. */
+  agent?: string;
+  /** Let go of it: it's sent again when it's asked for. */
+  gone?: boolean;
+  /** It's long, and the rest follows. */
+  more?: boolean;
   len: number;
   /** The first item the store holds: a long conversation's earlier items load when asked for. */
   from: number;
@@ -782,7 +818,7 @@ export interface ToastDto {
   action: [string, any] | null;
 }
 
-export type ThemeId = 'graphite' | 'paper';
+export type ThemeId = 'system' | 'graphite' | 'paper';
 export type PanelId = 'missions' | 'sessions' | 'memory' | 'mcp' | 'plugins' | 'prompts' | 'skills' | 'settings';
 export type LayoutId = 'grid' | 'focus' | 'columns' | 'rows';
 export type ChatText = 'compact' | 'default' | 'large';
@@ -830,15 +866,26 @@ export interface Settings {
   recent_dirs: string[];
 }
 
+/** The fields of a bay (and of its agent) that changed. */
+export type BayPatch = Partial<Omit<BayDto, 'agent'>> & { id: BayId; agent?: Partial<AgentDto> | null };
+
+/** A session's subagents that came or changed (all of them when `all`), oldest first. */
+export interface SubagentsPatch {
+  bay: BayId;
+  all: boolean;
+  list: SubagentDto[];
+}
+
 export interface UiUpdate {
   seq: number;
   full: boolean;
   app?: AppDto;
   settings?: Settings;
   bays?: BayDto[];
-  /** Bays that changed, when the set of bays didn't (`bays` is then left out). */
-  bayChanges?: BayDto[];
+  /** What changed of the bays that did, when the set of bays didn't (`bays` is then left out). */
+  bayChanges?: BayPatch[];
   transcripts?: TranscriptPatch[];
+  subagents?: SubagentsPatch[];
   missions?: MissionDto[];
   sessions?: SessionsDto;
   memory?: MemoryStateDto;
@@ -912,6 +959,14 @@ export type RemoteReply =
   | { kind: 'elicit'; action: 'accept' | 'decline'; content?: Record<string, unknown> };
 
 /** Everything the core can do (Rust `Action`). */
+/** What closing Graysense, or restarting it, would stop. */
+export interface AtStake {
+  /** Sessions whose agent hasn't finished (they carry on when it's back). */
+  agents: number;
+  /** Terminals running something. */
+  commands: number;
+}
+
 export type Action =
   | { type: 'newSession'; prompt?: string | null; incognito?: boolean }
   /** `worktree`: the session gets a worktree of its own, made from `dir`'s repository. */
@@ -943,6 +998,8 @@ export type Action =
   | { type: 'remoteSend'; bay: BayId; text: string }
   | { type: 'remoteReply'; bay: BayId; requestId: string; reply: Reply }
   | { type: 'abort'; bay: BayId }
+  | { type: 'subagentShow'; bay: BayId; agent: string }
+  | { type: 'subagentStop'; bay: BayId; agent: string }
   | { type: 'setModel'; bay: BayId; model: string; effort?: string | null; context?: string | null }
   | { type: 'setMode'; bay: BayId; mode: string }
   /** Move an agent to another folder (a session that hasn't started yet starts there). */

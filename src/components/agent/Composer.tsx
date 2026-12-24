@@ -684,6 +684,7 @@ export const Composer = memo(function Composer({ bay, autoFocus, fresh, folder }
             {bay && agent && <ModeChip bay={bay} agent={agent} />}
             {folder}
             <span className="grow" />
+            {bay && agent && <UsageButton bay={bay} agent={agent} />}
             <button
               type="button"
               className={`model-chip${picker ? ' open' : ''}`}
@@ -698,7 +699,6 @@ export const Composer = memo(function Composer({ bay, autoFocus, fresh, folder }
               <Icon name="chevron-down" />
             </button>
             {picker && <ModelPicker anchor={picker} bay={bay} onClose={closePicker} />}
-            {bay && agent && <UsageButton bay={bay} agent={agent} />}
           </ComposerTools>
           {busy && !canSend ? (
             <button type="button" className="send-btn stop" aria-label="Stop" data-tip="Stop" data-keys="Esc" onClick={() => void act({ type: 'abort', bay: bay!.id })}>

@@ -110,8 +110,6 @@ pub struct AppViewDto {
     pub server: String,
     pub tool: String,
     pub tool_call_id: String,
-    pub html: String,
-    pub meta: Value,
     pub args: Value,
     /// The tool's result as an MCP `CallToolResult`.
     pub result: Value,
@@ -133,7 +131,7 @@ fn call_tool_result(result: &Value) -> Value {
     out
 }
 
-/// An MCP App's page and what it was opened with.
+/// What an MCP App was opened with (its page: [`crate::mcp_app`]).
 #[tauri::command(async)]
 pub fn app_view(core: State<'_, CoreState>, view: u64) -> Result<AppViewDto, String> {
     let c = core.0.lock();
@@ -145,8 +143,6 @@ pub fn app_view(core: State<'_, CoreState>, view: u64) -> Result<AppViewDto, Str
         server: a.server.clone(),
         tool: a.tool.clone(),
         tool_call_id: a.tool_call_id.clone(),
-        html: a.html.clone(),
-        meta: a.meta.clone(),
         args: a.args.clone(),
         result: call_tool_result(&a.result),
     })
@@ -374,19 +370,32 @@ fn parse_hex_color(value: &str) -> Option<tauri::window::Color> {
 /// Show the main window. It starts hidden; the UI calls this once its first screen is painted,
 /// so a launch never flashes an empty window or the wrong theme.
 #[tauri::command]
-pub fn window_reveal(window: tauri::Window, background: Option<String>) {
+pub fn window_reveal(window: tauri::WebviewWindow, background: Option<String>) {
     if let Some(color) = background.as_deref().and_then(parse_hex_color) {
         let _ = window.set_background_color(Some(color));
     }
-    reveal(&window);
+    crate::window::reveal(&window);
 }
 
-pub fn reveal(window: &tauri::Window) {
-    if window.is_visible().unwrap_or(true) {
-        return;
-    }
-    let _ = window.show();
+/// The page is asking whether to close: it can have been closed from the taskbar, minimized or
+/// behind other windows.
+#[tauri::command]
+pub fn close_heard(window: tauri::WebviewWindow, closing: State<'_, crate::window::Closing>) {
+    closing.heard();
+    let _ = window.unminimize();
     let _ = window.set_focus();
+}
+
+/// Close, whatever it stops: the user said so.
+#[tauri::command]
+pub fn close_now(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// Something went wrong in the page: only the log can tell afterwards.
+#[tauri::command]
+pub fn page_error(text: String) {
+    tracing::error!("in the page: {}", crate::engine::dto::clip_head(&text, 4_000));
 }
 
 /// Paint the native title bar and frame in the theme's colours.

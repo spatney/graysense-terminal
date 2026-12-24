@@ -762,17 +762,18 @@ impl Core {
         let kept = fetched.snapshot.only(&local.withheld);
         run.withheld = local.withheld;
         let local = local.snapshot;
-        let snapshot = Snapshot {
-            memories: local.memories,
-            missions: if options.missions { local.missions } else { previous.missions.clone() },
-            settings: if options.settings { local.settings } else { previous.settings.clone() },
-        };
+        // On System this PC has nothing to say of the theme there: that stays too.
+        let mut settings = previous.settings.clone();
+        if options.settings {
+            settings.extend(local.settings.clone());
+        }
+        let snapshot = Snapshot { memories: local.memories, missions: if options.missions { local.missions } else { previous.missions.clone() }, settings };
         run.report.pushed = merge::changed_files(&previous, &snapshot, options);
         let n = run.report.pushed;
         let summary = format!("{n} change{}", if n == 1 { "" } else { "s" });
         let device = self.sync.device.clone();
         let branch = fetched.branch.clone();
-        let pushed_snapshot = snapshot.clone();
+        let pushed_snapshot = Snapshot { settings: local.settings, ..snapshot.clone() };
         let (tx, rx) = channel();
         let remote = Remote::new(git, &repo, &branch, &signin.token, &device);
         std::thread::spawn(move || {

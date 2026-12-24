@@ -3,6 +3,28 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.17.0 — 2026-12-23
+
+- **See what subagents do.** Work an agent hands to others now shows as a card for each, with
+  what it's doing, its model and how long it has taken. Open one, or **Subagents** in the
+  session's header, to read its task, steps and answer, live or long after. Go through them with
+  Alt+Up and Alt+Down, or stop one without stopping the rest. Full app shares have this too.
+- **Match your device's light or dark mode.** The new **System** theme is the default and
+  switches when your device does. If you were using Graphite, Graysense moves you to System
+  once; choose **Keep Graphite** to go back.
+- **Opens where you left it.** The window returns to the same place and size, maximized or not,
+  and side panels you left open come back with their sessions.
+- **Asks before closing on work.** Graysense tells you when an agent hasn't finished or a
+  terminal is still running a command. Agents pick up where they left off next time.
+- **Replies stay in view.** Fixed long replies running ahead of the view instead of being
+  followed, and message boxes and labels shifting as sessions and icons load.
+- **A tidier message box.** Its controls are lined up and labelled more clearly, and stay on
+  one line on a phone.
+- **Easier to recover from problems.** Logs from the last five runs are kept, Graysense says
+  when it didn't close properly, and a problem in one session no longer stops the others.
+- **Safer by default.** Graysense's window can only load its own files. MCP Apps reach only
+  the domains their server declares. Middle-clicking a link opens it in your browser.
+
 ## 0.16.0 — 2026-12-23
 
 - **Start typing right away.** A new folder session opens with the message box

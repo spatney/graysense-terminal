@@ -97,6 +97,10 @@ it('mirrors visible thinking and bounded tool previews, not hidden host data', (
     { ...tool, family: 'edit', diff: { added: 1, removed: 0, text: '+ change', truncated: false } },
     { ...tool, family: 'memory', output: 'private', target: 'private' },
     { type: 'recall', entries: [{ id: 1, text: 'private', reason: 'private', kind: 'note' }] },
+    {
+      type: 'subagent', id: 'private', parent: 'private', name: 'reviewer', kind: 'code-review', description: 'Review it', model: 'fast', effort: null, state: 'running', error: null,
+      asking: false, tools: 3, step: 'Read', target: 'app.ts', tokens: 10, started: 0, since: 0, took: 0,
+    },
     { type: 'assistant', text: '**Done**', done: false },
   ];
   useUi.setState({ bays: [bay], transcripts: { 2: items }, settings: { show_reasoning: true } as Settings });
@@ -109,6 +113,9 @@ it('mirrors visible thinking and bounded tool previews, not hidden host data', (
   expect(wire).toContain('npm test');
   expect(wire).toContain('passed');
   expect(wire).toContain('+ change');
+  // How a subagent is going, also in the words of pages opened before the host updated.
+  expect(wire).toContain('"name":"reviewer"');
+  expect(wire).toContain('"done":null,"current":"Read app.ts"');
   expect(wire).not.toContain('private');
   expect(wire.length).toBeLessThan(7000);
   useUi.setState({ settings: { show_reasoning: false } as Settings });

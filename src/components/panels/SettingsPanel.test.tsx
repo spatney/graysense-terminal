@@ -76,10 +76,10 @@ describe('the Settings page', () => {
     expect(screen.getByRole('button', { name: 'Advanced' }).getAttribute('aria-current')).toBe('true');
   });
 
-  it('switches between the two theme previews with either pair of arrow keys', () => {
+  it('switches between System and the two fixed themes with either pair of arrow keys', () => {
     show();
     const picker = within(screen.getByRole('radiogroup', { name: 'Theme' }));
-    expect(picker.getAllByRole('radio')).toHaveLength(2);
+    const system = picker.getByRole('radio', { name: 'System Auto', checked: false });
     const dark = picker.getByRole('radio', { name: 'Graphite Dark', checked: true });
     const light = picker.getByRole('radio', { name: 'Paper Light', checked: false });
     for (const key of ['ArrowDown', 'ArrowRight']) {
@@ -87,6 +87,13 @@ describe('the Settings page', () => {
       expect(document.activeElement).toBe(light);
       expect(act).toHaveBeenLastCalledWith({ type: 'setSettings', changes: { theme: 'paper' } });
     }
+    fireEvent.keyDown(dark, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(system);
+    expect(act).toHaveBeenLastCalledWith({ type: 'setSettings', changes: { theme: 'system' } });
+    settle(() => useUi.setState({ settings: { ...settings, theme: 'system' } }));
+    expect(system.getAttribute('aria-checked')).toBe('true');
+    fireEvent.keyDown(system, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(light);
   });
 
   it('lets you opt into CLI threads from Appearance or a settings search', () => {

@@ -16,6 +16,7 @@ import { terminalTheme } from '../../lib/theme';
 import { findPaths, fixMessage, fromTerminal, resolvePath } from '../../lib/terminal';
 import type { BayDto, TerminalEvent, TerminalInfo } from '../../lib/types';
 import { besideItem, type PaneMode, paneItems } from '../panes';
+import { usePalette } from '../ThemeProvider';
 import { Icon, type MenuItem, copyText, showMenu } from '../ui';
 import { CopyLocation } from './CopyLocation';
 import { TerminalKeys } from './TerminalKeys';
@@ -453,7 +454,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
   const [find, setFind] = useState<string | null>(null);
   const fontSize = useUi((s) => s.settings?.terminal_font_size ?? 13.5);
   const blink = useUi((s) => s.settings?.cursor_blink ?? true);
-  const theme = useUi((s) => s.settings?.theme);
+  const theme = usePalette();
   const focusAsk = useUi((s) => (s.termFocus?.bay === bay.id ? s.termFocus.n : 0));
   const [shellName, setShellName] = useState<string | null>(null);
   // The last command failed: offer to fix it.
@@ -511,12 +512,9 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
 
   useEffect(() => {
     const s = session.current;
-    if (!s || !theme) return;
-    // The theme's CSS variables apply first.
-    requestAnimationFrame(() => {
-      s.term.options.theme = terminalTheme();
-      s.term.options.minimumContrastRatio = theme === 'paper' ? 4.5 : 1;
-    });
+    if (!s) return;
+    s.term.options.theme = terminalTheme();
+    s.term.options.minimumContrastRatio = theme === 'paper' ? 4.5 : 1;
   }, [theme]);
 
   useEffect(() => {

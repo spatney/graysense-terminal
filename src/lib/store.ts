@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type {
   AgentDto,
-  AppDto,
+  AppDto, AtStake,
   BayDto,
   BayId,
   ItemDto,
@@ -13,8 +13,10 @@ import type {
   SessionsDto,
   Settings,
   StatsDto,
+  SubagentDto,
   SyncDto,
   ToastDto,
+  TranscriptPatch,
   UiUpdate,
   UpdateStatus,
 } from './types';
@@ -68,10 +70,19 @@ export interface ReviewDraft {
 
 export interface DockState {
   open: boolean;
-  /** `canvas:<instanceId>`, `app:<view>`, `files` or `changes`. */
+  /** `canvas:<instanceId>`, `app:<view>`, `files`, `changes`, `agents` or `agent:<id>` (a subagent). */
   tab: string;
   width: number;
 }
+
+/** What a subagent said and did. */
+export interface Thread {
+  items: ItemDto[];
+  /** All of it is here (a long one comes in pieces). */
+  ready: boolean;
+}
+
+export const threadKey = (bay: BayId, agent: string) => `${bay}:${agent}`;
 
 export interface Sending {
   text: string;
@@ -87,6 +98,10 @@ interface UiState {
   transcripts: Record<BayId, ItemDto[]>;
   /** Where each transcript the store holds starts: items before it are still in the core (holes here). */
   transcriptFrom: Record<BayId, number>;
+  /** The subagents each session started, oldest first. */
+  subagents: Record<BayId, SubagentDto[]>;
+  /** What the ones being looked at said and did, by `threadKey`. */
+  threads: Record<string, Thread>;
   missions: MissionDto[];
   sessions: SessionsDto;
   memory: MemoryStateDto;
@@ -101,6 +116,8 @@ interface UiState {
   toasts: LocalToast[];
 
   overlay: Overlay | null;
+  /** The window is being closed, and this would stop: asked about above everything else. */
+  closing: AtStake | null;
   sharing: Sharing | null;
   reviewDraft: ReviewDraft | null;
   /** Unsent text per bay (kept when switching bays). */
@@ -110,6 +127,8 @@ interface UiState {
   /** Session ids only, newest first; the draft itself stays in local storage until reopened. */
   savedDraftSessions: string[];
   dock: Record<BayId, DockState>;
+  /** How wide a side panel opens that hasn't been open before (px). */
+  dockWidth: number;
   /** Memory to scroll to and highlight in the Memory panel. */
   revealMemory: number | null;
   /** Open the revealed memory for editing too. */
@@ -184,6 +203,8 @@ export const useUi = create<UiState>(() => ({
   bays: [],
   transcripts: {},
   transcriptFrom: {},
+  subagents: {},
+  threads: {},
   missions: [],
   sessions: empty.sessions,
   memory: empty.memory,
@@ -196,12 +217,14 @@ export const useUi = create<UiState>(() => ({
   activity: [],
   toasts: [],
   overlay: null,
+  closing: null,
   sharing: null,
   reviewDraft: null,
   drafts: {},
   sending: {},
   savedDraftSessions: [],
   dock: {},
+  dockWidth: DOCK_WIDTH,
   revealMemory: null,
   revealEdit: false,
   captureTick: 0,
@@ -236,6 +259,51 @@ export function releaseApp(n: number, failed: boolean) {
   if (failed && coreApp) useUi.setState({ app: coreApp });
 }
 
+/** A transcript after `p`, the store holding it from `from` on. */
+function patched(items: ItemDto[] | undefined, p: TranscriptPatch, from: number): ItemDto[] {
+  const arr = (items ?? []).slice(0, p.len);
+  if (arr.length < p.len) arr.length = p.len;
+  // The window moved on: what's before it goes (it's still in the core).
+  for (let i = from; i < Math.min(p.from ?? 0, arr.length); i++) delete arr[i];
+  for (const [i, item] of p.items) arr[i] = item;
+  for (const a of p.appends ?? []) if (arr[a.i]) arr[a.i] = appended(arr[a.i], a.field, a.text);
+  return arr;
+}
+
+/** Fold in what's new about sessions' subagents, and of the ones being looked at, what they say and do. */
+function foldSubagents(s: UiState, u: UiUpdate, next: Partial<UiState>) {
+  const closed = u.bays ? (bay: BayId) => !u.bays!.some((b) => b.id === bay) : () => false;
+  if (u.full || u.subagents?.length || (u.bays && Object.keys(s.subagents).some((k) => closed(Number(k))))) {
+    const all: Record<BayId, SubagentDto[]> = u.full ? {} : { ...s.subagents };
+    for (const p of u.subagents ?? []) {
+      const now = p.all ? [] : [...(all[p.bay] ?? [])];
+      for (const x of p.list) {
+        const i = now.findIndex((y) => y.id === x.id);
+        if (i < 0) now.push(x);
+        else now[i] = x;
+      }
+      all[p.bay] = now;
+    }
+    for (const k of Object.keys(all)) if (closed(Number(k))) delete all[Number(k)];
+    next.subagents = all;
+  }
+  const said = u.transcripts?.filter((p) => p.agent) ?? [];
+  const list = next.subagents ?? s.subagents;
+  const lost = Object.keys(s.threads).filter((k) => {
+    const [bay, agent] = [Number(k.slice(0, k.indexOf(':'))), k.slice(k.indexOf(':') + 1)];
+    return u.full || (next.subagents && !list[bay]?.some((x) => x.id === agent));
+  });
+  if (!said.length && !lost.length) return;
+  const threads = { ...s.threads };
+  for (const k of lost) delete threads[k];
+  for (const p of said) {
+    const key = threadKey(p.bay, p.agent!);
+    if (p.gone) delete threads[key];
+    else threads[key] = { items: patched(threads[key]?.items, p, 0), ready: !p.more };
+  }
+  next.threads = threads;
+}
+
 /** Fold one update from the core into the store. */
 export function applyUpdate(u: UiUpdate) {
   useUi.setState((s) => {
@@ -248,9 +316,14 @@ export function applyUpdate(u: UiUpdate) {
     if (u.settings) next.settings = u.settings;
     if (u.bays) next.bays = u.bays;
     else if (u.bayChanges?.length) {
-      // The others stay the same objects, so what shows them needn't render again.
+      // The others, and what didn't change of these, stay the same objects: what shows them needn't render again.
       const changed = new Map(u.bayChanges.map((b) => [b.id, b]));
-      next.bays = s.bays.map((b) => changed.get(b.id) ?? b);
+      next.bays = s.bays.map((b) => {
+        const patch = changed.get(b.id);
+        if (!patch) return b;
+        const agent = patch.agent && b.agent ? { ...b.agent, ...patch.agent } : b.agent;
+        return { ...b, ...patch, agent } as BayDto;
+      });
     }
     if (u.missions) next.missions = u.missions;
     if (next.bays && s.reviewDraft && !next.bays.some((b) => b.id === s.reviewDraft?.bay && b.agent?.rewind?.requestId === s.reviewDraft.requestId)) {
@@ -266,17 +339,12 @@ export function applyUpdate(u: UiUpdate) {
       next.stats = u.stats;
       next.cpuHistory = [...s.cpuHistory, u.stats.cpu].slice(-40);
     }
-    if (u.transcripts?.length || u.full || (u.bays && Object.keys(s.transcripts).some((k) => !u.bays!.some((b) => b.id === Number(k))))) {
+    const chats = u.transcripts?.filter((p) => !p.agent) ?? [];
+    if (chats.length || u.full || (u.bays && Object.keys(s.transcripts).some((k) => !u.bays!.some((b) => b.id === Number(k))))) {
       const t: Record<BayId, ItemDto[]> = u.full ? {} : { ...s.transcripts };
       const from: Record<BayId, number> = u.full ? {} : { ...s.transcriptFrom };
-      for (const p of u.transcripts ?? []) {
-        const arr = (t[p.bay] ?? []).slice(0, p.len);
-        if (arr.length < p.len) arr.length = p.len;
-        // The window moved on: what's before it goes (it's still in the core).
-        for (let i = from[p.bay] ?? 0; i < Math.min(p.from ?? 0, arr.length); i++) delete arr[i];
-        for (const [i, item] of p.items) arr[i] = item;
-        for (const a of p.appends ?? []) if (arr[a.i]) arr[a.i] = appended(arr[a.i], a.field, a.text);
-        t[p.bay] = arr;
+      for (const p of chats) {
+        t[p.bay] = patched(t[p.bay], p, from[p.bay] ?? 0);
         from[p.bay] = p.from ?? 0;
       }
       if (u.bays) {
@@ -290,6 +358,7 @@ export function applyUpdate(u: UiUpdate) {
       next.transcripts = t;
       next.transcriptFrom = from;
     }
+    foldSubagents(s, u, next);
     if (u.full) next.activity = (u.activity ?? []).slice().reverse();
     else if (u.activity?.length) next.activity = [...u.activity.slice().reverse(), ...s.activity].slice(0, 300);
     if (u.toasts?.length) {
@@ -414,11 +483,17 @@ export function fillDraft(bay: BayId, text: string) {
 }
 
 export function dockOf(bay: BayId): DockState {
-  return useUi.getState().dock[bay] ?? { open: false, tab: 'files', width: DOCK_WIDTH };
+  const s = useUi.getState();
+  return s.dock[bay] ?? { open: false, tab: 'files', width: s.dockWidth };
 }
 
 export function setDock(bay: BayId, patch: Partial<DockState>) {
   useUi.setState((s) => ({ dock: { ...s.dock, [bay]: { ...dockOf(bay), ...patch } } }));
+}
+
+/** Show what a session's subagent said and did, in the side panel. */
+export function openSubagent(bay: BayId, agent: string) {
+  setDock(bay, { open: true, tab: `agent:${agent}` });
 }
 
 /** Show or hide session `bay`'s terminal drawer. */

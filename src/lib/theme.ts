@@ -2,7 +2,10 @@ import { native } from './platform';
 import type { ITheme } from '@xterm/xterm';
 import type { ThemeId } from './types';
 
+export type Palette = Exclude<ThemeId, 'system'>;
+
 export const THEMES: { id: ThemeId; name: string; mode: string }[] = [
+  { id: 'system', name: 'System', mode: 'Auto' },
   { id: 'graphite', name: 'Graphite', mode: 'Dark' },
   { id: 'paper', name: 'Paper', mode: 'Light' },
 ];
@@ -12,9 +15,10 @@ export function cssVar(name: string): string {
 }
 
 /** Switch the page's palette and paint the native title bar to match. */
-export function applyTheme(theme: ThemeId) {
+export function applyTheme(theme: Palette) {
   document.documentElement.dataset.theme = theme;
-  if (native) void native.invoke('window_theme', { caption: cssVar('--chrome'), text: cssVar('--text'), border: cssVar('--border'), dark: theme !== 'paper' }).catch(() => {});
+  if (native) void native.invoke('window_theme', { caption: cssVar('--chrome'), text: cssVar('--text'), border: cssVar('--border'), dark: theme !== 'paper' })
+    .catch((error) => console.warn('Could not update the title bar theme', error));
 }
 
 const DARK_ANSI = {

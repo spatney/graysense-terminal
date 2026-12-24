@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import type { ItemDto, Settings } from '../../src/lib/types';
+import { booting, going, idle, NOW, prose, said, session, subagent, terminal, user, writing } from './fixtures';
+import { type Graysense, open } from './graysense';
+
+const SCALES = [1, 1.25, 1.5];
+const PHONE = '/phone/tests/browser/phone.html';
+const patch = (bay: number, len: number, items: [number, ItemDto][]) => ({ bay, len, from: 0, items });
+/** How far the end of the conversation is below what's shown (px). */
+const below = (g: Graysense) => g.page.evaluate(() => {
+  const el = document.querySelector('.chat-scroll')!;
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
+});
+const top = async (g: Graysense, text: string) => (await g.page.getByText(text, { exact: false }).first().boundingBox())!.y;
+
+/** What in the side panel sticks out of it. */
+const cut = (g: Graysense) => g.page.evaluate(() => {
+  const panel = document.querySelector('.dock')!.getBoundingClientRect();
+  return [...document.querySelectorAll('.sub-panel button, .sub-panel h3, .sub-panel .sub-time, .sub-panel .answer')].filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && (r.left < panel.left - 0.5 || r.right > Math.min(panel.right, innerWidth) + 0.5);
+  }).map((el) => el.textContent || el.getAttribute('aria-label'));
+});
+/** Part of a control is out of `within`, or under another one. */
+const misplaced = (g: Graysense, within: string) => g.page.evaluate((selector) => {
+  const box = document.querySelector(selector)!;
+  const { left, right } = box.getBoundingClientRect();
+  const controls = [...box.querySelectorAll('button, select')].map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, r: el.getBoundingClientRect() })).filter(({ r }) => r.width > 0);
+  const out = controls.filter(({ r }) => r.left < left - 0.5 || r.right > Math.min(right, innerWidth) + 0.5).map(({ name }) => `${name} is cut off`);
+  controls.forEach((a, i) => controls.slice(i + 1).forEach((b) => {
+    if (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 0.5 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 0.5) out.push(`${a.name} is on ${b.name}`);
+  }));
+  return out;
+}, within);
+
+describe('starting', () => {
+  it.each([{ what: 'on the home screen', bays: [] }, { what: 'in a conversation', bays: [going(1)] }])('shows $what in place at once', async ({ bays }) => {
+    const g = await open({ bays, transcripts: { 1: [user('Go'), said(prose(12))] } });
+    await g.box('.composer');
+    expect(await g.shifts()).toEqual([]);
+  });
+
+  it('opens the side panel with the conversation, not after it', async () => {
+    const storage = { 'gs-docks': JSON.stringify({ width: 420, open: { s1: { tab: 'changes', width: 420 } } }) };
+    const g = await open({ bays: [going(1, { changedFiles: ['C:\\code\\shop\\cart.ts'] })], transcripts: { 1: [user('Go'), said(prose(12))] }, storage });
+    await g.page.getByRole('button', { name: 'cart.ts' }).waitFor();
+    expect((await g.box('.dock')).width).toBeCloseTo(420, 0);
+    expect(await g.shifts()).toEqual([]);
+  });
+});
+
+it('keeps the message box where it is while a new session starts', async () => {
+  const g = await open({ bays: [session(1, { status: booting, inRepo: true })] });
+  await g.still();
+  const before = await g.box('.composer');
+  // In the middle, not at the bottom as in a conversation.
+  expect(before.y + before.height / 2).toBeLessThan(800 * 0.65);
+  await g.shifts();
+  await g.send({ bayChanges: [{ id: 1, agent: { sessionId: 's1', status: idle } }] });
+  await g.send({ bayChanges: [{ id: 1, agent: { agents: [{ id: 'docs', name: 'Docs writer', description: 'Writes docs' }], context: [1000, 200_000] } }] });
+  expect(await g.shifts()).toEqual([]);
+  expect(await g.box('.composer')).toEqual(before);
+});
+
+describe.each(SCALES)('an answer coming in at %f× scaling', (scale) => {
+  const asked = [user('Explain the parser'), said(prose(8))];
+  const start = () => open({ scale, bays: [going(1, { status: writing, busySince: NOW })], transcripts: { 1: [...asked, user('Go on'), said('', false)] } });
+  const write = async (g: Graysense, from: number, to: number) => {
+    const fallen: number[] = [];
+    for (let i = from; i <= to; i++) {
+      for (const text of prose(1, i).match(/.{1,40}/g)!.concat('\n\n')) {
+        await g.send({ transcripts: [{ ...patch(1, 4, []), appends: [{ i: 3, field: 'text', text }] }] });
+        fallen.push(await below(g));
+      }
+    }
+    return Math.max(...fallen);
+  };
+
+  it('is followed to its end, which then stays where it is', async () => {
+    const g = await start();
+    await g.still();
+    // Its lines appear before the next frame puts the end back in view: a line or two, never more.
+    expect(await write(g, 1, 12)).toBeLessThan(120);
+    await g.still();
+    expect(await below(g)).toBeLessThanOrEqual(2);
+    const last = await top(g, 'Paragraph 12.');
+    await g.shifts();
+    await g.send({ transcripts: [patch(1, 4, [[2, { ...user('Go on'), took: 61_000, tokens: 4200 } as ItemDto], [3, said(prose(12))]])], bayChanges: [{ id: 1, agent: { status: idle, busySince: null } }] });
+    expect(await g.shifts()).toEqual([]);
+    expect(await top(g, 'Paragraph 12.')).toBeCloseTo(last, 0);
+  });
+
+  it('leaves you where you are reading', async () => {
+    const g = await start();
+    await write(g, 1, 6);
+    await g.still();
+    const chat = await g.box('.chat-scroll');
+    await g.page.mouse.move(chat.x + chat.width / 2, chat.y + chat.height / 2);
+    await g.page.mouse.wheel(0, -500);
+    const jump = g.page.getByRole('button', { name: /Jump to latest|New activity/ });
+    await jump.waitFor();
+    await g.still();
+    const reading = await top(g, 'Paragraph 3.');
+    await write(g, 7, 10);
+    await g.still();
+    expect(await top(g, 'Paragraph 3.')).toBeCloseTo(reading, 0);
+    await jump.click();
+    await write(g, 11, 12);
+    await g.still();
+    expect(await below(g)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('a narrow pane', () => {
+  it.each([320, 360, 440, 560, 760, 1000])('fits every control of the message box at %ipx', async (width) => {
+    const g = await open({ width, bays: [going(1, { status: writing, autoApprove: true, context: [180_000, 200_000], mode: 'autopilot' })], transcripts: { 1: [user('Go'), said('Looking', false)] } });
+    await g.page.locator('.composer textarea').fill('And add a test');
+    await g.still();
+    expect(await misplaced(g, '.composer')).toEqual([]);
+    await expect.poll(() => g.page.locator('.composer .send-btn').count()).toBeGreaterThan(0);
+  });
+
+  it.each([320, 360, 412])('fits them on a phone %ipx wide too', async (width) => {
+    const g = await open({ width, height: 700, path: PHONE });
+    await g.page.getByRole('textbox', { name: 'Message Copilot' }).fill('And add a test');
+    await g.still();
+    expect(await misplaced(g, '.composer')).toEqual([]);
+    for (const name of ['Send', 'Stop reply']) expect(await g.page.getByRole('button', { name }).isVisible()).toBe(true);
+
+    const all = await open({ width, height: 700, path: `${PHONE}#app` });
+    await all.page.locator('.composer textarea').fill('And add a test');
+    await all.still();
+    expect(await misplaced(all, '.composer')).toEqual([]);
+  });
+});
+
+describe('subagents', () => {
+  const list = [
+    subagent('map-routes', { state: 'running', took: 0, since: NOW, step: 'Read', target: 'src/routes/checkout/confirmation/index.ts' }),
+    subagent('a-reviewer-with-quite-a-long-name-of-its-own', { model: 'opus', effort: 'high', tokens: 1_234_567, description: 'Review the checkout for mistakes in how totals are rounded, and say what to change' }),
+    subagent('run-tests', { state: 'failed', error: 'It ran out of time' }),
+  ];
+  const state = () => ({
+    bays: [going(1, { status: writing })],
+    transcripts: { 1: [user('Go'), ...list.map((x): ItemDto => ({ type: 'subagent', ...x })), said('They are at work.')] },
+    subagents: { 1: list },
+  });
+
+  it('finish without moving what is around them', async () => {
+    const g = await open(state());
+    await g.shifts();
+    const done = { ...list[0], state: 'done' as const, took: 5000, since: null, step: null, target: null, tools: 9 };
+    await g.send({ subagents: [{ bay: 1, all: false, list: [done] }], transcripts: [patch(1, 5, [[1, { type: 'subagent', ...done }]])] });
+    expect(await g.shifts()).toEqual([]);
+  });
+
+  it('are read by keyboard in the narrowest panel, and nothing is cut off', async () => {
+    const g = await open({ ...state(), storage: { 'gs-docks': JSON.stringify({ width: 280, open: { s1: { tab: 'agents', width: 280 } } }) } });
+    const row = g.page.locator('.sub-panel [data-agent="a-reviewer-with-quite-a-long-name-of-its-own"]');
+    await row.focus();
+    await g.still();
+    expect(await cut(g)).toEqual([]);
+    await g.page.keyboard.press('Enter');
+    await g.send({ transcripts: [{ ...patch(1, 2, [[0, user('Review it')], [1, said(prose(9))]]), agent: list[1].id }] });
+    await g.page.locator('.sub-page').getByText('Paragraph 9.').waitFor();
+    await g.still();
+    expect(await cut(g)).toEqual([]);
+    await g.page.keyboard.press('Escape');
+    await expect.poll(() => g.page.evaluate(() => (document.activeElement as HTMLElement).dataset.agent)).toBe(list[1].id);
+  });
+
+  it('are read on a phone, in all of Graysense shared', async () => {
+    const g = await open({ width: 360, height: 700, path: `${PHONE}#app` });
+    await g.page.getByRole('button', { name: /^Subagents: / }).click();
+    await g.page.locator('.sub-panel [data-agent="review-checkout"]').click();
+    await g.page.locator('.sub-page').getByText('Paragraph 9.').scrollIntoViewIfNeeded();
+    await g.still();
+    expect(await cut(g)).toEqual([]);
+    await g.page.getByRole('button', { name: 'All subagents' }).click();
+    await g.page.getByRole('button', { name: 'Hide panel' }).click();
+    await g.page.getByText('Two agents are on it.').waitFor();
+  });
+});
+
+it('loads every page and view under the policy it ships with', async () => {
+  const text = '# Shop\n\n```ts\nconst total = 1;\n```\n';
+  const g = await open({
+    bays: [going(1), terminal(2)],
+    transcripts: { 1: [user('Go'), said(text)] },
+    storage: { 'gs-docks': JSON.stringify({ width: 420, open: { s1: { tab: 'files', width: 420 } } }) },
+    answers: {
+      list_dir: [{ name: 'cart.ts', path: 'C:\\code\\shop\\cart.ts', isDir: false, size: 20, modified: NOW }],
+      read_session_file: { text: 'const total = 1;\n', revision: 'r1', readOnly: null },
+      terminal_shells: [{ id: 'pwsh', name: 'PowerShell', path: 'pwsh.exe', default: true }],
+      terminal_spawn: { id: 'bay-2', shellId: 'pwsh', shellName: 'PowerShell', cwd: 'C:\\code\\shop', pid: 1, windowsBuild: 26100 },
+    },
+  });
+  await g.page.locator('.hljs-keyword').waitFor();
+  await g.page.getByRole('button', { name: 'cart.ts' }).click();
+  await g.page.locator('.cm-content').getByText('total').waitFor();
+  await g.page.getByRole('button', { name: 'Close file' }).click();
+  const settings = { theme: 'graphite', layout: 'grid', zoom: 1, recent_dirs: [] as string[], 'memory.no_learn_projects': [] as string[] } as Settings;
+  for (const [side_panel, name] of [['missions', 'Missions'], ['memory', 'Memory'], ['mcp', 'Customize'], ['settings', 'Settings']] as const) {
+    await g.send({ settings: { ...settings, side_panel } });
+    await g.page.getByRole('heading', { name, level: 1 }).waitFor();
+  }
+  await g.send({ settings: { ...settings, side_panel: 'hidden' } });
+  await g.page.keyboard.press('Control+/');
+  await g.page.getByRole('dialog').waitFor();
+  await g.page.keyboard.press('Escape');
+  await g.page.getByRole('button', { name: /^PowerShell/ }).first().click();
+  await g.page.locator('.xterm-screen').waitFor();
+});

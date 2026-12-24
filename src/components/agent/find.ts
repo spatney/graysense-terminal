@@ -105,7 +105,7 @@ function toolDetail(t: ToolDto, cwd: string | null): string {
       else if (a.file_text != null) out.push(String(a.file_text));
       break;
     case 'task':
-      if (a.prompt) out.push(plain(String(a.prompt)));
+      if (a.prompt || a.message) out.push(plain(String(a.prompt || a.message)));
       if (output) out.push(output);
       break;
     default:
@@ -204,7 +204,7 @@ export function findHits(blocks: Block[], query: string, cwd: string | null = nu
 
 /** Text around what was said: line numbers, timings, counts, captions, buttons. */
 const SKIP =
-  '.diff-no, .diff-sign, .diff-stats, .diff-status, .diff-hunk, .diff-foot, .step-meta, .step-sub, .notice-count, .well-head, .codeblock-head, .memory-chip > .btn, .qcard-head, .qcard-foot, .link-btn, select, .no-find';
+  '.diff-no, .diff-sign, .diff-stats, .diff-status, .diff-hunk, .diff-foot, .step-meta, .sub-now, .sub-time, .notice-count, .well-head, .codeblock-head, .memory-chip > .btn, .qcard-head, .qcard-foot, .link-btn, select, .no-find';
 
 /** What starts a new line on the page: a match can't run from one into the next. */
 const LINE = 'p, li, tr, td, th, pre, h1, h2, h3, h4, h5, h6, blockquote, div, label, button, .step-label, .step-target';

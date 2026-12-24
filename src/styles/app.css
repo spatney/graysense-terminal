@@ -323,6 +323,34 @@ body.dragging-row * {
   font-size: 9px;
 }
 
+/* Its subagents: how many are at work, or how many there were. */
+.sub-btn .sess-count {
+  position: static;
+  min-width: 16px;
+  height: 16px;
+  background: var(--elev-3);
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.sess-actions .sub-btn.working {
+  color: var(--accent);
+}
+
+.sub-btn.working .sess-count {
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+.sess-actions .sub-btn.asking {
+  color: var(--warn);
+}
+
+.sub-btn.asking .sess-count {
+  background: var(--warn);
+  color: var(--bg);
+}
+
 /* Side by side: the pane you're not in reads quieter. */
 .bays.split .sess-head {
   height: 44px;

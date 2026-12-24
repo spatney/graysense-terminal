@@ -62,7 +62,7 @@
     max-width: none;
     min-width: 0;
     border-left: 0;
-    background: var(--bg);
+    --surface: var(--bg);
   }
 
   .agent > .dock .dock-resize {
@@ -1201,7 +1201,7 @@ button.memory-chip:hover {
   height: 20px;
   flex: none;
   border-radius: 50%;
-  background: var(--bg);
+  background: var(--surface, var(--bg));
   color: var(--text-faint);
 }
 
@@ -1209,17 +1209,20 @@ button.memory-chip:hover {
   font-size: 14px;
 }
 
-.step.running .step-ico {
+.step.running .step-ico,
+:is(.sub-card, .sub-head).running .step-ico {
   color: var(--accent);
 }
 
-.step.failed .step-ico {
+.step.failed .step-ico,
+:is(.sub-card, .sub-head).failed .step-ico {
   color: var(--danger);
 }
 
 /* A prompt waiting for you, where it came on the timeline (the prompt itself is above the message box). */
 .step.waiting .step-ico,
-.step.waiting .step-meta {
+.step.waiting .step-meta,
+:is(.sub-card, .sub-head).asking .step-ico {
   color: var(--warn);
 }
 
@@ -1240,7 +1243,8 @@ button.memory-chip:hover {
   color: var(--text);
 }
 
-.step.running .step-label {
+.step.running .step-label,
+.sub-card.running .step-label {
   background: linear-gradient(90deg, var(--text) 0%, var(--text) 40%, var(--text-faint) 50%, var(--text) 60%, var(--text) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
@@ -1318,11 +1322,95 @@ button.memory-chip:hover {
   animation: fadeIn 0.16s ease both;
 }
 
-.step-sub {
-  padding-left: 32px;
-  margin-top: -2px;
+/* A subagent's work is a conversation of its own: a card on the timeline, which opens it. Two
+   lines whatever it's doing, so nothing moves when it finishes. */
+.step.subagent {
+  margin: 3px 0 3px 8px;
+}
+
+.sub-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 50px;
+  padding: 6px 10px 7px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--elev);
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+button.sub-card:hover {
+  border-color: var(--border-strong);
+  background: var(--elev-2);
+}
+
+.sub-card .step-ico,
+.sub-head .step-ico {
+  background: none;
+}
+
+.sub-card > .step-ico {
+  align-self: flex-start;
+}
+
+.sub-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sub-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  line-height: 20px;
+}
+
+.sub-line .step-label {
+  color: var(--text);
+}
+
+.sub-now {
   font-size: var(--fs-4);
+  line-height: 17px;
   color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub-now.warn {
+  color: var(--warn);
+}
+
+.sub-now.danger {
+  color: var(--danger);
+}
+
+.sub-time {
+  flex: none;
+  min-width: 5ch;
+  font-size: var(--fs-3);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sub-go {
+  flex: none;
+  font-size: var(--fs-6) !important;
+  color: var(--text-faint);
+  transition: translate 0.16s var(--ease-out);
+}
+
+.sub-card:hover .sub-go {
+  color: var(--text);
+  translate: 2px 0;
 }
 
 .step-error {
@@ -2008,7 +2096,7 @@ button.file-chip:hover {
 .composer-bar > .icon-btn {
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--hover);
   color: var(--text);
 }
@@ -2022,6 +2110,11 @@ button.file-chip:hover {
   height: 32px;
   padding-inline: 8px;
   color: var(--text-dim);
+}
+
+.composer-bar :is(.mode-chip, .bay-crumb, .model-chip, .usage-btn) {
+  border-radius: var(--radius);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .composer-bar .bay-crumb:hover {
@@ -2167,12 +2260,16 @@ button.file-chip:hover {
     max-width: 68%;
     padding: 4px;
   }
+
+  .chat:not(.fresh) .composer:not(:has(.composer-attachments)) :is(.mode-auto-label, .mode-agent, .model-ctx, .usage-pct) {
+    display: none;
+  }
 }
 
 /* Mode, approvals and custom agent: one chip, one menu. */
 .mode-chip {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
@@ -2201,23 +2298,37 @@ button.file-chip:hover {
   color: var(--accent);
 }
 
+.mode-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mode-agent {
+  max-width: 96px;
+  padding-right: var(--space-3);
+  border-right: 1px solid var(--border-strong);
+}
+
 .mode-chip .mode-caret {
   font-size: var(--fs-4);
   color: var(--text-faint);
 }
 
 /* Approving every tool call: said in amber on the chip. */
-.mode-auto {
+.mode-chip .mode-auto {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  color: var(--warn);
+  height: 22px;
+  padding-inline: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  font-size: var(--fs-4);
+  font-weight: 500;
 }
 
-@container chat (max-width: 560px) {
-  .mode-auto-label {
-    display: none;
-  }
+.mode-auto {
+  color: var(--warn);
 }
 
 .mode-pop {
@@ -2302,12 +2413,12 @@ button.file-chip:hover {
 
 .model-chip {
   display: inline-flex;
-  flex: 0 1 clamp(108px, 32cqi, 220px);
+  flex: 0 1 auto;
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  max-width: 220px;
+  max-width: 244px;
   height: 32px;
   padding: 0 8px;
   border: 0;
@@ -2315,7 +2426,7 @@ button.file-chip:hover {
   background: transparent;
   color: var(--text);
   font-size: var(--fs-5);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .model-chip:hover {
@@ -2342,13 +2453,15 @@ button.file-chip:hover {
   font-weight: 500;
 }
 
-/* Narrow: the mode shows as its icon, the model as its name. */
-@container chat (max-width: 520px) {
-  .mode-chip .mode-name,
-  .model-effort,
-  .model-ctx {
-    display: none;
-  }
+.model-effort + .model-ctx::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 3px;
+  height: 3px;
+  margin-right: var(--space-3);
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* How full the context window is; opens what the session has used. */
@@ -2369,9 +2482,10 @@ button.file-chip:hover {
 
 .usage-pct {
   min-width: 4ch;
-  text-align: right;
+  text-align: left;
 }
 
+/* Reserve the meter in the gap before the model so it never pushes the picker away from Send. */
 .usage-btn.placeholder {
   visibility: hidden;
 }
@@ -2397,14 +2511,56 @@ button.file-chip:hover {
   color: var(--danger);
 }
 
-@container chat (max-width: 480px) {
-  .usage-pct,
+/* Give the mode and model priority over secondary labels as the pane narrows. */
+.fresh .usage-pct,
+.fresh .mode-agent ~ .mode-auto .mode-auto-label {
+  display: none;
+}
+
+@container chat (max-width: 775px) {
+  .composer-bar :is(.mode-chip, .bay-crumb, .model-chip) {
+    padding-inline: 6px;
+    gap: var(--space-2);
+  }
+
+  .fresh .model-ctx {
+    display: none;
+  }
+}
+
+@container chat (max-width: 700px) {
+  .mode-auto-label,
+  .fresh .mode-agent {
+    display: none;
+  }
+
+  .mode-chip .mode-auto {
+    padding-inline: 4px;
+  }
+}
+
+@container chat (max-width: 620px) {
+  .mode-agent,
+  .model-effort,
+  .model-ctx,
+  .usage-pct {
+    display: none;
+  }
+}
+
+@container chat (max-width: 600px) {
   .composer-bar .mode-chip + .bay-crumb .ellipsis {
     display: none;
   }
 }
 
-@container chat (max-width: 360px) {
+@container chat (max-width: 470px) {
+  .mode-name {
+    display: none;
+  }
+}
+
+@container chat (max-width: 400px) {
   .composer-bar {
     gap: 0;
     padding-inline: 6px;
@@ -2426,19 +2582,34 @@ button.file-chip:hover {
   }
 }
 
-@container chat (max-width: 250px) {
-  .composer-bar,
-  .qcard-feedback {
+/* Too narrow for one line: the model and what comes after it get a second. */
+@container chat (max-width: 300px) {
+  .composer-bar:not(:has(.composer-toggle)) {
     flex-wrap: wrap;
   }
 
-  .composer-bar .grow {
+  .composer-bar:not(:has(.composer-toggle)) .grow {
     flex: 0 0 100%;
     height: 0;
   }
 
-  .composer-bar .model-chip {
+  .composer-bar:not(:has(.composer-toggle)) .model-chip {
     flex: 1;
+    justify-content: flex-start;
+  }
+
+  .composer-bar:not(:has(.composer-toggle)) .usage-btn {
+    order: 1;
+  }
+
+  .composer-bar:not(:has(.composer-toggle)) .send-btn {
+    order: 2;
+  }
+}
+
+@container chat (max-width: 250px) {
+  .qcard-feedback {
+    flex-wrap: wrap;
   }
 
   .qcard-foot .btn {
@@ -2807,7 +2978,7 @@ button.file-chip:hover {
   margin-left: var(--space-2);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--accent-strong);
   color: var(--on-accent);
   transition:
@@ -3663,13 +3834,14 @@ button.file-chip:hover {
 /* ------------------------------------------------------------------ dock */
 
 .dock {
+  --surface: color-mix(in srgb, var(--chrome) 60%, var(--bg));
   position: relative;
   flex: none;
   min-width: 280px;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--border);
-  background: color-mix(in srgb, var(--chrome) 60%, var(--bg));
+  background: var(--surface);
   animation: fadeIn 0.16s ease both;
 }
 
@@ -3774,6 +3946,213 @@ button.file-chip:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The Subagents tab: all of them, or what one said and did. */
+.sub-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sub-group > .section-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 2px;
+}
+
+.sub-group .count {
+  background: var(--elev-3);
+  color: var(--text-dim);
+}
+
+.sub-row {
+  position: relative;
+  flex: none;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 52px;
+}
+
+/* Stop takes the clock's place while you point at the row. */
+.sub-row > .sub-stop {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: 28px;
+  translate: 0 -50%;
+  opacity: 0;
+}
+
+.sub-row:hover > .sub-stop,
+.sub-row > .sub-stop:focus-visible {
+  opacity: 1;
+}
+
+.sub-row:has(> .sub-stop):hover .sub-time,
+.sub-row:has(> .sub-stop:focus-visible) .sub-time {
+  visibility: hidden;
+}
+
+.sub-stop:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+@media (hover: none) {
+  .sub-row > .sub-stop {
+    display: none;
+  }
+
+  .sub-row:has(> .sub-stop):hover .sub-time {
+    visibility: visible;
+  }
+}
+
+.sub-page {
+  --chat-inset: 16px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container: chat / inline-size;
+}
+
+.sub-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 54px;
+  padding: 7px 8px 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.sub-head > .icon-btn:first-child {
+  margin-left: -6px;
+}
+
+.sub-head > .sub-text {
+  margin-left: var(--space-2);
+}
+
+.sub-head h3 {
+  margin: 0;
+  font-size: var(--fs-7);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sub-head > .sub-time {
+  margin-inline: var(--space-3);
+}
+
+.sub-asking {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 7px 8px 7px 14px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-5);
+  font-weight: 600;
+  animation: fadeIn var(--enter) both;
+}
+
+.sub-page .chat-scroll {
+  outline: none;
+}
+
+.sub-page .chat-feed {
+  gap: var(--space-7);
+  padding-block: 14px 24px;
+}
+
+/* Smaller than the session's own answers: a panel is a narrower page. */
+.sub-page .answer {
+  font-size: calc(var(--chat-text) - 1px);
+}
+
+.sub-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  flex: 1;
+  color: var(--text-faint);
+  font-size: var(--fs-5);
+  animation: fadeIn 0.12s ease var(--loading-delay) both;
+}
+
+.sub-retry {
+  align-self: flex-start;
+}
+
+/* What a subagent was asked. An agent wrote it, so it reads as a brief rather than a bubble of yours. */
+.asked {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--elev);
+}
+
+.asked-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 32px;
+  padding: 0 4px 0 12px;
+  color: var(--text-faint);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.asked-text {
+  overflow: hidden;
+  padding: 0 14px 10px 12px;
+  color: var(--text-dim);
+  font-size: var(--fs-6);
+  line-height: 1.55;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.asked.folded > .asked-text {
+  padding-bottom: 0;
+  mask-image: linear-gradient(#000 calc(100% - 56px), transparent);
+}
+
+.asked :is(h1, h2, h3, h4) {
+  margin: 0.9em 0 0.3em;
+  font-size: var(--fs-6);
+}
+
+.asked .md > :first-child {
+  margin-top: 0;
+}
+
+.asked .md > :last-child {
+  margin-bottom: 0;
+}
+
+.asked > .user-more {
+  margin: 2px 0 6px 6px;
 }
 
 /* Canvases. */
