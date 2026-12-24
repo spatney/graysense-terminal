@@ -1138,7 +1138,7 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             {
               id: 'shell-integration',
               label: 'Shell integration',
-              desc: 'PowerShell and Command Prompt tell Graysense their folder and mark each command: Ctrl+↑/↓ jumps between them, a failed one offers Fix with Copilot, and a command and its output can go to an agent. For new terminals.',
+              desc: 'PowerShell and Command Prompt tell Graysense their folder and mark each command: Ctrl+↑/↓ jumps between them, Fix with Copilot shows in the header when one fails, and a command and its output can go to an agent. For new terminals.',
               keywords: 'osc prompt marks commands exit code folder cwd fix',
               toggle: { on: settings.shell_integration, onChange: (on) => void change({ shell_integration: on }) },
             },

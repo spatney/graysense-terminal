@@ -4427,32 +4427,15 @@ button.file-chip:hover {
   height: 100%;
 }
 
-/* A command in the terminal failed: offer to fix it. */
-.term-fix {
-  position: absolute;
-  right: 22px;
-  bottom: 12px;
-  z-index: 5;
-  display: flex;
+/* The last command failed: a way to fix it, in the terminal's header. */
+.icon-btn.term-fix {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-4);
-  max-width: calc(100% - 44px);
-  padding: 5px 5px 5px 12px;
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border-strong));
-  border-radius: var(--radius);
-  background: var(--float);
-  box-shadow: var(--shadow-md);
-  font-size: var(--fs-5);
-  animation: riseIn var(--enter) both;
-}
-
-.term-fix > .codicon {
-  color: var(--danger);
-}
-
-.term-fix code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-4);
+  gap: var(--space-3);
+  width: auto;
+  padding: 0 7px;
+  color: var(--accent);
+  animation: fadeIn 0.12s ease both;
 }
 
 .term-exited {

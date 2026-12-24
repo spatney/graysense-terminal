@@ -19,6 +19,9 @@ const policy = Object.entries(csp).map(([directive, sources]) => `${directive} $
 function core({ full, answers, storage }: { full: UiUpdate; answers: Record<string, unknown>; storage: Record<string, string> }) {
   const callbacks = new Map<number, (message: unknown) => void>();
   const listeners: Record<string, number[]> = {};
+  const typed: string[] = [];
+  let screen = 0;
+  let printed = 0;
   let last = 0;
   for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
   Object.assign(window, {
@@ -31,14 +34,18 @@ function core({ full, answers, storage }: { full: UiUpdate; answers: Record<stri
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
       convertFileSrc: (path: string, scheme: string) => `http://${scheme}.localhost/${encodeURIComponent(path)}`,
-      async invoke(command: string, args: { event: string; handler: number }) {
+      async invoke(command: string, args: { event: string; handler: number; onEvent: { id: number }; data: string }) {
         if (command === 'snapshot') return full;
         if (command === 'plugin:event|listen') (listeners[args.event] ??= []).push(args.handler);
         if (command === 'window_reveal') Object.assign(window, { revealed: true });
+        if (command === 'terminal_spawn') screen = args.onEvent.id;
+        if (command === 'terminal_write') typed.push(args.data);
         return answers[command] ?? null;
       },
     },
     tell: (event: string, payload: unknown) => listeners[event]?.forEach((id) => callbacks.get(id)?.({ event, id, payload })),
+    print: (data: string) => callbacks.get(screen)!({ index: printed++, message: { kind: 'output', data } }),
+    typed: () => typed.join(''),
   });
 }
 
@@ -75,6 +82,8 @@ export interface Shift {
 interface InPage {
   revealed?: boolean;
   tell: (event: string, payload: unknown) => void;
+  print: (data: string) => void;
+  typed: () => string;
   takeShifts: () => Shift[];
 }
 
@@ -131,6 +140,13 @@ export async function open({ width = 1280, height = 800, scale = 1, path = '/', 
     async send(update: Partial<UiUpdate>) {
       await page.evaluate((payload) => (window as unknown as InPage).tell('ui', payload), { seq: ++seq, full: false, ...update });
     },
+    /** Output of the terminal that opened last. */
+    async print(data: string) {
+      await page.locator('.xterm-screen').waitFor();
+      await page.evaluate((text) => (window as unknown as InPage).print(text), data);
+    },
+    /** What was typed in terminals. */
+    typed: () => page.evaluate(() => (window as unknown as InPage).typed()),
     /** Until nothing on the page is loading, appearing or being written. */
     async still() {
       await page.evaluate(async () => {

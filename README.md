@@ -269,7 +269,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   and Ctrl+Alt+1–9 go through the open sessions.
 - **Each session has a terminal of its own**: Ctrl+J opens one in its folder, under the
   conversation (drag its edge to make it taller), and hides it again; it keeps running meanwhile,
-  and closes with its session. A command that fails there offers **Fix with Copilot**, which goes
+  and closes with its session. When a command fails there, **Fix with Copilot** in its header goes
   straight to that session. Pop it out to make it a terminal of its own.
 - The **New terminal** button beside **New session** (Ctrl+Shift+T) opens a standalone terminal
   in the list of open sessions.
@@ -288,10 +288,10 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - **Terminals and agents work together**: with shell integration (PowerShell and Command Prompt;
   **Settings > Terminal > Shell integration**, on by default), a terminal follows the folder you
   `cd` to and marks each command: Ctrl+↑/↓ jumps between them, and failed ones show red beside the
-  scrollbar. A command that fails offers **Fix with Copilot**: an open agent or a new one here gets
-  the command, the end of its output and the folder. Right-click to send a selection, or the last
-  command and its output, to an agent. Ctrl+click a file (`src\app.ts:12`) to open it in VS Code at
-  that line.
+  scrollbar. When one fails (not when you stop it with Ctrl+C), **Fix with Copilot** shows in the
+  terminal's header until you run something else: an open agent or a new one here gets the command,
+  the end of its output and the folder. Right-click to send a selection, or the last command and its
+  output, to an agent. Ctrl+click a file (`src\app.ts:12`) to open it in VS Code at that line.
 
 **Mission board**
 - Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto a session in

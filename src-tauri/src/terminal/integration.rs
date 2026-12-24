@@ -6,7 +6,7 @@
 use super::Shell;
 
 /// Wraps PowerShell's `prompt` (once per shell). The exit code comes from `$?` and, for programs,
-/// `$LASTEXITCODE`; an empty line or Ctrl+C ends the command without one.
+/// `$LASTEXITCODE`; an empty line, or a command stopped with Ctrl+C, ends without one.
 const POWERSHELL: &str = r#"if (-not $global:__graysense) {
     $global:__graysense = @{ Prompt = $function:prompt; Last = $null }
     function global:prompt {
@@ -17,7 +17,7 @@ const POWERSHELL: &str = r#"if (-not $global:__graysense) {
         $out = ''
         $last = Get-History -Count 1
         if ($null -ne $g.Last) {
-            if ($last -and $last.Id -ne $g.Last) {
+            if ($last -and $last.Id -ne $g.Last -and $last.ExecutionStatus -ne 'Stopped') {
                 $exit = if ($ok) { 0 } elseif ($code -is [int] -and $code -ne 0) { $code } else { 1 }
                 $out += "$e]133;D;$exit$bel"
             } else {

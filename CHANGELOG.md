@@ -3,6 +3,14 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.18.1 — 2026-12-24
+
+- **Stopping a command isn't a failure.** Press Ctrl+C in a terminal and Graysense no longer
+  says the command failed.
+- **Fix with Copilot keeps out of your way.** When a command really does fail, you get a small
+  button in the terminal's header instead of a box over your output. It goes away when you run
+  something else.
+
 ## 0.18.0 — 2026-12-23
 
 - **Get back to your PC without the QR code.** Turn on **Keep this link on this device** when

@@ -40,8 +40,10 @@ interface CommandMark {
   /** The column its input starts at. */
   col?: number;
   end?: IMarker;
-  /** Its exit code; null when the shell doesn't say. */
+  /** Its exit code; null when the shell doesn't say, or it was stopped. */
   exit?: number | null;
+  /** Ctrl+C was pressed while it ran. */
+  stopped?: boolean;
   deco?: IDecoration;
 }
 
@@ -81,6 +83,8 @@ class Session {
   onCwd: (dir: string) => void = () => {};
   /** A command finished (shell integration). */
   onCommand: (done: Finished) => void = () => {};
+  /** Enter was pressed: on to something else. */
+  onEnter: () => void = () => {};
   private marks: CommandMark[] = [];
   /** The folder the shell is in, as it last said. */
   cwd: string;
@@ -159,7 +163,9 @@ class Session {
     return true;
   }
 
-  private ended(m: CommandMark, exit: number | null) {
+  private ended(m: CommandMark, code: number | null) {
+    // Stopping a command isn't it failing. PowerShell says so too, except of programs that read the keys themselves.
+    const exit = m.stopped ? null : code;
     m.end = this.term.registerMarker(0);
     m.exit = exit;
     const text = this.typed(m);
@@ -305,6 +311,9 @@ class Session {
 
   input(data: string) {
     if (this.disposed) return;
+    const last = this.marks.at(-1);
+    if (last && !last.end && data.includes('\x03')) last.stopped = true;
+    if (data.includes('\r')) this.onEnter();
     this.outbox += data;
     void this.send();
   }
@@ -477,6 +486,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
       setFailed(done.exit ? done : null);
       window.dispatchEvent(new CustomEvent('gs-terminal-command', { detail: s.cwd }));
     };
+    s.onEnter = () => setFailed(null);
     let signingIn = false;
     s.onStart = ({ shellId, shellName }) => {
       signingIn = shellId === 'copilot-login';
@@ -592,7 +602,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
     const message = () => fixMessage(done.text, done.output, done.exit ?? 1, cwd);
     if (owner != null) return void giveTo(owner, message());
     const item = sendTo('Fix with', message);
-    if ('submenu' in item) showMenu(anchor, item.submenu, { above: true, alignRight: true });
+    if ('submenu' in item) showMenu(anchor, item.submenu, { alignRight: true });
   };
 
   const menu = (e: React.MouseEvent) => {
@@ -651,6 +661,15 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
     session.current?.term.focus();
   };
 
+  // In the header, out of the way of what the command printed.
+  const why = failed && `${failed.text} failed (exit ${failed.exit})`;
+  const fixButton = failed && !exit && (
+    <button type="button" className="icon-btn sm term-fix" data-tip={why} aria-label={`Fix with Copilot: ${why}`} onClick={(e) => fix(e.currentTarget, failed)}>
+      <Icon name="sparkle" />
+      <span className="sess-tool-label">Fix with Copilot</span>
+    </button>
+  );
+
   return (
     <>
       {owner != null ? (
@@ -663,6 +682,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
             <span className="ellipsis">{bay.folder}</span>
           </button>
           <span className="grow" />
+          {fixButton}
           <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" aria-label="Find" onClick={() => setFind('')}>
             <Icon name="search" />
           </button>
@@ -699,6 +719,7 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
           {shellName && shellName.toLowerCase() !== bay.title.toLowerCase() && <span className="badge">{shellName}</span>}
           <CopyLocation bay={bay} />
           <div className="sess-actions">
+            {fixButton}
             <button type="button" className="icon-btn sm" data-tip="Find" data-keys="Ctrl+F" aria-label="Find" onClick={() => setFind('')}>
               <Icon name="search" />
             </button>
@@ -746,20 +767,6 @@ export function TerminalBay({ bay, visible, focused, pane = 'single' }: { bay: B
               <Icon name="arrow-down" />
             </button>
             <button type="button" className="icon-btn sm" aria-label="Close" onClick={closeFind}>
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
-        {failed && !exit && (
-          <div className="term-fix" onMouseDown={(e) => e.stopPropagation()}>
-            <Icon name="error" />
-            <span className="ellipsis" data-tip={failed.text}>
-              <code>{failed.text}</code> failed{failed.exit != null ? ` (exit ${failed.exit})` : ''}
-            </span>
-            <button type="button" className="btn sm" onClick={(e) => fix(e.currentTarget, failed)}>
-              <Icon name="sparkle" /> Fix with Copilot
-            </button>
-            <button type="button" className="icon-btn sm" aria-label="Dismiss" onClick={() => setFailed(null)}>
               <Icon name="close" />
             </button>
           </div>

@@ -457,8 +457,8 @@ mod tests {
     use tauri::ipc::InvokeResponseBody;
 
     /// The output of `launch` until it has printed `wanted` (or 30 seconds), answering ConPTY's
-    /// cursor query as xterm.js does.
-    fn run(launch: Launch, wanted: &str) -> String {
+    /// cursor query as xterm.js does. Once it has printed `reply`'s first text, its second is typed.
+    fn run(launch: Launch, reply: Option<(&str, &str)>, wanted: &str) -> String {
         let printed = Arc::new(Mutex::new(String::new()));
         let heard = printed.clone();
         let terminals = Terminals::default();
@@ -478,25 +478,41 @@ mod tests {
         });
         terminals.spawn(launch, events).unwrap();
         let started = Instant::now();
-        while !printed.lock().unwrap().contains(wanted) && started.elapsed() < Duration::from_secs(30) {
-            std::thread::sleep(Duration::from_millis(50));
+        let until = |text: &str| {
+            while !printed.lock().unwrap().contains(text) && started.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        if let Some((seen, keys)) = reply {
+            until(seen);
+            terminals.write(&id, keys).unwrap();
         }
+        until(wanted);
         terminals.kill(&id);
         let out = printed.lock().unwrap().clone();
         out
     }
 
-    #[test]
-    fn integrated_powershell_says_its_folder_and_how_each_command_ended() {
+    /// PowerShell with shell integration, running `command`.
+    fn powershell(command: &str) -> Launch {
         let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let program = system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         let shell = super::integration::integrate(Shell::new("powershell", "Windows PowerShell", program, &["-NoLogo", "-NoProfile"]), None);
-        let dir = std::env::temp_dir();
-        let launch = Launch { id: "ps".into(), cwd: dir.clone(), shell, cols: 120, rows: 30, command: Some("cmd /c exit 3".into()) };
-        let out = run(launch, r"133;D;3");
+        Launch { id: "ps".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some(command.into()) }
+    }
+
+    #[test]
+    fn integrated_powershell_says_its_folder_and_how_each_command_ended() {
+        let out = run(powershell("cmd /c exit 3"), None, r"133;D;3");
         assert!(out.contains(r"\u001b]133;A"), "no prompt mark: {out}");
         assert!(out.contains(r"\u001b]9;9;"), "no folder: {out}");
         assert!(out.contains(r"133;D;3"), "no exit code: {out}");
+    }
+
+    #[test]
+    fn a_command_stopped_with_ctrl_c_is_not_said_to_have_failed() {
+        let out = run(powershell("ping -n 60 127.0.0.1"), Some(("TTL=", "\x03")), r"133;D\u0007");
+        assert!(out.contains(r"133;D\u0007"), "it has an exit code, or never ended: {out}");
     }
 
     #[test]
@@ -505,7 +521,7 @@ mod tests {
         let shell = Shell::new("cmd", "Command Prompt", comspec, &["/D"]);
         // The line typed shows %OS%; only running it prints what it stands for.
         let launch = Launch { id: "run".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some("echo graysense-%OS%".into()) };
-        let out = run(launch, "graysense-Windows_NT");
+        let out = run(launch, None, "graysense-Windows_NT");
         assert!(out.contains("graysense-Windows_NT"), "the command didn't run: {out}");
     }
 
