@@ -1,4 +1,4 @@
-import { child, type Database, type DatabaseReference, get, onChildAdded, onChildRemoved, onDisconnect, onValue, ref, remove, set } from 'firebase/database';
+import { child, type Database, type DatabaseReference, get, goOffline, goOnline, onChildAdded, onChildRemoved, onDisconnect, onValue, ref, remove, set } from 'firebase/database';
 import type { Activity } from '../components/agent/WorkLog';
 import type { ToolRow, Work } from '../components/agent/turns';
 import type { FormField, Level, ModelDto, RemoteReply } from '../lib/types';
@@ -84,7 +84,20 @@ const disconnected = 'Connection lost. Check the host before resending anything.
 // Register server-side removal before publishing. On a clean close also release the
 // disconnect hook; removal of the parent may already have removed this slot.
 function discard(path: DatabaseReference) {
-  void remove(path).then(() => onDisconnect(path).cancel()).catch(() => console.warn('Remote cleanup deferred to Firebase disconnect.'));
+  return remove(path).then(() => onDisconnect(path).cancel()).catch(() => console.warn('Remote cleanup deferred to Firebase disconnect.'));
+}
+
+// Even an idle connection counts towards the plan's limit, so there's one only while something is
+// shared or joined. A window can do both at once.
+const uses = new WeakMap<Database, number>();
+function connect(db: Database) {
+  uses.set(db, (uses.get(db) ?? 0) + 1);
+  goOnline(db);
+  return () => {
+    const left = uses.get(db)! - 1;
+    uses.set(db, left);
+    if (!left) goOffline(db);
+  };
 }
 
 function clock(db: Database) {
@@ -130,7 +143,7 @@ function servePeer(path: DatabaseReference, pair: Pair, lane: string, source: Pe
   const drop = () => {
     if (closed) return;
     peer.close();
-    discard(path);
+    void discard(path);
   };
   async function publish() {
     clearTimeout(timer);
@@ -209,6 +222,7 @@ function servePeer(path: DatabaseReference, pair: Pair, lane: string, source: Pe
 
 /** null = offline; otherwise the number of paired devices. A link survives a network interruption, but its outstanding inputs do not. */
 export function hostRelay(db: Database, uid: string, pair: Pair, source: Source, status: (count: number | null) => void, end: (reason: string) => void) {
+  const release = connect(db);
   const room = ref(db, `remote/${uid}/${pair.room}`);
   const peers = new Map<string, Peer>();
   const time = clock(db);
@@ -230,7 +244,7 @@ export function hostRelay(db: Database, uid: string, pair: Pair, source: Source,
     unwatch();
     offline();
     time.off();
-    discard(room);
+    void discard(room).then(release);
   }
   function finish(reason: string) {
     if (stopped) return;
@@ -285,6 +299,7 @@ export interface Client {
 }
 
 export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen: Screen) => void, end: (reason: string, interrupted?: boolean) => void): Client {
+  const release = connect(db);
   const room = ref(db, `remote/${uid}/${pair.room}`);
   const peer = child(room, `peers/${randomId()}`);
   const time = clock(db);
@@ -306,7 +321,8 @@ export function joinRelay(db: Database, uid: string, pair: Pair, render: (screen
     offline();
     time.off();
     pending?.reject(new Error(disconnected));
-    if (lane) discard(peer);
+    if (lane) void discard(peer).then(release);
+    else release();
   }
   function finish(reason: string, interrupted = false) {
     if (closed) return;

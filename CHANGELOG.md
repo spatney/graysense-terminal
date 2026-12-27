@@ -3,6 +3,12 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.19.1 — 2026-12-27
+
+- **Remote access lets go when you're done.** When you stop sharing or disconnect from another
+  PC, Graysense now closes its connection to the relay instead of holding it until you quit.
+  That leaves room for more people to share at once.
+
 ## 0.19.0 — 2026-12-27
 
 - **Run commands from a reply.** Choose **Run in terminal** (▷) on a block of PowerShell, Bash or

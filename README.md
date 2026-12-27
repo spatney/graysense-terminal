@@ -541,7 +541,10 @@ The desktop keeps sharing links in memory only. Its temporary sign-in page in th
 system browser uses in-memory authentication, separate from the saved desktop sign-in.
 It returns a Google ID token over a single local connection, not in the URL or through
 the relay. The listener closes on completion, cancellation or after three minutes.
-Monitor Realtime Database bandwidth for busy terminals.
+
+A device is connected to the database only while it's sharing or connected to a share. The free
+Spark plan allows 100 connections at once and 10 GB of downloads a month, then turns the database
+off until the next month. Monitor its bandwidth for busy terminals.
 
 For local development, run `firebase emulators:start --only "auth,database" --project demo-graysense`
 and, in another PowerShell window, `$env:VITE_FIREBASE_PROJECT_ID = 'demo-graysense'; npm run tauri dev`.

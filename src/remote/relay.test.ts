@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectDatabaseEmulator, get, getDatabase, goOffline, goOnline, ref, set } from 'firebase/database';
+import { connectDatabaseEmulator, type Database, get, getDatabase, goOffline, goOnline, onValue, ref, set } from 'firebase/database';
 import { afterEach, expect, it, vi } from 'vitest';
-import { newLink, randomId, readLink, seal, unseal } from './pairing';
+import { newLink, type Pair, randomId, readLink, seal, unseal } from './pairing';
 import { hostRelay, joinRelay, type Screen, type Source } from './relay';
 import { useUi } from '../lib/store';
 import type { AppDto, Settings } from '../lib/types';
@@ -103,8 +103,50 @@ it.runIf(process.env.FIREBASE_DATABASE_EMULATOR_HOST === '127.0.0.1:9000')('rela
   stop();
   await wait(() => expect(end).toHaveBeenCalled());
   await expect(again.send({ type: 'keys', text: 'stale' })).rejects.toThrow();
-  expect((await get(ref(remote, path))).exists()).toBe(false);
+  expect((await get(ref(device(uid), path))).exists()).toBe(false);
   expect(input).toHaveBeenCalledTimes(2);
+}, 30_000);
+
+it.runIf(process.env.FIREBASE_DATABASE_EMULATOR_HOST === '127.0.0.1:9000')('holds a connection only while something is shared or joined, and one window can do both', async () => {
+  const uid = randomId();
+  const [here, there, phone] = [device(uid), device(uid), device(uid)];
+  const [mine, theirs, next] = await Promise.all([1, 2, 3].map(() => readLink(base, newLink(base))));
+  const online = [here, there, phone].map((db) => {
+    const seen = vi.fn();
+    onValue(ref(db, '.info/connected'), (s) => seen(s.val()));
+    return seen;
+  });
+  const source: Source = { open: () => ({ screen: () => ({ kind: 'shell', title: '', cols: 80, rows: 24, screen: '' }), input: async () => {} }), watch: () => () => {} };
+  const share = (db: Database, pair: Pair) => {
+    const status = vi.fn();
+    return { status, stop: hostRelay(db, uid, pair, source, status, vi.fn()) };
+  };
+  const wait = (check: () => void) => vi.waitFor(check, { timeout: 5000 });
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+  const mineShared = share(here, mine);
+  const theirsShared = share(there, theirs);
+  await wait(() => expect(theirsShared.status).toHaveBeenLastCalledWith(0));
+  const visit = joinRelay(here, uid, theirs, vi.fn(), vi.fn());
+  await wait(() => expect(theirsShared.status).toHaveBeenLastCalledWith(1));
+  // Leaving the other PC doesn't cut off what this one shares.
+  visit.close();
+  await wait(() => expect(theirsShared.status).toHaveBeenLastCalledWith(0));
+  await settle();
+  expect(online[0]).toHaveBeenLastCalledWith(true);
+  const guest = joinRelay(phone, uid, mine, vi.fn(), vi.fn());
+  await wait(() => expect(mineShared.status).toHaveBeenLastCalledWith(1));
+  guest.close();
+  theirsShared.stop();
+  await wait(() => [online[1], online[2]].forEach((o) => expect(o).toHaveBeenLastCalledWith(false)));
+  // Stopping and sharing again at once stays connected, and the old link is gone.
+  mineShared.stop();
+  const again = share(here, next);
+  await wait(() => expect(again.status).toHaveBeenLastCalledWith(0));
+  await settle();
+  expect(online[0]).toHaveBeenLastCalledWith(true);
+  expect((await get(ref(here, `remote/${uid}/${mine.room}`))).exists()).toBe(false);
+  again.stop();
+  await wait(() => expect(online[0]).toHaveBeenLastCalledWith(false));
 }, 30_000);
 
 it.runIf(process.env.FIREBASE_DATABASE_EMULATOR_HOST === '127.0.0.1:9000')('delivers a multi-packet full app, typed results, incremental updates and a fresh view after pause', async () => {
