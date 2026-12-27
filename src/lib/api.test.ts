@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, newShell, openBeside, openSession, openWorkspace, openWorktreeTerminal, setMode, setProjectLearning, showSettings, signInToCopilot, startInWorktree, toggleDrawer } from './api';
+import { changeFolder, changeSettings, closePane, detachShell, focusBay, learnsIn, newShell, openBeside, openSession, openWorkspace, openWorktreeTerminal, runInTerminal, setMode, setProjectLearning, showSettings, signInToCopilot, startInWorktree, toggleDrawer } from './api';
 import { applyUpdate, useUi } from './store';
 import type { AppDto, BayDto, Settings, UiUpdate } from './types';
 
@@ -222,6 +222,29 @@ describe('a session’s terminal (Ctrl+J)', () => {
     vi.mocked(invoke).mockRejectedValueOnce('No shell.');
     await toggleDrawer(1);
     expect(useUi.getState().drawer[1]).toBe(false);
+  });
+
+  it('opens before a command starts it, and shuts again if the command can’t run', async () => {
+    useUi.setState({ bays: [session], drawer: {}, termFocus: null });
+    vi.mocked(invoke).mockResolvedValueOnce({ bay: 9, own: true }).mockRejectedValueOnce('Hidden characters.');
+    const running = runInTerminal(1, 'npm test', 'powershell');
+    expect(useUi.getState().drawer[1]).toBe(true);
+    await running;
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('run_command', { bay: 1, command: 'npm test', lang: 'powershell' });
+    expect(useUi.getState()).toMatchObject({ drawer: { 1: true }, termFocus: { bay: 9 } });
+    await runInTerminal(1, 'npm\u0007 test');
+    expect(useUi.getState().drawer[1]).toBe(false);
+    expect(useUi.getState().toasts.map((t) => t.text)).toEqual(['Hidden characters.']);
+  });
+
+  it('is left as it is while in use: the command’s own terminal gets the keyboard', async () => {
+    useUi.setState({ bays: [session, terminal], drawer: { 1: false }, termFocus: null });
+    vi.mocked(invoke).mockResolvedValueOnce({ bay: 12, own: false }).mockResolvedValueOnce({ bay: 9, own: true });
+    await runInTerminal(1, 'npm test');
+    expect(useUi.getState()).toMatchObject({ drawer: { 1: false }, termFocus: { bay: 12 } });
+    // Free again, it shows.
+    await runInTerminal(1, 'npm test');
+    expect(useUi.getState()).toMatchObject({ drawer: { 1: true }, termFocus: { bay: 9 } });
   });
 
   it('is never what’s in front: going to it brings its session, with the terminal open and the keyboard in it', async () => {

@@ -3,6 +3,14 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.19.0 — 2026-12-27
+
+- **Run commands from a reply.** Choose **Run in terminal** (▷) on a block of PowerShell, Bash or
+  Command Prompt commands, or on the command in one of the agent's steps, and it runs in the
+  session's terminal. If you're using that terminal, the command gets another one, so nothing
+  you have running is disturbed. In PowerShell and Bash, several lines run as one command, so
+  Ctrl+C stops them all. Full app shares have this too.
+
 ## 0.18.1 — 2026-12-24
 
 - **Stopping a command isn't a failure.** Press Ctrl+C in a terminal and Graysense no longer

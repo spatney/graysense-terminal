@@ -348,7 +348,7 @@ impl Core {
 
     /// A pending copy's cwd still names the original. A removed copy may even be replaced
     /// by another checkout at the same path. Neither is a valid location for this terminal.
-    pub(super) fn terminal_folder(&self, bay: BayId) -> Result<PathBuf, String> {
+    pub fn terminal_folder(&self, bay: BayId) -> Result<PathBuf, String> {
         let v = self.agent(bay).ok_or("That agent is closed.")?;
         if v.worktree_from.is_some() {
             return Err("Create the separate copy before opening its terminal.".into());

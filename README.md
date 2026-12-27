@@ -271,6 +271,12 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   conversation (drag its edge to make it taller), and hides it again; it keeps running meanwhile,
   and closes with its session. When a command fails there, **Fix with Copilot** in its header goes
   straight to that session. Pop it out to make it a terminal of its own.
+- **Run commands from the conversation**: **Run in terminal** (▷) on a block of commands, or on a
+  step's command, runs it in the session's terminal. While that's busy, has something typed in it
+  or has left the session's folder, the command gets another terminal. Blocks for another shell
+  (Bash, Command Prompt) open in it if you have it. In PowerShell and Bash, several lines run as
+  one command, so Ctrl+C stops them all. Git Bash and WSL, or any shell without shell integration,
+  can't say when they're free, so each command for them opens a new terminal.
 - The **New terminal** button beside **New session** (Ctrl+Shift+T) opens a standalone terminal
   in the list of open sessions.
 - **Recent folders** are a hover away: in the ⌄ beside New session, **New agent in folder ›** and

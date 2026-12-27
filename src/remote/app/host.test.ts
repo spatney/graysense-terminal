@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { readSessionFile, saveSessionFile, tryAct } from '../../lib/api';
+import { readSessionFile, runCommand, saveSessionFile, tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
 import type { AppDto, BayDto, ItemDto, Settings, SubagentDto } from '../../lib/types';
 import { appSource } from './host';
@@ -8,7 +8,7 @@ import { browserBackend } from './client';
 import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
 
 const save = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/api', () => ({ tryAct: vi.fn(), readSessionFile: vi.fn(), saveSessionFile: vi.fn() }));
+vi.mock('../../lib/api', () => ({ tryAct: vi.fn(), readSessionFile: vi.fn(), runCommand: vi.fn(), saveSessionFile: vi.fn() }));
 vi.mock('../../lib/platform', () => ({ native: { invoke: save }, invoke: vi.fn() }));
 
 const app = { focused: 2, split: [], setup: null } as Partial<AppDto> as AppDto;
@@ -107,6 +107,15 @@ it('only reads and saves files for a shared session, never as a generic host wri
   useUi.setState({ bays: [{ ...chat, cwd: 'C:\\other' }] });
   await expect(send(write)).rejects.toThrow();
   expect(saveSessionFile).toHaveBeenCalledTimes(1);
+  off();
+});
+
+it('runs a command from a shared session, never in a private one', async () => {
+  const { send, off } = paired();
+  const run = (bay: number) => send({ kind: 'query', name: 'run_command', args: { bay, command: 'npm test', lang: 'powershell' } });
+  await run(2);
+  await expect(run(3)).rejects.toThrow();
+  expect(runCommand).toHaveBeenCalledExactlyOnceWith(2, 'npm test', 'powershell');
   off();
 });
 

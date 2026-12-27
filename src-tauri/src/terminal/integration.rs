@@ -5,6 +5,9 @@
 
 use super::Shell;
 
+/// Where a prompt ends: the shell waits for a command.
+pub const PROMPT_END: &str = "\x1b]133;B";
+
 /// Wraps PowerShell's `prompt` (once per shell). The exit code comes from `$?` and, for programs,
 /// `$LASTEXITCODE`; an empty line, or a command stopped with Ctrl+C, ends without one.
 const POWERSHELL: &str = r#"if (-not $global:__graysense) {

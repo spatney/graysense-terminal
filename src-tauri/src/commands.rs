@@ -328,6 +328,44 @@ pub fn terminal_spawn(core: State<'_, CoreState>, terminals: State<'_, Terminals
     Ok(info)
 }
 
+#[derive(Serialize)]
+pub struct Ran {
+    /// The terminal.
+    pub bay: BayId,
+    /// It's the session's own (in its drawer).
+    pub own: bool,
+}
+
+/// Run `command`, shown in session `bay` as `lang`: in a terminal its commands run in, if one is
+/// free and still in the session's folder, or else in a new one.
+#[tauri::command(async)]
+pub fn run_command(core: State<'_, CoreState>, terminals: State<'_, Terminals>, bay: BayId, command: String, lang: Option<String>) -> Result<Ran, String> {
+    let command = crate::terminal::runnable(&command)?;
+    let (folder, open, custom) = {
+        let c = core.0.lock();
+        (c.terminal_folder(bay)?, c.shells_for(bay), c.settings.shell.clone())
+    };
+    // Looking for shells, and at what's running in one, isn't for under the core's lock.
+    let shells = shells::available(custom.as_deref());
+    // Without a shell that reads it, it runs in the usual one.
+    let reads = lang.and_then(|lang| shells::reading(&shells, &lang));
+    let syntax = reads.map(|i| shells[i].syntax());
+    let free = open.into_iter().find(|(id, cwd)| crate::sessions::is_under(cwd, &folder) && terminals.run_if_free(&terminal_id(*id), &command, syntax));
+    let (ran, out) = {
+        let mut c = core.0.lock();
+        let id = match free {
+            Some((id, _)) => {
+                c.focus(id);
+                id
+            }
+            None => c.run_in_new_shell(bay, folder, reads.filter(|&i| i > 0).map(|i| shells[i].id.clone()), command),
+        };
+        (Ran { bay: id, own: c.shell_owner(id) == Some(bay) }, c.send_out())
+    };
+    out.wait();
+    Ok(ran)
+}
+
 /// What each path is: "file", "dir" or null (not there), for links in terminals.
 #[tauri::command(async)]
 pub fn path_kinds(paths: Vec<String>) -> Vec<Option<&'static str>> {

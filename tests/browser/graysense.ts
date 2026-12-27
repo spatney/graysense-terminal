@@ -40,6 +40,7 @@ function core({ full, answers, storage }: { full: UiUpdate; answers: Record<stri
         if (command === 'window_reveal') Object.assign(window, { revealed: true });
         if (command === 'terminal_spawn') screen = args.onEvent.id;
         if (command === 'terminal_write') typed.push(args.data);
+        if (command === 'run_command') callbacks.get(screen)?.({ index: printed++, message: { kind: 'entered' } });
         return answers[command] ?? null;
       },
     },

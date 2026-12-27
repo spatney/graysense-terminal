@@ -8,6 +8,12 @@ import { Icon } from './Icon';
 // The browser client shares the renderer, never the desktop IPC bridge.
 export const MarkdownActions = createContext<{ openLink: (url: string) => void; copyText: (text: string) => Promise<void> } | null>(null);
 
+/** Runs a command in the terminal of the session it's shown in. Null: there's none to run it in. */
+export const RunCommand = createContext<((command: string, lang?: string) => Promise<void>) | null>(null);
+
+/** What code blocks of commands are marked as (one in `console` has prompts and output in it). */
+const COMMANDS = /^(powershell|pwsh|ps1?|bash|sh|zsh|shell|cmd|bat|batch)$/i;
+
 const LANG_NAMES: Record<string, string> = {
   ts: 'TypeScript',
   tsx: 'TSX',
@@ -69,7 +75,19 @@ export function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: string; maxHeight?: number }) {
+export function RunButton({ command, lang }: { command: string; lang?: string }) {
+  const run = useContext(RunCommand);
+  if (!run) return null;
+  return (
+    // A double-click runs it once.
+    <button type="button" className="icon-btn sm" aria-label="Run in terminal" data-tip="Run in terminal" onClick={(e) => e.detail < 2 && void run(command, lang)}>
+      <Icon name="play" />
+    </button>
+  );
+}
+
+/** `command`: it can be run as it is, unlike a file that's shown. */
+export function CodeBlock({ code, lang, maxHeight, command }: { code: string; lang?: string; maxHeight?: number; command?: boolean }) {
   const growing = useContext(Growing);
   const ready = useHighlighter();
   const pre = useRef<HTMLPreElement>(null);
@@ -91,6 +109,7 @@ export function CodeBlock({ code, lang, maxHeight }: { code: string; lang?: stri
       <div className="codeblock-head">
         <span className="ellipsis">{lang ? (LANG_NAMES[lang.toLowerCase()] ?? lang) : 'Text'}</span>
         <span className="grow" />
+        {command && !growing && <RunButton command={code} lang={lang} />}
         <button type="button" className="icon-btn sm" aria-label="Wrap lines" aria-pressed={wrap} data-tip={wrap ? 'No wrap' : 'Wrap lines'} onClick={() => setWrap(!wrap)}>
           <Icon name="word-wrap" />
         </button>
@@ -119,7 +138,7 @@ const components: Components = {
   code: ({ className, children }) => {
     const text = String(children ?? '');
     const lang = /language-([\w+#-]+)/.exec(className ?? '')?.[1];
-    if (lang || text.includes('\n')) return <CodeBlock code={text.replace(/\n$/, '')} lang={lang} />;
+    if (lang || text.includes('\n')) return <CodeBlock code={text.replace(/\n$/, '')} lang={lang} command={!!lang && COMMANDS.test(lang)} />;
     return <code>{children}</code>;
   },
   table: ({ children }) => (

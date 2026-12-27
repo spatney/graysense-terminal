@@ -297,6 +297,22 @@ export async function toggleDrawer(bay: BayId) {
   else focusTerminal(id);
 }
 
+export const runCommand = (bay: BayId, command: string, lang: string | null) => invoke<{ bay: BayId; own: boolean }>('run_command', { bay, command, lang });
+
+/**
+ * Run a command shown in session `bay` (`lang`: what it's written for), and go to it: in the
+ * session's terminal, or in another one while that's in use.
+ */
+export async function runInTerminal(bay: BayId, command: string, lang?: string) {
+  // The session's first terminal starts at the size it's shown at, so the drawer opens before it.
+  const first = !ownedShell(useUi.getState().bays, bay);
+  if (first) setDrawer(bay, true);
+  const ran = await runCommand(bay, command, lang ?? null).catch((e) => void toast('error', String(e)));
+  if (ran?.own) setDrawer(bay, true);
+  else if (first) setDrawer(bay, false);
+  if (ran) focusTerminal(ran.bay);
+}
+
 /**
  * A session's own terminal becomes one of its own, in front. It shows as one of its own at once
  * (not for a moment as nothing, before the core says so), and goes back if the core can't.

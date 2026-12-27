@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, 
 import { duration, human, plural } from '../../lib/format';
 import type { AgentDto, ItemDto, NoticeItem, StatusDto } from '../../lib/types';
 import { Icon } from '../Icon';
-import { CopyButton, Markdown } from '../Markdown';
+import { CopyButton, Markdown, RunButton } from '../Markdown';
 import { ReadingHistory } from './scroll';
 import { SubagentCard, subagentState } from './SubagentCard';
 import { type Part, stepRow, type ToolRow, type Work } from './turns';
@@ -49,12 +49,14 @@ export function Stats({ added, removed }: { added?: number | null; removed?: num
   );
 }
 
-export function Well({ title, text, cmd }: { title?: string; text: string; cmd?: boolean }) {
+/** `lang`: a command, written for this shell. */
+export function Well({ title, text, cmd, lang }: { title?: string; text: string; cmd?: boolean; lang?: string }) {
   return (
     <div className="well">
       {title && (
         <div className="well-head">
           <span className="ellipsis grow">{title}</span>
+          {lang && <RunButton command={text} lang={lang} />}
           <CopyButton text={text} />
         </div>
       )}

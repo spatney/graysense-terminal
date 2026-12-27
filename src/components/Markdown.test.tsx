@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadHighlighter } from '../lib/highlight';
-import { Markdown, MarkdownActions } from './Markdown';
+import { CodeBlock, Markdown, MarkdownActions, RunCommand } from './Markdown';
 
 vi.mock('../lib/api', () => ({ openLink: vi.fn() }));
 
@@ -67,6 +67,33 @@ describe('an answer streaming in', () => {
     const { rerender } = render(<Markdown text={text} streaming />);
     rerender(<Markdown text={text} />);
     expect(screen.getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('https://example.org');
+  });
+});
+
+describe('running a command', () => {
+  const buttons = () => screen.queryAllByRole('button', { name: 'Run in terminal' });
+
+  it('runs a block of commands as written, once for a double-click', () => {
+    const run = vi.fn();
+    const text = '```PowerShell\ncd app   # or api\nnpm run dev\n```\n\n```console\n$ npm run dev\n```\n\n```json\n{}\n```\n\n```\nplain\n```';
+    const { rerender } = render(<RunCommand.Provider value={run}><Markdown text={text} /></RunCommand.Provider>);
+    expect(buttons()).toHaveLength(1);
+    fireEvent.click(buttons()[0], { detail: 1 });
+    fireEvent.click(buttons()[0], { detail: 2 });
+    expect(run.mock.calls).toEqual([['cd app   # or api\nnpm run dev', 'PowerShell']]);
+    // Where there's no terminal to run it in.
+    rerender(<Markdown text={text} />);
+    expect(buttons()).toEqual([]);
+  });
+
+  it('waits for the whole command, and leaves files alone', () => {
+    const show = (el: React.ReactElement) => <RunCommand.Provider value={vi.fn()}>{el}</RunCommand.Provider>;
+    const { rerender } = render(show(<Markdown text={'```sh\nrm -rf build'} streaming />));
+    expect(buttons()).toEqual([]);
+    rerender(show(<Markdown text={'```sh\nrm -rf build/tmp\n```'} />));
+    expect(buttons()).toHaveLength(1);
+    rerender(show(<CodeBlock code="Remove-Item $PSScriptRoot\tmp" lang="powershell" />));
+    expect(buttons()).toEqual([]);
   });
 });
 

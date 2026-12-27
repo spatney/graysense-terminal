@@ -107,7 +107,7 @@ function ToolDetail({ tool, cwd }: { tool: ToolDto; cwd: string | null }) {
   const blocks: React.ReactNode[] = [];
   switch (tool.family) {
     case 'shell':
-      if (a.command) blocks.push(<Well key="cmd" title={a.description && a.description !== tool.label ? a.description : 'Command'} text={String(a.command)} cmd />);
+      if (a.command) blocks.push(<Well key="cmd" title={a.description && a.description !== tool.label ? a.description : 'Command'} text={String(a.command)} cmd lang={tool.name} />);
       if (output) blocks.push(<Well key="out" title="Output" text={output} />);
       break;
     case 'edit':

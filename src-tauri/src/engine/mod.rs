@@ -65,6 +65,8 @@ pub struct ShellBay {
     pub command: Option<ShellCommand>,
     /// The session it belongs to: it shows under that session and closes with it. None: a terminal of its own.
     pub owner: Option<BayId>,
+    /// The session it was opened to run commands from, when it isn't that session's own: more can run in it.
+    pub runs_for: Option<BayId>,
 }
 
 pub struct Bay {
@@ -1047,12 +1049,31 @@ impl Core {
         let (front, zoomed) = (self.focused, self.maximized);
         let copy_branch = crate::worktree::detect(&cwd).map(|w| w.branch);
         let private = matches!(command, Some(ShellCommand::CopilotLogin)) || owner.is_some_and(|id| self.agent(id).is_some_and(|v| v.incognito));
-        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, private, copy_branch, shell, title: None, command, owner }) });
+        self.push_bay(Bay { id, kind: BayKind::Shell(ShellBay { cwd, private, copy_branch, shell, title: None, command, owner, runs_for: None }) });
         if owner.is_some() {
             self.focused = front;
             self.maximized = zoomed;
         }
         id
+    }
+
+    /// A new terminal running `command`, shown in session `bay`: the session's own if it has none
+    /// and the usual shell will do (`shell`: None), otherwise a terminal of its own, in front.
+    pub fn run_in_new_shell(&mut self, bay: BayId, cwd: PathBuf, shell: Option<String>, command: String) -> BayId {
+        let own = shell.is_none() && self.owned_shell(bay).is_none();
+        let id = self.new_shell(cwd, shell, Some(ShellCommand::Type(command)), own.then_some(bay));
+        let private = self.agent(bay).is_some_and(|v| v.incognito);
+        if !own && let Some(BayKind::Shell(s)) = self.bays.iter_mut().find(|b| b.id == id).map(|b| &mut b.kind) {
+            s.runs_for = Some(bay);
+            s.private = private;
+        }
+        id
+    }
+
+    /// The terminals session `bay`'s commands run in, its own first, each with its folder.
+    pub fn shells_for(&self, bay: BayId) -> Vec<(BayId, PathBuf)> {
+        let others = self.bays.iter().filter(|b| matches!(&b.kind, BayKind::Shell(s) if s.runs_for == Some(bay))).map(|b| b.id);
+        self.owned_shell(bay).into_iter().chain(others).filter_map(|id| Some((id, self.shell_bay(id)?.0))).collect()
     }
 
     /// The terminal session `owner` has of its own, if any.
@@ -1061,7 +1082,7 @@ impl Core {
     }
 
     /// The session terminal `id` belongs to, if it's one's own.
-    fn shell_owner(&self, id: BayId) -> Option<BayId> {
+    pub fn shell_owner(&self, id: BayId) -> Option<BayId> {
         self.bays.iter().find(|b| b.id == id).and_then(|b| match &b.kind {
             BayKind::Shell(s) => s.owner,
             BayKind::Agent(_) => None,

@@ -45,6 +45,54 @@ impl Shell {
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(program);
         Some(Shell { id: "custom".into(), name, program: path, args: rest.split_whitespace().map(str::to_owned).collect(), env: Vec::new() })
     }
+
+    pub fn syntax(&self) -> Syntax {
+        let program = self.program.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase());
+        match program.as_deref() {
+            Some("pwsh" | "powershell") => Syntax::PowerShell,
+            Some("bash" | "sh" | "zsh" | "wsl") => Syntax::Posix,
+            Some("cmd") => Syntax::Cmd,
+            _ => Syntax::Other,
+        }
+    }
+}
+
+/// The commands a shell understands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Syntax {
+    PowerShell,
+    Posix,
+    Cmd,
+    Other,
+}
+
+impl Syntax {
+    /// What a code block in `lang` is written for, unless any shell will do.
+    fn of(lang: &str) -> Option<Self> {
+        match lang.to_ascii_lowercase().as_str() {
+            "powershell" | "pwsh" | "ps1" | "ps" => Some(Self::PowerShell),
+            "bash" | "sh" | "zsh" => Some(Self::Posix),
+            "cmd" | "bat" | "batch" => Some(Self::Cmd),
+            _ => None,
+        }
+    }
+
+    /// The keys that run `command`. PowerShell and POSIX shells get several lines as one block,
+    /// which starts once all of it is in: Ctrl+C then stops the lot, a question isn't answered
+    /// with the next line, and `else` can have a line of its own. (`if`, not `. { }`, which would
+    /// hide how the block ended.) Command Prompt fills in a block's `%VARIABLES%` before running
+    /// any of it, so there each line runs as it's entered.
+    pub fn typed(self, command: &str) -> String {
+        // A line break in the text isn't Enter to PowerShell (it adds a line above), and Tab completes.
+        let command = command.trim().replace('\t', "    ");
+        let lines: Vec<&str> = command.lines().collect();
+        let body = lines.join("\r");
+        match self {
+            Self::PowerShell if lines.len() > 1 => format!("if ($true) {{\r{body}\r}}\r"),
+            Self::Posix if lines.len() > 1 => format!("{{\r{body}\r}}\r"),
+            _ => format!("{body}\r"),
+        }
+    }
 }
 
 /// The shells on this computer, the default first. A shell chosen in Settings leads: one of the
@@ -66,6 +114,12 @@ pub fn available(custom: Option<&str>) -> Vec<Shell> {
 pub fn resolve(id: Option<&str>, custom: Option<&str>) -> Option<Shell> {
     let shells = available(custom);
     id.and_then(|id| shells.iter().find(|s| s.id == id).cloned()).or_else(|| shells.into_iter().next())
+}
+
+/// Which of `shells` a code block in `lang` is for: the first that reads it. None: any will do, or none does.
+pub fn reading(shells: &[Shell], lang: &str) -> Option<usize> {
+    let syntax = Syntax::of(lang)?;
+    shells.iter().position(|s| s.syntax() == syntax)
 }
 
 /// A tab title from the one a shell set. Shells often title themselves with their own program's
@@ -172,6 +226,25 @@ mod tests {
         let Some(first) = shells.first() else { return };
         assert_eq!(resolve(Some("no-such-shell"), None).as_ref(), Some(first));
         assert_eq!(resolve(None, None).as_ref(), Some(first));
+    }
+
+    #[test]
+    fn a_code_block_goes_to_the_first_shell_that_reads_it() {
+        let shell = |program: &str| Shell::new(program, program, format!("{program}.exe").into(), &[]);
+        let usual = [shell("pwsh"), shell("powershell"), shell("cmd"), shell("bash")];
+        assert_eq!(["PowerShell", "bat", "sh", "shell"].map(|lang| reading(&usual, lang)), [Some(0), Some(2), Some(3), None]);
+        // Bash chosen in Settings, or not installed.
+        let bash_first = [shell("bash"), shell("pwsh")];
+        assert_eq!(["powershell", "bash", "cmd"].map(|lang| reading(&bash_first, lang)), [Some(1), Some(0), None]);
+        assert_eq!(reading(&usual[..3], "bash"), None);
+    }
+
+    #[test]
+    fn several_lines_are_typed_as_a_block_where_the_shell_has_one() {
+        let command = "\nmake\r\n\ttest\n";
+        assert_eq!(Syntax::Posix.typed(command), "{\rmake\r    test\r}\r");
+        assert_eq!(Syntax::Cmd.typed(command), "make\r    test\r");
+        assert_eq!(Syntax::PowerShell.typed("make\n"), "make\r");
     }
 
     #[test]

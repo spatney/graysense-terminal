@@ -1,6 +1,6 @@
 import {
   applyWorktreeSetup, cleanupWorktree, completePath, listDir, pickFiles, pickFolder, pickSave,
-  readImage, readSessionFile, readText, savePastedImage, saveSessionFile, search, tryAct, worktreeDetails, worktreeList, worktreeReview, worktreeSetup,
+  readImage, readSessionFile, readText, runCommand, savePastedImage, saveSessionFile, search, tryAct, worktreeDetails, worktreeList, worktreeReview, worktreeSetup,
 } from '../../lib/api';
 import { inFolder } from '../../lib/format';
 import { invoke, native } from '../../lib/platform';
@@ -259,6 +259,7 @@ async function query({ name, args }: Extract<AppCall, { kind: 'query' }>, hidden
     case 'worktree_apply_setup':
       if (!Array.isArray(args.configs) || !args.configs.every((x) => typeof x === 'string')) throw new Error(unavailable);
       return applyWorktreeSetup(publicBay(Number(args.bay)).id, path(), args.configs, str('command'));
+    case 'run_command': return runCommand(publicBay(Number(args.bay)).id, str('command'), args.lang == null ? null : str('lang'));
     default: throw new Error(localOnly);
   }
 }

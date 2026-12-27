@@ -6,7 +6,7 @@
 //! the shell to end, then says so after its last output. The UI pauses the output while xterm.js
 //! is behind (a command printing a flood): the reader stops reading, the PTY's buffer fills and
 //! the command waits, as in any terminal. A terminal can open with a command to run: it's typed
-//! once the shell has drawn its prompt.
+//! once the shell has drawn its prompt. One waiting at an empty prompt can be given more.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -26,7 +26,7 @@ pub mod integration;
 pub mod shells;
 mod utf8;
 
-pub use shells::Shell;
+pub use shells::{Shell, Syntax};
 
 const READ_CHUNK: usize = 64 * 1024;
 /// The most one output event carries when output queues up faster than it's sent.
@@ -43,6 +43,8 @@ const PROMPT_WAIT: Duration = Duration::from_secs(5);
 pub enum TerminalEvent {
     /// What the shell printed, escapes and all.
     Output { data: String },
+    /// A command was entered here, not in the UI.
+    Entered,
     /// The shell ended, after its last output.
     Exit { code: Option<u32> },
 }
@@ -134,6 +136,8 @@ impl Terminals {
             master: Mutex::new(Some(pair.master)),
             killer: Mutex::new(child.clone_killer()),
             pid,
+            syntax: launch.shell.syntax(),
+            at_prompt: AtomicBool::new(false),
             exited: AtomicBool::new(false),
             flow: Flow::default(),
             outlet: Mutex::new(Outlet { events, ended: false }),
@@ -174,6 +178,10 @@ impl Terminals {
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
         let session = self.get(id)?;
+        // xterm.js also says when the terminal gets or loses the keyboard: that isn't typing.
+        if !data.replace("\x1b[I", "").replace("\x1b[O", "").is_empty() {
+            session.at_prompt.store(false, Ordering::Release);
+        }
         let input = session.input.lock().unwrap();
         match input.as_ref() {
             Some(input) if input.send(data.as_bytes().to_vec()).is_ok() => Ok(()),
@@ -215,14 +223,26 @@ impl Terminals {
         if shells.is_empty() {
             return 0;
         }
-        let mut sys = System::new();
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-        let processes: Vec<Running> = sys
-            .processes()
-            .iter()
-            .map(|(pid, p)| Running { pid: pid.as_u32(), parent: p.parent().map(|p| p.as_u32()), started: p.start_time(), name: p.name().to_string_lossy().to_ascii_lowercase() })
-            .collect();
+        let processes = processes();
         shells.into_iter().filter(|&shell| runs_something(&processes, shell)).count()
+    }
+
+    /// Run `command` in terminal `id` if its shell is free for it: it reads `syntax` and waits at
+    /// an empty prompt, with nothing it started still running. False: it was left alone. Typed
+    /// anywhere else, a command could answer a question, or go to an editor or another computer.
+    /// Only shells that mark their prompts (shell integration) can be told to be free.
+    pub fn run_if_free(&self, id: &str, command: &str, syntax: Option<Syntax>) -> bool {
+        let Ok(session) = self.get(id) else { return false };
+        let free = syntax.is_none_or(|s| s == session.syntax)
+            && session.at_prompt.load(Ordering::Acquire)
+            && session.pid.is_some_and(|pid| !runs_something(&processes(), pid))
+            // Taken last, so a prompt gets one command.
+            && session.at_prompt.swap(false, Ordering::AcqRel);
+        if free {
+            session.emit(TerminalEvent::Entered);
+            session.type_in(command);
+        }
+        free
     }
 
     fn get(&self, id: &str) -> Result<Arc<Session>, String> {
@@ -232,12 +252,36 @@ impl Terminals {
 
 const ENDED: &str = "That terminal has ended.";
 
+/// `command` as it can be typed. One with characters that don't show is refused: it could do
+/// something else than it seems to.
+pub fn runnable(command: &str) -> Result<String, String> {
+    let command = command.replace("\r\n", "\n");
+    // Control characters (a carriage return alone is Enter), and what reorders the text around it.
+    let hidden = |c: char| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if command.chars().any(hidden) {
+        return Err("This has hidden characters, so it could do something other than what it shows. Copy it to check it first.".into());
+    }
+    match command.trim() {
+        "" => Err("There's no command to run.".into()),
+        command => Ok(command.to_owned()),
+    }
+}
+
 struct Running {
     pid: u32,
     parent: Option<u32>,
     /// In seconds since the epoch.
     started: u64,
     name: String,
+}
+
+fn processes() -> Vec<Running> {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.processes()
+        .iter()
+        .map(|(pid, p)| Running { pid: pid.as_u32(), parent: p.parent().map(|p| p.as_u32()), started: p.start_time(), name: p.name().to_string_lossy().to_ascii_lowercase() })
+        .collect()
 }
 
 /// The shell `pid` has started something that's still running.
@@ -288,6 +332,9 @@ struct Session {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     pid: Option<u32>,
+    syntax: Syntax,
+    /// The shell marked a prompt (shell integration), and nothing has been typed since.
+    at_prompt: AtomicBool,
     exited: AtomicBool,
     flow: Flow,
     outlet: Mutex<Outlet>,
@@ -318,7 +365,7 @@ impl Session {
     /// Type `command` and Enter, as if at the keyboard.
     fn type_in(&self, command: &str) {
         if let Some(input) = self.input.lock().unwrap().as_ref() {
-            let _ = input.send(format!("{command}\r").into_bytes());
+            let _ = input.send(self.syntax.typed(command).into_bytes());
         }
     }
 
@@ -402,6 +449,8 @@ fn read_output(mut reader: Box<dyn Read + Send>, chunks: mpsc::Sender<Vec<u8>>, 
 fn send_output(session: &Session, received: mpsc::Receiver<Vec<u8>>, drained: mpsc::Sender<()>, mut command: Option<String>) {
     let mut text = utf8::Utf8Stream::default();
     let mut heard = false;
+    // The first prompt goes to the command it opens with, which may be typed before that prompt comes.
+    let mut taken = usize::from(command.is_some());
     loop {
         let mut bytes = if command.is_some() {
             match received.recv_timeout(if heard { PROMPT_QUIET } else { PROMPT_WAIT }) {
@@ -428,8 +477,12 @@ fn send_output(session: &Session, received: mpsc::Receiver<Vec<u8>>, drained: mp
             }
         }
         let data = text.decode(&bytes);
+        let prompts = data.matches(integration::PROMPT_END).count();
         if !data.is_empty() {
             session.emit(TerminalEvent::Output { data });
+        }
+        if prompts > 0 {
+            session.at_prompt.store(prompts > std::mem::take(&mut taken), Ordering::Release);
         }
     }
     let data = text.finish();
@@ -456,15 +509,13 @@ mod tests {
     use std::time::Instant;
     use tauri::ipc::InvokeResponseBody;
 
-    /// The output of `launch` until it has printed `wanted` (or 30 seconds), answering ConPTY's
-    /// cursor query as xterm.js does. Once it has printed `reply`'s first text, its second is typed.
-    fn run(launch: Launch, reply: Option<(&str, &str)>, wanted: &str) -> String {
+    /// `launch`'s terminal and what it prints, answering ConPTY's cursor query as xterm.js does.
+    fn open(launch: Launch) -> (Terminals, Arc<Mutex<String>>) {
         let printed = Arc::new(Mutex::new(String::new()));
         let heard = printed.clone();
         let terminals = Terminals::default();
         let screen = terminals.clone();
-        let id = launch.id.clone();
-        let reply_to = id.clone();
+        let reply_to = launch.id.clone();
         let events = Channel::new(move |body| {
             let text = match body {
                 InvokeResponseBody::Json(json) => json,
@@ -477,17 +528,33 @@ mod tests {
             Ok(())
         });
         terminals.spawn(launch, events).unwrap();
+        (terminals, printed)
+    }
+
+    /// Whether `done` within 30 seconds.
+    fn until(done: impl Fn() -> bool) -> bool {
         let started = Instant::now();
-        let until = |text: &str| {
-            while !printed.lock().unwrap().contains(text) && started.elapsed() < Duration::from_secs(30) {
-                std::thread::sleep(Duration::from_millis(50));
+
+        while started.elapsed() < Duration::from_secs(30) {
+            if done() {
+                return true;
             }
-        };
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    /// The output of `launch` until it has printed `wanted`. Once it has printed `reply`'s first
+    /// text, its second is typed.
+    fn run(launch: Launch, reply: Option<(&str, &str)>, wanted: &str) -> String {
+        let id = launch.id.clone();
+        let (terminals, printed) = open(launch);
+        let says = |text: &str| until(|| printed.lock().unwrap().contains(text));
         if let Some((seen, keys)) = reply {
-            until(seen);
+            says(seen);
             terminals.write(&id, keys).unwrap();
         }
-        until(wanted);
+        says(wanted);
         terminals.kill(&id);
         let out = printed.lock().unwrap().clone();
         out
@@ -523,6 +590,54 @@ mod tests {
         let launch = Launch { id: "run".into(), cwd: std::env::temp_dir(), shell, cols: 120, rows: 30, command: Some("echo graysense-%OS%".into()) };
         let out = run(launch, None, "graysense-Windows_NT");
         assert!(out.contains("graysense-Windows_NT"), "the command didn't run: {out}");
+    }
+
+    #[test]
+    fn several_lines_run_in_order_as_one_command() {
+        // The lines typed show $env:OS; only running them prints what it stands for.
+        let out = run(powershell("echo one-$env:OS\nif ($false) { }\nelse { echo two-$env:OS }\ncmd /c exit 3"), None, "133;D;3");
+        let at = |text: &str| out.find(text).unwrap_or_else(|| panic!("no {text}: {out}"));
+        assert!(at("one-Windows_NT") < at("two-Windows_NT") && at("two-Windows_NT") < at("133;D"), "{out}");
+    }
+
+    #[test]
+    fn a_command_goes_only_to_a_shell_at_an_empty_prompt() {
+        let (terminals, printed) = open(Launch { command: None, ..powershell("") });
+        let run = |command: &str| terminals.run_if_free("ps", command, Some(Syntax::PowerShell));
+        let says = |text: &str| until(|| printed.lock().unwrap().contains(text));
+        let at_prompt = || terminals.get("ps").unwrap().at_prompt.load(Ordering::Acquire);
+        assert!(until(|| run("echo ran-$env:OS")), "it's never free");
+        assert!(!run("echo no"), "it has a command");
+        assert!(says("ran-Windows_NT") && until(at_prompt));
+        assert!(says(r#"{"kind":"entered"}"#), "the UI isn't told");
+        assert!(!terminals.run_if_free("ps", "echo no", Some(Syntax::Posix)), "it doesn't read that");
+        // The keyboard going to a button isn't typing.
+        terminals.write("ps", "\x1b[O").unwrap();
+        // What it runs has a prompt too, as a shell on another computer would.
+        assert!(run(r#"cmd /c "echo $([char]27)]133;B$([char]7) & ping -n 60 127.0.0.1 >nul""#));
+        assert!(until(at_prompt) && !run("echo no"), "that isn't its own prompt");
+        terminals.write("ps", "\x03").unwrap();
+        assert!(until(|| run("echo again-$env:OS")) && says("again-Windows_NT") && until(at_prompt));
+        terminals.write("ps", "x").unwrap();
+        assert!(!run("echo no"), "something is typed there");
+        terminals.kill("ps");
+    }
+
+    #[test]
+    fn a_terminal_opened_with_a_command_is_free_only_after_it() {
+        let (terminals, printed) = open(powershell("Start-Sleep 3; echo done-$env:OS"));
+        assert!(until(|| terminals.run_if_free("ps", "echo next-$env:OS", None)));
+        assert!(printed.lock().unwrap().contains("done-Windows_NT"), "it was still running");
+        terminals.kill("ps");
+    }
+
+    #[test]
+    fn a_command_that_hides_something_is_refused() {
+        assert_eq!(runnable("\r\nnpm ci\r\n\tnpm test\n").as_deref(), Ok("npm ci\n\tnpm test"));
+        // Enter within what reads as a comment, an escape code, and text that reads backwards.
+        for command in ["echo hi # ok\rdel x", "echo \u{1b}[2J", "echo \u{202e}txt.exe", " \n"] {
+            assert!(runnable(command).is_err(), "{command:?}");
+        }
     }
 
     #[test]

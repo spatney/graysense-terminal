@@ -943,7 +943,8 @@ export interface TerminalInfo {
   windowsBuild: number | null;
 }
 
-export type TerminalEvent = { kind: 'output'; data: string } | { kind: 'exit'; code: number | null };
+/** `entered`: a command was entered by the core (Run in terminal), not typed here. */
+export type TerminalEvent = { kind: 'output'; data: string } | { kind: 'entered' } | { kind: 'exit'; code: number | null };
 
 /** An answer to a prompt in a transcript (Rust `Reply`). */
 export type Reply =

@@ -128,6 +128,7 @@ fn main() {
             commands::read_image,
             commands::terminal_shells,
             commands::terminal_spawn,
+            commands::run_command,
             commands::path_kinds,
             commands::terminal_write,
             commands::terminal_resize,

@@ -176,10 +176,12 @@ class Session {
     this.onCommand({ text, output: this.printed(m), exit });
   }
 
-  /** What was typed for a command (its first line). */
+  /** What was typed for a command: its first line, or of several run as a block (see `typed` in shells.rs), the first in it. */
   private typed(m: CommandMark): string {
     if (!m.input || m.input.line < 0) return '';
-    return this.term.buffer.active.getLine(m.input.line)?.translateToString(true, m.col ?? 0).trim() ?? '';
+    const line = (y: number, from: number) => this.term.buffer.active.getLine(y)?.translateToString(true, from).trim() ?? '';
+    const first = line(m.input.line, m.col ?? 0);
+    return first === 'if ($true) {' ? `${line(m.input.line + 1, 0).replace(/^>+ /, '')} …` : first;
   }
 
   /** What a command printed (wrapped lines joined), at most `max` lines from its end. */
@@ -259,10 +261,15 @@ class Session {
       return;
     }
     this.fitNow();
+    // In development React puts each terminal up twice. The one it takes down at once mustn't
+    // start a shell: that would use up the command the terminal opens with.
+    await Promise.resolve();
+    if (gen !== this.generation || this.disposed) return;
     const channel = new native.Channel<TerminalEvent>();
     channel.onmessage = (ev) => {
       if (gen !== this.generation || this.disposed) return;
       if (ev.kind === 'output') this.output(ev.data);
+      else if (ev.kind === 'entered') this.onEnter();
       else {
         this.unregister?.();
         this.generation++;

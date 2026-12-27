@@ -1,10 +1,11 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, setAutoApprove, setProjectLearning, toggleDrawer, worktreeReview } from '../../lib/api';
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { act, captureNote, closeBay, closePane, learnsIn, maximizeBay, revealMission, runInTerminal, setAutoApprove, setProjectLearning, toggleDrawer, worktreeReview } from '../../lib/api';
 import { statusClass } from '../../lib/bays';
 import { inFolder, plural } from '../../lib/format';
 import { dockOf, openOverlay, openSubagent, setDock, toast, useUi } from '../../lib/store';
 import type { BayDto, ItemDto, SubagentDto } from '../../lib/types';
 import { agentFolderItems } from '../folders';
+import { RunCommand } from '../Markdown';
 import { besideItem, type PaneMode, paneItems } from '../panes';
 import { Icon, type MenuItem, showMenu } from '../ui';
 import { InBay } from './bay';
@@ -298,6 +299,16 @@ function CompareBar({ bay }: { bay: BayDto }) {
   );
 }
 
+/** What's shown in a session: which one that is, and how commands in it run. */
+function InSession({ bay, children }: { bay: number; children: ReactNode }) {
+  const run = useCallback((command: string, lang?: string) => runInTerminal(bay, command, lang), [bay]);
+  return (
+    <InBay.Provider value={bay}>
+      <RunCommand.Provider value={run}>{children}</RunCommand.Provider>
+    </InBay.Provider>
+  );
+}
+
 export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visible: boolean; pane?: PaneMode }) {
   const items = useUi((s) => s.transcripts[bay.id]) ?? EMPTY;
   const sending = useUi((s) => s.sending[bay.id]);
@@ -320,7 +331,7 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
   const startingBlank = agent.status.kind === 'booting' && !agent.resumable && !agent.turns && !agent.sentHistory.length;
   const empty = items.length === 0 && !sending && !agent.handoff && (!agent.status.busy || startingBlank);
   return (
-    <InBay.Provider value={bay.id}>
+    <InSession bay={bay.id}>
       <SessionHead bay={bay} pane={pane} />
       {agent.worktree && !agent.worktree.pending && !agent.worktree.busy && (
         <Suspense fallback={null}>
@@ -346,6 +357,6 @@ export function AgentBay({ bay, visible, pane = 'single' }: { bay: BayDto; visib
         )}
       </div>
       {agent.rewind && <RewindDialog key={agent.rewind.requestId} bay={bay} rewind={agent.rewind} />}
-    </InBay.Provider>
+    </InSession>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { going, terminal } from './fixtures';
+import { going, said, terminal, user } from './fixtures';
 import { type Graysense, open } from './graysense';
 
 // What a shell with shell integration prints around its prompt.
@@ -38,6 +38,22 @@ describe('a command that fails', () => {
     await g.print(`${PROMPT}npm run build\r\nerror TS2304\r\n${mark('D;2')}${PROMPT}`);
     await fix(g).click();
     await expect.poll(() => g.page.locator('.composer textarea').inputValue()).toMatch(/^`npm run build` failed in C:\\code\\shop \(exit code 2\)[^]+error TS2304/);
+  });
+
+  it('gives way to a command run from the conversation', async () => {
+    const g = await open({
+      bays: [going(1), { ...terminal(2), owner: 1 }], answers: { ...shell, run_command: { bay: 2, own: true } },
+      transcripts: { 1: [user('How do I start it?'), said('```powershell\nnpm run dev\n```')] },
+    });
+    await g.page.getByRole('button', { name: 'Terminal', exact: true }).click();
+    await g.page.locator('.drawer-head').getByText('PowerShell').waitFor();
+    await g.print(`${PROMPT}npm run build\r\nerror TS2304\r\n${mark('D;2')}${PROMPT}`);
+    await fix(g).waitFor();
+    await g.page.getByRole('button', { name: 'Run in terminal' }).click();
+    await expect.poll(() => fix(g).count()).toBe(0);
+    await g.print(`npm run dev\r\nready\r\n`);
+    await g.still();
+    expect(await g.page.locator('.term-exited').count()).toBe(0);
   });
 });
 
