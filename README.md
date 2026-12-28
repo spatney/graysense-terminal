@@ -12,8 +12,7 @@ later, and let Copilot set everything up for you.
 Download **Graysense-win-Setup.exe** from the [latest release](https://github.com/spatney/graysense-terminal/releases/latest)
 and run it. It installs for your account (no admin rights), adds a Start menu shortcut and opens.
 The installer and app are code-signed. Installed copies update themselves: new versions download
-in the background and install when you restart or close Graysense (the repository is private, so
-updates sign in with your GitHub CLI login, `gh auth login`).
+in the background and install when you restart or close Graysense.
 
 Needs Windows 10 or 11 (x64) and a GitHub account with Copilot. Graysense includes the Copilot
 runtime and CLI. It uses your existing Copilot sign-in if available. Otherwise choose **Sign in**
@@ -22,7 +21,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 
 ## Highlights
 
-**Pick up where you left off**
+### Pick up where you left off
 - [**Next up**](docs/images/next-up.png) on the start screen and in **Ctrl+K** brings together questions and approvals,
   missions ready to review, memory suggestions, unsent drafts and sessions with a next step.
   Choose **Next up** in search or type `!` to filter the full list. Opening an item never sends
@@ -33,7 +32,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - **Resume** opens the session with your draft intact. **Continue** puts the proposed next
   step above your draft. **Clear next step** takes it out of the queue but keeps the summary.
 
-**Copilot agents, Claude-style**
+### Copilot agents, Claude-style
 - A centered conversation with streaming markdown answers (highlighted, copyable code; tables;
   task lists). Copilot's task summary appears as a formatted reply below the work log. While the
   agent works, a live **work log** shows every step — commands with their
@@ -130,7 +129,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   Editing is for existing UTF-8 text files up to 1 MB. Larger files show a read-only
   preview of the first 256 KB. Files with mixed line endings stay read-only.
 
-**Notes: a bucket for context you'll need later**
+### Notes: a bucket for context you'll need later
 - Save what happened — *"When Charles asked for the Rayfin logo, I sent him the dark version"* —
   with the files and links that go with it. Capture from anywhere with **Ctrl+Shift+S**, the
   bookmark on any message, or by dropping files on Memory › Notes. Graysense keeps a copy of each
@@ -143,7 +142,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   Rarely useful notes collect in one place to clean up in a click; deleted notes wait in the
   trash for 30 days.
 
-**Memory you can see and control**
+### Memory you can see and control
 - Agents learn your preferences and each project's conventions in the background (a cheap model
   reads finished conversations); new agents start with what's relevant. Review suggestions,
   edit, pin or delete anything, see where each memory came from, export or import it, and turn
@@ -175,7 +174,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   when the project is picked. Agents there still get your memories, and Settings › Memory lists the
   projects it doesn't learn from.
 
-**Sync to GitHub**
+### Sync to GitHub
 - Keep your **memories, notes (with their files), missions and a few preferences** in a **private
   GitHub repository**, so they survive a reinstall and follow you between PCs. **Settings > Sync**
   makes the repository for you (with the [GitHub CLI](https://cli.github.com): `gh auth login`) or
@@ -201,7 +200,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   the PC, files a note names on another PC (never given to an agent), and settings outside the
   short list above are never trusted.
 
-**Sessions**
+### Sessions
 - **One sidebar** for everything: **New session** (its ⌄ has the other ways to start), **Search**
   (Ctrl+K), the Missions, Memory and Customize pages, what needs you, and your sessions:
   the ones open (sessions and terminals, with what each is doing), pinned ones, then Today /
@@ -237,7 +236,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   tools: find, its terminal, and a panel with its **files** (open the folder in VS Code from there),
   the **changes** it made, and any canvases or apps.
 
-**Separate copies (Git worktrees)**
+### Separate copies (Git worktrees)
 - Choose a Git project, then choose **In the project folder** to edit your files directly or
   **In a separate copy** to try changes first. Graysense recommends a copy when another agent is
   editing the same files. You can also start one from the ⌄ beside New session or a mission.
@@ -261,7 +260,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   activity, and clean up unused copies. **Find project** looks in another project's worktrees.
   Cleanup rechecks that the copy is unused and has no outstanding commits, edits or ignored files.
 
-**Side by side, and terminals**
+### Side by side, and terminals
 - One session at a time, the way a chat app shows one conversation. To see more, **Ctrl+click**
   one in the sidebar (or choose **Open to the side**, or drag it onto the session you're in): up to
   four show side by side, arranged automatically, in columns or in rows (Ctrl+Shift+L).
@@ -299,7 +298,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   the end of its output and the folder. Right-click to send a selection, or the last command and its
   output, to an agent. Ctrl+click a file (`src\app.ts:12`) to open it in VS Code at that line.
 
-**Mission board**
+### Mission board
 - Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto a session in
   the sidebar to delegate it. Missions follow their agent: in progress → ready for review → done.
   Agents can add missions too.
@@ -307,7 +306,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   Drag a card to another column to move it along (or use its menu); Done shows the latest few. In a
   window too narrow for four columns, it's a list by status.
 
-**Canvases, MCP Apps, MCP servers and plugins**
+### Canvases, MCP Apps, MCP servers and plugins
 - Reports, sortable tables and dashboards are optional: use **Open report**, **Open table** or
   **Open dashboard** under the reply to view one alongside the conversation. **Hide panel** takes
   you back to chat without removing it.
@@ -320,14 +319,14 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   marketplaces, browse and install), saved **prompts**, and the **custom agents and skills** the
   session in front can use.
 
-**Ask agents to set things up**
+### Ask agents to set things up
 - Everything you can configure, agents can configure for you: *"switch to the light theme"*,
   *"make new sessions go in D:\Work"*, *"add the GitHub MCP server"*. Appearance changes apply
   right away; anything else shows the exact change and asks first.
 - Or do it yourself in **Settings** (Ctrl+, or the gear beside your account): Appearance, Agents, Terminal,
   Memory, Sync, Updates & about and Advanced, one at a time, with a search across all of them.
 
-**Look and feel**
+### Look and feel
 - **System** (the default) follows your device’s light or dark appearance as it changes.
   Choose **Graphite** for a near-black workspace with cyan controls, or **Paper** for light
   surfaces and indigo accents. The title bar, conversations, code and terminal follow your
