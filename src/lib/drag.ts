@@ -21,6 +21,8 @@ export interface MissionDrag {
 export interface MissionSpot {
   status: MissionStatus;
   before: number | null;
+  /** The group of it that's under the pointer, if it has any: it would be in that one, or at its end. */
+  group?: string;
 }
 
 /** Where a dragged mission can land: on a bay (it goes to that session), or elsewhere on the board. */
@@ -47,9 +49,9 @@ export function bayAt(x: number, y: number): BayId | null {
 
 /**
  * Where a mission lands at a screen point: a bay (as `bayAt`), or a place on the missions board
- * (columns mark themselves with `data-msn-col`, their status, and cards with `data-msn-card`, their
- * id). Null where it would stay as it is. What's done is in the order it was, so a mission has no
- * place of its own there.
+ * (columns mark themselves with `data-msn-col`, their status, groups in them with `data-msn-group`,
+ * their key, and cards with `data-msn-card`, their id). Null where it would stay as it is. What's done
+ * is in the order it was, so a mission has no place of its own there.
  */
 export function missionDropAt(x: number, y: number, m: Pick<MissionDto, 'id' | 'status'>): MissionDrop | null {
   const el = document.elementFromPoint(x, y);
@@ -59,14 +61,17 @@ export function missionDropAt(x: number, y: number, m: Pick<MissionDto, 'id' | '
   const status = col?.dataset.msnCol as MissionStatus | undefined;
   if (!col || !status) return null;
   if (status === 'done') return m.status === 'done' ? null : { status, before: null };
-  const cards = Array.from(col.querySelectorAll<HTMLElement>('[data-msn-card]'));
+  const list = el?.closest<HTMLElement>('[data-msn-group]');
+  if (!list && col.querySelector('[data-msn-group]')) return m.status === status ? null : { status, before: null };
+  const group = list ? { group: list.dataset.msnGroup } : {};
+  const cards = Array.from((list ?? col).querySelectorAll<HTMLElement>('[data-msn-card]'));
   const own = cards.findIndex((c) => Number(c.dataset.msnCard) === m.id);
-  const next = cards.findIndex((c, i) => {
-    const r = c.getBoundingClientRect();
-    return i !== own && y < r.top + r.height / 2;
-  });
+  const at = cards.map((c) => c.getBoundingClientRect());
+  // Side by side, they go line by line.
+  const across = at.some((r, i) => i > 0 && r.left > at[i - 1].left);
+  const next = at.findIndex((r, i) => i !== own && (across ? y < r.top || (y < r.bottom && x < r.left + r.width / 2) : y < r.top + r.height / 2));
   if (own >= 0 && (next < 0 ? own === cards.length - 1 : next === own + 1)) return null;
-  return { status, before: next < 0 ? null : Number(cards[next].dataset.msnCard) };
+  return { status, before: next < 0 ? null : Number(cards[next].dataset.msnCard), ...group };
 }
 
 /** This near the top or bottom of a list (`data-drag-scroll`), a drag scrolls it, up to this fast (px/s). */

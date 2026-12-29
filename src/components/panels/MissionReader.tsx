@@ -1,14 +1,14 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { goTo, openSession } from '../../lib/api';
+import { act, goTo, openSession } from '../../lib/api';
 import { agoLong } from '../../lib/format';
 import { STATUS_NAMES, toggleTask } from '../../lib/missions';
-import { saveMissions, writeMission } from '../../lib/missionText';
+import { saveMissions, useMissions, writeMission } from '../../lib/missionText';
 import { setDock, toast, useUi } from '../../lib/store';
-import type { BayDto, MissionDto, MissionStatus } from '../../lib/types';
+import type { BayDto, MissionDto, MissionStatus, SameWork } from '../../lib/types';
 import { Markdown } from '../Markdown';
 import { PanelResize } from '../PanelResize';
 import { Icon, showMenu, useAutosize } from '../ui';
-import { FolderChip, fromOlder, launch, launchItems, missionItems, statusItems, WorkChip } from './missionParts';
+import { combine, FolderChip, fromOlder, launch, launchItems, missionItems, setTag, statusItems, TagChips, tagItems, WorkChip } from './missionParts';
 
 const MIN_WIDTH = 380;
 /** What the board keeps beside it (missions.css says the same). */
@@ -53,6 +53,101 @@ function Origin({ m }: { m: MissionDto }) {
         <span data-tip={fullDate(m.finished)}> · Done {agoLong(m.finished)}</span>
       )}
     </span>
+  );
+}
+
+/** A mission's tags, and a way to change them. */
+function Tags({ m, onFind }: { m: MissionDto; onFind: (tag: string) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const writing = useRef(false);
+  const tags = m.tags ?? [];
+  const add = () => {
+    if (text?.trim()) setTag(m, text, true);
+    return !!text?.trim();
+  };
+  // The keyboard goes back to what opened the box, unless it was put elsewhere.
+  useLayoutEffect(() => {
+    if (writing.current && text === null && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+    writing.current = text !== null;
+  }, [text]);
+  return (
+    <span className="msn-tagline">
+      <TagChips tags={tags} onFind={onFind} />
+      {text === null ? (
+        <button
+          ref={button}
+          type="button"
+          className={`msn-chip unset${tags.length ? ' bare' : ''}`}
+          aria-label="Tags"
+          aria-haspopup="menu"
+          data-tip={tags.length ? 'Change its tags' : 'What it’s about, to find it with others like it'}
+          onClick={(e) => {
+            const items = tagItems(m, () => setText(''));
+            // None yet, anywhere: there's only writing one.
+            if (items.length > 1) showMenu(e.currentTarget, items);
+            else setText('');
+          }}
+        >
+          <Icon name="tag" />
+          {!tags.length && <span className="msn-chip-label">Add a tag</span>}
+        </button>
+      ) : (
+        <input
+          className="msn-tag-input"
+          autoFocus
+          value={text}
+          maxLength={24}
+          placeholder="New tag"
+          aria-label="New tag"
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            add();
+            setText(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Escape') setText(null);
+            else if (e.key === 'Enter' || e.key === ',') setText(add() ? '' : null);
+            else return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+/** Copilot thinks a mission is the same work as others: make one of them, or say that they aren't. */
+function Alike({ m, same, onGo }: { m: MissionDto; same: SameWork; onGo: (id: number) => void }) {
+  const missions = useMissions();
+  const others = missions.filter((x) => x.id !== m.id && same.missions.includes(x.id));
+  if (!others.length) return null;
+  return (
+    <aside className="msn-same" aria-label="The same work as another mission">
+      <Icon name="combine" />
+      <div>
+        <h3>Looks like the same work as</h3>
+        {others.map((x) => (
+          <button key={x.id} type="button" className="link-btn" onClick={() => onGo(x.id)}>
+            {x.title}
+          </button>
+        ))}
+        <p>{same.why}</p>
+        <p className="msn-same-as">
+          Combined, it’s “{same.title}”, with {others.length > 1 ? 'all their notes' : 'the notes of both'}.
+        </p>
+        <div className="msn-same-do">
+          <button type="button" className="btn sm primary" onClick={() => void combine(same.missions, same.title, same.id).then((id) => id != null && onGo(id))}>
+            Combine
+          </button>
+          <button type="button" className="btn sm" onClick={() => void act({ type: 'missionsKeepApart', same: same.id })}>
+            Keep {others.length > 1 ? 'them apart' : 'both'}
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -178,16 +273,22 @@ interface Props {
   takeKeys: RefObject<boolean>;
   onEdit: (on: boolean) => void;
   onGo: (id: number) => void;
+  /** Read another one, wherever it is on the board. */
+  onShow: (id: number) => void;
+  /** Show the missions with a tag. */
+  onFind: (tag: string) => void;
   onMove: (m: MissionDto, status: MissionStatus) => void;
   onRemove: (m: MissionDto) => void;
   onClose: () => void;
 }
 
 /** One mission to read: its notes as they're meant to look, where it stands and what can be done with it. */
-export function MissionReader({ m, bay, at, of, before, after, alone, editing, takeKeys, onEdit, onGo, onMove, onRemove, onClose }: Props) {
+export function MissionReader({ m, bay, at, of, before, after, alone, editing, takeKeys, onEdit, onGo, onShow, onFind, onMove, onRemove, onClose }: Props) {
   const root = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(savedWidth);
   const agent = bay?.agent;
+  const same = useUi((s) => s.organizer?.same.find((x) => x.missions.includes(m.id)));
+
 
   useLayoutEffect(() => {
     if (!takeKeys.current || editing) return;
@@ -266,7 +367,7 @@ export function MissionReader({ m, bay, at, of, before, after, alone, editing, t
         <button type="button" className="icon-btn" aria-label="Edit" data-tip="Edit" data-keys="E" aria-pressed={editing} onClick={() => onEdit(!editing)}>
           <Icon name="edit" />
         </button>
-        <button type="button" className="icon-btn" aria-label="More actions" data-tip="More" aria-haspopup="menu" onClick={(e) => showMenu(e.currentTarget, missionItems(m, e.currentTarget, { edit, move, remove: () => onRemove(m) }), { alignRight: true })}>
+        <button type="button" className="icon-btn" aria-label="More actions" data-tip="More" aria-haspopup="menu" onClick={(e) => showMenu(e.currentTarget, missionItems(m, e.currentTarget, { edit, move, remove: () => onRemove(m), show: onShow }), { alignRight: true })}>
           <Icon name="kebab-vertical" />
         </button>
         {!alone && (
@@ -284,8 +385,16 @@ export function MissionReader({ m, bay, at, of, before, after, alone, editing, t
             <div className="msn-facts">
               <FolderChip m={m} ask />
               <WorkChip m={m} bay={bay} />
+              {m.tags && <Tags m={m} onFind={onFind} />}
+              {m.private && (
+                <span className="msn-chip" data-tip="It came out of an incognito session, so it stays on this PC: it isn’t synced or shared, and Copilot doesn’t read it to organize the board.">
+                  <Icon name="eye-closed" />
+                  <span className="msn-chip-label">Incognito</span>
+                </span>
+              )}
               <Origin m={m} />
             </div>
+            {same && <Alike m={m} same={same} onGo={onShow} />}
             {m.notes ? (
               <Notes m={m} />
             ) : (

@@ -265,14 +265,14 @@ impl Core {
     /// Launch a mission in a new session with a worktree of its own, made from the mission's folder.
     pub(super) fn launch_mission_in_worktree(&mut self, id: u64) -> Result<(), String> {
         let m = self.missions.get(id).cloned().ok_or("That mission no longer exists.")?;
-        let dir = m.dir.as_ref().map(PathBuf::from).filter(|d| d.is_dir()).ok_or("Choose the mission's folder first: its worktree is made from it.")?;
+        let dir = m.start_dir()?.ok_or("Choose the mission's folder first: its worktree is made from it.")?;
         let bay = self.new_agent_in_worktree(dir, None)?;
         if let Some(v) = self.agent_mut(bay) {
             v.mission = Some(id);
         }
         self.start_in_worktree(bay, m.brief(), m.brief());
         self.missions.link(id, bay);
-        self.toast(Level::Ok, format!("Launched “{}” in a new worktree", m.title));
+        self.toast_about(m.private, Level::Ok, format!("Launched “{}” in a new worktree", m.title), None);
         Ok(())
     }
 

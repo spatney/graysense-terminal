@@ -1,7 +1,7 @@
 import { act as settle, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tryAct } from './api';
-import { saveMissions, useMissions, writeMission } from './missionText';
+import { saveMissions, textKey, useMissions, writeMission } from './missionText';
 import { useUi } from './store';
 import type { MissionDto } from './types';
 
@@ -55,7 +55,53 @@ it('shows what is written at once, and saves the latest of it twice a second', a
   says({ title: 'B', notes: 'On' });
   settle(() => writeMission(a, { notes: 'One' }));
   expect(await saveMissions(1)).toBe(true);
-  expect(tryAct).toHaveBeenLastCalledWith({ type: 'missionEdit', id: 1, title: 'B', notes: 'One' });
+  // It says over what, for what's written in.
+  const over = { notes: ['Old', 'On', 'One'].map(textKey) };
+  expect(tryAct).toHaveBeenLastCalledWith({ type: 'missionEdit', id: 1, title: 'B', notes: 'One', over });
+});
+
+it('makes the same number of a text as the core', () => {
+  // missions.rs has the same two.
+  expect([textKey('Round “totals” once 🧮'), textKey('')]).toEqual([3871652628, 2166136261]);
+});
+
+it('asks once it hears what the core didn’t let it write over', async () => {
+  vi.mocked(tryAct).mockResolvedValueOnce(false);
+  settle(() => writeMission(a, { notes: 'Old and mine' }));
+  let saved: boolean | undefined;
+  void saveMissions(1).then((all) => (saved = all));
+  await pass(300);
+  expect([saved, sent().length, useUi.getState().overlay]).toEqual([undefined, 1, null]);
+  says({ notes: 'Old\n\n## Another\n\nIts notes' });
+  await pass(0);
+  expect([saved, sent().length]).toEqual([false, 1]);
+  expect(useUi.getState().overlay).toMatchObject({ kind: 'confirm', title: 'Use what you wrote in “A”?' });
+  useUi.setState({ overlay: null });
+
+  // It can be gone, too: part of another one by now.
+  vi.mocked(tryAct).mockResolvedValueOnce(false);
+  settle(() => writeMission(useUi.getState().missions[0], { notes: 'Mine' }));
+  void saveMissions();
+  await pass(300);
+  useUi.setState({ missions: [] });
+  await pass(0);
+  expect(useUi.getState().toasts.at(-1)?.text).toContain('it isn’t on the board anymore');
+  expect(sent()).toHaveLength(2);
+});
+
+it('asks before it writes over what something else made of it meanwhile', async () => {
+  settle(() => writeMission(a, { notes: 'Old and mine' }));
+  await pass(500);
+  // An agent has made one mission of it and another.
+  says({ notes: 'Old\n\n## Another\n\nIts notes' });
+  settle(() => writeMission(a, { notes: 'Old and mine, and more' }));
+  // Until you've answered, no agent starts on it with half of that.
+  expect(await saveMissions(1)).toBe(false);
+  expect(sent()).toEqual(['Old and mine']);
+  expect(useUi.getState().overlay).toMatchObject({ kind: 'confirm', title: 'Use what you wrote in “A”?' });
+  useUi.setState({ overlay: null });
+  expect(await saveMissions(1)).toBe(true);
+  expect(useUi.getState().missions[0].notes).toContain('Its notes');
 });
 
 describe('a phone far from its PC', () => {

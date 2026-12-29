@@ -3,6 +3,33 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.22.0 — 2026-12-29
+
+- **Ideas are grouped by project.** Fold away the projects you're not working on, and drop an idea
+  in another group to move it there. The menu beside the search groups them by tag instead, or not
+  at all.
+- **Organize with Copilot.** A new button on the Missions page files missions under their project,
+  tags them and points out the ones that look like the same work. It only fills in what's missing,
+  and **Undo** takes it back.
+- **Agents can add a bunch without making a mess.** You get one notification for all of them, and
+  Copilot organizes them a little later, with the model Memory learns with (turn that off in
+  **Settings > Agents**). A dot marks what's been added since you last looked.
+- **Combine ideas that are the same work.** The result keeps all their notes. Copilot only suggests
+  it: combining is always up to you, and can be undone.
+- **Tags.** Short words like `#ci` say what a mission is about. Click one to see the others that
+  have it, and change them where you read a mission.
+- **Check what's still needed.** In the menu beside **Organize**, have an agent compare a project's
+  missions with its code to find the ones that are done, outdated or there twice. You see what it's
+  asked before it starts.
+- **Agents can use your board.** They can look up what's on it, and they ask before they change it.
+  They can't write over what you wrote since they read it.
+- **More room for ideas.** Columns with nothing in them make way, and cards sit side by side when
+  there's space.
+- **Missions from incognito sessions stay on your PC.** They no longer sync. What was synced of them
+  before is removed from your repository, unless you've changed it on another PC since.
+- **Launch says when a folder is missing.** If a mission's folder isn't there, on a drive that's
+  unplugged, say, you're told, instead of the agent starting in an empty one.
+
 ## 0.21.0 — 2026-12-28
 
 - **Read missions without editing them.** Click a mission, or press Enter on it, and it opens beside

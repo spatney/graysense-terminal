@@ -20,8 +20,9 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 use super::items::{Item, MissionItem, Snapshot};
-use super::{FORMAT, MANIFEST, MAX_FILE, MAX_UPLOAD, MEMORIES_DIR, MISSIONS_DIR, NOTES_DIR, Options, SETTINGS_FILE, repo_dir, safe_file_name};
+use super::{FORMAT, MANIFEST, MAX_FILE, MAX_UPLOAD, MEMORIES_DIR, MISSIONS_DIR, NOTES_DIR, Options, SETTINGS_FILE, TAGS_FILE, repo_dir, safe_file_name};
 use crate::memory;
+use crate::missions::{MAX_TAGS, clean_tags};
 use crate::settings::SYNCED_KEYS;
 
 /// Why a step of syncing failed, in terms the user can act on.
@@ -565,6 +566,14 @@ pub fn read_tree(dir: &Path) -> Result<(Snapshot, HashSet<String>, Vec<String>),
             }
         }
     }
+    match read_tags(dir) {
+        Some(mut tags) => {
+            for m in snapshot.missions.values_mut() {
+                m.tags = Some(clean_tags(tags.remove(&m.uid).unwrap_or_default(), MAX_TAGS));
+            }
+        }
+        None => skipped.push(format!("{TAGS_FILE} wasn't used: it isn't valid.")),
+    }
     if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS_FILE)) {
         match serde_json::from_str::<BTreeMap<String, Value>>(&text) {
             Ok(map) => snapshot.settings = map.into_iter().filter(|(k, _)| SYNCED_KEYS.contains(&k.as_str())).collect(),
@@ -572,6 +581,14 @@ pub fn read_tree(dir: &Path) -> Result<(Snapshot, HashSet<String>, Vec<String>),
         }
     }
     Ok((snapshot, unreadable, skipped))
+}
+
+/// The missions' tags. `None` when the file can't be read; without one, none has any.
+fn read_tags(dir: &Path) -> Option<BTreeMap<String, Vec<String>>> {
+    match std::fs::read_to_string(dir.join(TAGS_FILE)) {
+        Ok(text) => serde_json::from_str(&text).ok(),
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(BTreeMap::new),
+    }
 }
 
 /// What GitHub puts in a repository made with "Add a README" (and a license or .gitignore):
@@ -761,6 +778,16 @@ fn write_tree(dir: &Path, previous: &Snapshot, snapshot: &Snapshot, kept: &Snaps
         for uid in previous.missions.keys().filter(|u| !snapshot.missions.contains_key(*u)) {
             let _ = std::fs::remove_file(missions.join(format!("{uid}.json")));
         }
+        // Those of missions this PC can't read or share stay as they are.
+        let mut tags = read_tags(dir).unwrap_or_default();
+        tags.extend(snapshot.missions.values().map(|m| (m.uid.clone(), m.tags.clone().unwrap_or_default())));
+        tags.retain(|uid, tags| !tags.is_empty() && missions.join(format!("{uid}.json")).is_file());
+        let file = dir.join(TAGS_FILE);
+        if !tags.is_empty() {
+            write_if_changed(&file, &format!("{}\n", serde_json::to_string_pretty(&tags).unwrap_or_default()))?;
+        } else if file.is_file() {
+            std::fs::remove_file(&file)?;
+        }
     }
     if options.settings && !snapshot.settings.is_empty() {
         // Over what the file holds, so a key a newer Graysense added isn't lost.
@@ -792,7 +819,7 @@ fn looks_like_credentials(name: &str) -> bool {
     n == ".env" || n.starts_with(".env.") || n.starts_with("id_rsa") || n.starts_with("id_ed25519") || ["pem", "key", "pfx", "p12", "kdbx", "ppk"].iter().any(|ext| n.ends_with(&format!(".{ext}")))
 }
 
-const README: &str = "# Graysense memory\n\nThis repository is kept by [Graysense](https://github.com/spatney/graysense-terminal): it holds the\nmemories, notes, missions and a few preferences Graysense syncs between your PCs.\n\n- `MEMORY.md` is a readable copy of everything, rewritten on every sync.\n- `memories/`, `missions/` and `settings.json` are what Graysense reads back. Edit them in\n  Graysense rather than here.\n- `notes/` holds the files attached to your notes.\n\nKeep this repository **private**: it has your notes in it.\n";
+const README: &str = "# Graysense memory\n\nThis repository is kept by [Graysense](https://github.com/spatney/graysense-terminal): it holds the\nmemories, notes, missions and a few preferences Graysense syncs between your PCs.\n\n- `MEMORY.md` is a readable copy of everything, rewritten on every sync.\n- `memories/`, `missions/`, `mission-tags.json` and `settings.json` are what Graysense reads\n  back. Edit them in Graysense rather than here.\n- `notes/` holds the files attached to your notes.\n\nKeep this repository **private**: it has your notes in it.\n";
 
 /// A readable copy of everything, for people browsing the repository. It says nothing about which
 /// PC wrote it: a sync from another PC that changes nothing must not make a commit.
@@ -912,7 +939,7 @@ mod tests {
         let mut pending = item("bbbbbbbb00000002", "fact", "Deploys go out on Fridays");
         pending.state = "pending".into();
         let mut snap = snapshot_of(vec![note.clone(), pending, item("cccccccc00000003", "preference", "Prefers pnpm")]);
-        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Draft release notes".into(), notes: "this week".into(), status: "idea".into(), created: 1_700_000_000, from_agent: false });
+        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Draft release notes".into(), notes: "this week".into(), tags: None, status: "idea".into(), created: 1_700_000_000, from_agent: false });
         snap.settings.insert("theme".into(), json!("slate"));
         let pushed = push(&a, &first.snapshot, &snap, OPTS, "3 added").unwrap();
         assert!(pushed.changed && pushed.head.is_some());
@@ -1036,7 +1063,7 @@ mod tests {
         let (a, b) = (lab.pc("alpha"), lab.pc("beta"));
         let start = fetch(&a).unwrap();
         let mut snap = snapshot_of(vec![item("aaaaaaaa00000001", "fact", "Staging is on 9000")]);
-        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Keep me".into(), notes: String::new(), status: "idea".into(), created: 1, from_agent: false });
+        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Keep me".into(), notes: String::new(), tags: None, status: "idea".into(), created: 1, from_agent: false });
         snap.settings.insert("theme".into(), json!("slate"));
         push(&a, &start.snapshot, &snap, OPTS, "added").unwrap();
 
@@ -1049,6 +1076,41 @@ mod tests {
         assert_eq!(after.snapshot.memories.len(), 2);
         assert_eq!(after.snapshot.missions.len(), 1);
         assert_eq!(after.snapshot.settings["theme"], json!("slate"));
+    }
+
+    #[test]
+    fn tags_are_beside_the_missions_where_an_older_version_leaves_them_alone() {
+        let Some(lab) = Lab::new() else { return };
+        let (a, b) = (lab.pc("alpha"), lab.pc("beta"));
+        let (one, two) = ("dddddddd00000004", "dddddddd00000005");
+        let mission = |uid: &str, tags: &[&str]| MissionItem { uid: uid.into(), title: format!("Mission {uid}"), notes: String::new(), tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()), status: "idea".into(), created: 1, from_agent: false };
+        let snap = |missions: Vec<MissionItem>| Snapshot { missions: missions.into_iter().map(|m| (m.uid.clone(), m)).collect(), ..Snapshot::default() };
+        let start = fetch(&a).unwrap();
+        let both = snap(vec![mission(one, &["ci", "release"]), mission(two, &["docs"])]);
+        push(&a, &start.snapshot, &both, OPTS, "2 added").unwrap();
+        // Versions before 0.22 write a mission's file as they know it, on every sync: with tags in it,
+        // each PC would undo what the other did, for as long as they aren't the same version.
+        let file = std::fs::read_to_string(a.dir.join(MISSIONS_DIR).join(format!("{one}.json"))).unwrap();
+        assert_eq!(file, format!("{{\n  \"uid\": \"{one}\",\n  \"title\": \"Mission {one}\",\n  \"notes\": \"\",\n  \"status\": \"idea\",\n  \"created\": 1,\n  \"from_agent\": false\n}}\n"));
+        let got = fetch(&b).unwrap();
+        assert_eq!(got.snapshot, both);
+        assert!(!push(&b, &got.snapshot, &both, OPTS, "nothing").unwrap().changed);
+
+        // Those of a mission this PC doesn't share stay as they are there.
+        let held = HashSet::from([two.to_owned()]);
+        super::push(&b, &got.snapshot.without(&held), &snap(vec![mission(one, &[])]), &got.snapshot.only(&held), OPTS, "1 changed").unwrap();
+        let after = fetch(&a).unwrap();
+        assert_eq!(after.snapshot, snap(vec![mission(one, &[]), mission(two, &["docs"])]));
+
+        // A file that's damaged doesn't read as every tag being taken off.
+        std::fs::write(a.dir.join(TAGS_FILE), "[oops").unwrap();
+        a.git(&["commit", "-aqm", "oops"], false).unwrap();
+        a.git(&["push", "-q", "origin", "HEAD:refs/heads/main"], true).unwrap();
+        let got = fetch(&b).unwrap();
+        assert!(got.snapshot.missions.values().all(|m| m.tags.is_none()) && got.skipped.len() == 1, "{:?}", got.skipped);
+        // Without any left, there's no file.
+        push(&b, &got.snapshot, &snap(vec![mission(one, &[])]), OPTS, "1 removed").unwrap();
+        assert!(!b.dir.join(TAGS_FILE).exists());
     }
 
     #[test]
@@ -1153,7 +1215,7 @@ mod tests {
         let shared = item("aaaaaaaa00000001", "fact", "Builds with just");
         let held = item("bbbbbbbb00000002", "fact", "Deploys on Fridays");
         let mut snap = snapshot_of(vec![shared.clone(), held.clone()]);
-        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Ship it".into(), notes: String::new(), status: "idea".into(), created: 1, from_agent: false });
+        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Ship it".into(), notes: String::new(), tags: None, status: "idea".into(), created: 1, from_agent: false });
         let start = fetch(&a).unwrap();
         push(&a, &start.snapshot, &snap, OPTS, "3 added").unwrap();
 
@@ -1229,7 +1291,7 @@ mod tests {
             Item { scope: ItemScope::Project { name: "app".into(), remote: Some("github.com/me/app".into()), key: None }, ..item("bbbbbbbb00000002", "procedure", "Run `just test`") },
             item("cccccccc00000003", "note", "Sent the logo"),
         ]);
-        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Ship it".into(), notes: String::new(), status: "done".into(), created: 1, from_agent: false });
+        snap.missions.insert("dddddddd00000004".into(), MissionItem { uid: "dddddddd00000004".into(), title: "Ship it".into(), notes: String::new(), tags: None, status: "done".into(), created: 1, from_agent: false });
         let md = render_markdown(&snap);
         let order: Vec<usize> = ["## About me", "## Project: app", "## Notes", "## Missions"].iter().map(|h| md.find(h).unwrap_or_else(|| panic!("missing {h}"))).collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{md}");

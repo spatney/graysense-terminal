@@ -507,7 +507,40 @@ export interface MissionDto {
   private?: boolean;
   /** When it was marked done (Unix seconds), while it is. */
   finished?: number | null;
+  /** The part of the project or the kind of work it is, the most telling first. A version before 0.22 doesn't say. */
+  tags?: string[];
   bay: BayId | null;
+}
+
+/** Ideas that look like the same work. */
+export interface SameWork {
+  id: number;
+  /** The one the others would go into comes first. */
+  missions: number[];
+  /** What they'd be called as one. */
+  title: string;
+  why: string;
+}
+
+/** What Copilot does to keep the board in order. */
+export interface OrganizerDto {
+  /** It's reading this many missions, because you asked it to. */
+  reading: number | null;
+  /** What it did, until you've seen it. */
+  report: OrganizerReport | null;
+  same: SameWork[];
+}
+
+export interface OrganizerReport {
+  /** Takes it back (`missionsUndo`). */
+  id: number;
+  /** Missions it put under their project, and tagged. */
+  filed: number;
+  tagged: number;
+  /** Missions there was no room for this time. */
+  left: number;
+  /** You asked for it. */
+  asked: boolean;
 }
 
 export interface PastSessionDto {
@@ -826,6 +859,8 @@ export interface ToastDto {
   text: string;
   /** Its button: what it says, and the action it's for (or, for a toast of the page's own, what it does). */
   action: [string, any] | null;
+  /** It's about something private: devices this PC is shared with aren't shown it. */
+  private?: boolean;
 }
 
 export type ThemeId = 'system' | 'graphite' | 'paper';
@@ -865,6 +900,8 @@ export interface Settings {
   sessions_folder: string;
   session_folders: boolean;
   auto_update: boolean;
+  /** Copilot files and tags what agents add to the mission board. A PC on a version before 0.22 doesn't say. */
+  organize_missions?: boolean;
   'memory.enabled': boolean;
   'memory.learn': boolean;
   'memory.share': boolean;
@@ -897,6 +934,7 @@ export interface UiUpdate {
   transcripts?: TranscriptPatch[];
   subagents?: SubagentsPatch[];
   missions?: MissionDto[];
+  organizer?: OrganizerDto;
   sessions?: SessionsDto;
   memory?: MemoryStateDto;
   sync?: SyncDto;
@@ -1070,13 +1108,28 @@ export type Action =
   | { type: 'deleteSession'; id: string }
   | { type: 'refreshSessions' }
   | { type: 'missionAdd'; text: string }
-  | { type: 'missionEdit'; id: number; title: string; notes: string }
+  /** `over`: what it may say now, by the fields that are written in (as `textKey`s). Answers false, and
+   * changes nothing, if it says something else. */
+  | { type: 'missionEdit'; id: number; title: string; notes: string; over?: { title?: number[]; notes?: number[] } }
   | { type: 'missionStatus'; id: number; status: MissionStatus }
   /** Right before the mission `before` (null: after them all), in the column of `status` if that's another. */
   | { type: 'missionMove'; id: number; status?: MissionStatus; before: number | null }
   | { type: 'missionRemove'; id: number }
   | { type: 'missionUndoRemove' }
   | { type: 'missionSetDir'; id: number; dir: string | null }
+  | { type: 'missionSetTags'; id: number; tags: string[] }
+  /** Put a tag on, or take it off. */
+  | { type: 'missionTag'; id: number; tag: string; on: boolean }
+  /** Have Copilot file and tag missions, and find the ones that are the same work. */
+  | { type: 'missionsOrganize' }
+  /** Take back what organizing, combining or an agent did. */
+  | { type: 'missionsUndo'; id: number }
+  /** What organizing did has been read. */
+  | { type: 'missionsSeen'; id: number }
+  /** Make one of several ideas (the first stays). `same`: the suggestion this answers. Answers with its id. */
+  | { type: 'missionsCombine'; ids: number[]; title: string; same?: number }
+  /** The missions of a suggestion are different work. */
+  | { type: 'missionsKeepApart'; same: number }
   | { type: 'missionLaunch'; id: number; worktree?: boolean }
   /** Answers with the session it opened and the text for its message box. */
   | { type: 'missionDraft'; id: number }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMissions, likelyFirst, opening, plain, progress, foldersOf, snippet, toggleTask } from './missions';
+import { findMissions, foldersOf, type Grouping, groupsOf, likelyFirst, opening, plain, progress, reportText, searchTag, snippet, tagsOf, toggleTask } from './missions';
 import type { MissionDto } from './types';
 
 const mission = (id: number, over: Partial<MissionDto> = {}): MissionDto => ({ id, title: `Mission ${id}`, notes: '', dir: null, status: 'idea', created: 0, sessionId: null, fromAgent: false, bay: null, ...over });
@@ -56,6 +56,48 @@ it('finds missions by every word, in the title first and what is done last', () 
   expect(findMissions(all, 'RELEASE').map((m) => m.id)).toEqual([3, 2, 4, 1]);
   expect(findMissions(all, 'release checks').map((m) => m.id)).toEqual([2]);
   expect(findMissions(all, '  ')).toEqual([]);
+});
+
+describe('tags', () => {
+  const all = [mission(1, { tags: ['ci', 'release'] }), mission(2, { tags: ['cinema'], notes: 'ci' }), mission(3, { title: 'Release it' }), mission(4, { tags: ['ci'], status: 'done' })];
+
+  it('are found like words, or by themselves with a #', () => {
+    expect(findMissions(all, 'release').map((m) => m.id)).toEqual([3, 1]);
+    expect(findMissions(all, '#release').map((m) => m.id)).toEqual([1]);
+    expect(findMissions(all, '#CI it').map((m) => m.id)).toEqual([]);
+    expect(tagsOf(all)).toEqual([{ tag: 'ci', open: 1, all: 2 }, { tag: 'cinema', open: 1, all: 1 }, { tag: 'release', open: 1, all: 1 }]);
+  });
+
+  it('go in and out of what is searched for', () => {
+    expect(searchTag('checks', 'ci')).toBe('checks #ci');
+    expect(searchTag('checks #CI', 'ci')).toBe('checks');
+    expect(searchTag('#cinema', 'ci')).toBe('#cinema #ci');
+  });
+});
+
+describe('groups of ideas', () => {
+  const groups = (list: MissionDto[], by: Grouping) => groupsOf(list, by)?.map((g) => [g.name, ...g.missions.map((m) => m.id)]);
+
+  it('are the folders they are for, by name, after those without one', () => {
+    const list = [mission(1, { dir: 'C:\\code\\shop' }), mission(2), mission(3, { dir: 'c:/code/shop/' }), mission(4, { dir: 'C:\\code\\api' })];
+    expect(groups(list, 'folder')).toEqual([['No folder', 2], ['api', 4], ['shop', 1, 3]]);
+    // All in one: there's nothing to tell apart.
+    expect(groups([list[0], list[2]], 'folder')).toBeUndefined();
+    expect(groups(list, 'none')).toBeUndefined();
+  });
+
+  it('are the first tag they share with another, or else their first', () => {
+    const list = [mission(1, { tags: ['publishing', 'tests'] }), mission(2, { tags: ['ci', 'tests'] }), mission(3, { tags: ['ci'] }), mission(4, { tags: ['design', 'keyboard'] }), mission(5)];
+    expect(groups(list, 'tag')).toEqual([['No tag', 5], ['#ci', 2, 3], ['#design', 4], ['#tests', 1]]);
+  });
+});
+
+it('says what Copilot did to the board', () => {
+  const report = (filed: number, tagged: number, left = 0, asked = true) => reportText({ id: 1, filed, tagged, left, asked });
+  expect(report(16, 24)).toBe('Copilot filed 16 missions under their projects and tagged 24.');
+  expect(report(24, 24, 5)).toBe('Copilot filed and tagged 24 missions. There are 5 more: organize again for those.');
+  expect(report(0, 1, 0, false)).toBe('Copilot tagged 1 new mission.');
+  expect(report(1, 0)).toBe('Copilot filed 1 mission under its project.');
 });
 
 it('groups missions by folder, however its path is written', () => {

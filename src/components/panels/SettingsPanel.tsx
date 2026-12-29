@@ -1078,6 +1078,23 @@ function buildCategories(ctx: Ctx): CategoryDef[] {
             },
           ],
         },
+        ...(settings.organize_missions === undefined
+          ? []
+          : [
+              {
+                id: 'missions',
+                title: 'Missions',
+                rows: [
+                  {
+                    id: 'organize-missions',
+                    label: 'Organize what agents add',
+                    desc: 'After agents add missions, Copilot files them under their project, tags them and points out the ones that are the same work, with the model memory learns with. You can undo it, and it never combines or deletes any by itself.',
+                    keywords: 'mission board ideas tags folders sort tidy clean up duplicates automatic',
+                    toggle: { on: settings.organize_missions, onChange: (on: boolean) => void change({ organize_missions: on }) },
+                  },
+                ],
+              },
+            ]),
         {
           id: 'folders',
           title: 'Session folders',

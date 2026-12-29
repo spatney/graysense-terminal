@@ -418,6 +418,62 @@ button.msn-chip:hover {
   }
 }
 
+/* What it's about. Quieter than where it is: there can be several on every card. */
+.msn-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin: 0 -2px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-faint);
+  font-size: var(--fs-3);
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* In line with what's above it. */
+.msn-tag:first-child {
+  margin-left: -4px;
+}
+
+.msn-tag:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.msn-tag.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.msn-alike {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+}
+
+.msn-alike .codicon {
+  font-size: 13px;
+}
+
+/* An agent added it since you were last here. */
+.msn-new {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.msn-title > .msn-new {
+  margin: 7px 1px 0 -1px;
+}
+
 .msn-chip-status {
   flex: 0 1 auto;
   min-width: 0;
@@ -440,6 +496,11 @@ button.msn-chip:hover {
   background: none;
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--text-faint);
+}
+
+.msn-chip.bare {
+  padding: 0 5px;
+  box-shadow: none;
 }
 
 /* How far its checklist has got. */
@@ -666,6 +727,84 @@ button.msn-chip:hover {
   max-width: 100%;
 }
 
+.msn-tagline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.msn-tagline .msn-tag {
+  font-size: var(--fs-4);
+}
+
+.msn-tag-input {
+  width: 110px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--field-focus);
+  border-radius: var(--radius-xs);
+  outline: none;
+  background: var(--elev);
+  color: var(--text);
+  font-size: var(--fs-4);
+  user-select: text;
+}
+
+/* Another one looks like the same work. */
+.msn-same {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0 0 20px;
+  padding: 13px 16px 14px 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 8%, var(--elev));
+  color: var(--text-dim);
+  font-size: var(--fs-6);
+  line-height: 1.5;
+}
+
+.msn-same > .codicon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 16px;
+}
+
+.msn-same > div {
+  min-width: 0;
+}
+
+.msn-same h3 {
+  margin: 0 0 3px;
+  color: var(--text);
+  font-size: var(--fs-6);
+  font-weight: 600;
+}
+
+.msn-same p {
+  margin: 7px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.msn-same .link-btn {
+  display: block;
+  text-align: left;
+}
+
+.msn-same .msn-same-as {
+  color: var(--text-faint);
+  font-size: var(--fs-5);
+}
+
+.msn-same-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: 11px;
+}
+
 .msn-origin {
   min-width: 0;
   color: var(--text-faint);
@@ -722,14 +861,23 @@ button.msn-chip:hover {
   border-top: 1px solid var(--border-soft);
 }
 
-/* Launch, and the other ways to start. */
-.msn-read-foot .split {
+/* A button, and other ways to do what it does. */
+.msn-split {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+}
+
+.msn-read-foot > .split {
   margin-right: calc(1px - var(--space-4));
+}
+
+.pg-missions .split {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
 
-.msn-read-foot .split-more {
+.pg-missions .split-more {
   width: 28px;
   padding: 0;
   border-top-left-radius: 0;
@@ -904,30 +1052,62 @@ button.msn-chip:hover {
 /* ------------------------------------------------------------------ page */
 
 /* What dragging does, until you've got it: under the head, in line with the board's cards. */
-.pg-missions > .msn-note {
+.pg-missions > .msn-note,
+.pg-missions > .msn-notes-row {
   margin: 0 var(--page-edge) 12px;
+}
+
+.msn-notes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+}
+
+.msn-notes-row > .msn-note {
+  margin: 0;
 }
 
 .msn-note > span {
   min-width: 0;
 }
 
-.msn-note > .link-btn {
+.msn-note > .link-btn,
+.msn-note > .icon-btn {
   flex: none;
+}
+
+/* No taller than the ones without a button. */
+.msn-note > .icon-btn {
+  margin: -4px 0 -4px -4px;
+}
+
+.msn-note > .msn-live {
+  color: var(--accent);
+}
+
+.msn-organize[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Wide: Ideas, In progress, Ready for review and Done, left to right; cards move between them by
    drag. The board fills the page and each column scrolls on its own (the board scrolls sideways
    when the page is a little too narrow for all four). */
 .msn-board {
+  /* How wide a column is with nothing in it. */
+  --msn-empty: 160px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(220px, 1fr));
+  /* Its columns: `widths` in MissionsPanel.tsx. */
   grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   flex: 1;
   min-height: 0;
   overflow-x: auto;
   padding: 6px 24px 24px;
+}
+
+.msn-main:has(> .msn-read) .msn-board {
+  --msn-empty: 112px;
 }
 
 .msn-col {
@@ -966,10 +1146,44 @@ button.msn-chip:hover {
   min-height: 0;
   overflow-y: auto;
   padding: 12px 8px;
+  container: msn-col / inline-size;
 }
 
 .msn-col-body > * {
   flex: none;
+}
+
+/* Side by side when there's room for two or more, as long as the longest on their line. */
+.msn-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.msn-cards > .msn-end {
+  grid-column: 1 / -1;
+}
+
+.msn-cards > .msn-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.msn-cards .msn-meta {
+  margin-top: auto;
+  padding-top: 9px;
+}
+
+@container msn-col (min-width: 520px) {
+  .msn-cards {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  }
+
+  .msn-cards > .msn-card.slot::before {
+    inset: 0 auto 0 -7px;
+    width: 2px;
+    height: auto;
+  }
 }
 
 .msn-col .msn-card,
@@ -993,6 +1207,86 @@ button.msn-chip:hover {
   outline: 1px dashed var(--accent);
   outline-offset: -1px;
   border-radius: var(--radius);
+}
+
+/* Ideas for one project, or with one tag, under its name. */
+.msn-grp {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+
+.msn-grp-head {
+  position: sticky;
+  /* The list's padding is above it. */
+  top: -12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  margin: 0 -2px;
+  padding: 2px 0;
+  background: var(--bg);
+}
+
+.msn-grp-head > h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.msn-grp-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--fs-5);
+  font-weight: 600;
+  text-align: left;
+}
+
+.msn-grp-name:hover {
+  color: var(--text);
+}
+
+.msn-grp-name .msn-sec-chev {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--fs-4);
+  transition: transform 0.15s var(--ease);
+}
+
+.msn-grp-name .msn-sec-chev.open {
+  transform: rotate(90deg);
+}
+
+.msn-grp-head > .icon-btn {
+  flex: none;
+  /* Not hidden: a menu that closes gives the keyboard back to it. */
+  opacity: 0;
+}
+
+.msn-grp:hover > .msn-grp-head > .icon-btn,
+.msn-grp-head:focus-within > .icon-btn {
+  opacity: 1;
+}
+
+/* A card brought into sight isn't under the name of its group. */
+.msn-grp .msn-card {
+  scroll-margin-top: 34px;
+}
+
+/* One that's dragged here becomes one of these. */
+.msn-grp.drop .msn-grp-name {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .msn-col-more {
@@ -1019,13 +1313,27 @@ button.msn-chip:hover {
   container: msn-stack / inline-size;
 }
 
-.msn-stack > .msn-note {
+.msn-stack > :is(.msn-note, .msn-notes-row) {
   margin: 10px 0 2px;
   padding-left: 8px;
 }
 
 .msn-stack .msn-card {
   margin: 0 0 8px;
+}
+
+.msn-stack .msn-cards {
+  gap: 0;
+}
+
+.msn-stack .msn-grp {
+  gap: 0;
+  padding-bottom: 6px;
+}
+
+.msn-stack .msn-grp-head {
+  top: 0;
+  margin: 0 0 4px;
 }
 
 /* ------------------------------------------------------------------ drag ghost */

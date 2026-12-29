@@ -208,6 +208,8 @@ pub enum Cmd {
     Reconcile { job: u64, model: Option<String>, message: String },
     /// Ask a model which of this PC's memories say the same thing (tidying). `job` names the request.
     Tidy { job: u64, model: Option<String>, message: String },
+    /// Ask a model to put missions in order.
+    Organize { job: u64, model: Option<String>, ask: crate::engine::organize::Ask },
     Mcp(McpCmd),
     Plugin(PluginCmd),
     App(AppCmd),
@@ -571,7 +573,10 @@ pub enum Evt {
     MarketPlugins { market: String, plugins: Result<Vec<MarketPlugin>, String> },
     AppReply { view: u64, req_id: Value, result: Result<Value, String> },
     /// `folder`: the project it's about, when the agent says it's another than its session's.
-    AddMission { bay: BayId, title: String, notes: String, folder: Option<String> },
+    /// The reply is what the agent is told.
+    AddMission { bay: BayId, mission: crate::engine::organize::NewMission, reply: oneshot::Sender<String> },
+    /// An agent reads the mission board, or changes it (which the user has approved).
+    Board { bay: BayId, ask: crate::engine::board::BoardAsk, reply: oneshot::Sender<Result<Value, String>> },
     /// An agent reads (`changes: None`) or changes Graysense settings; the app replies.
     Config { changes: Option<serde_json::Map<String, Value>>, reply: oneshot::Sender<Result<Value, String>> },
     Notify { bay: BayId, title: String, message: String, level: String },
@@ -584,6 +589,8 @@ pub enum Evt {
     Reconciled { job: u64, result: Result<String, String> },
     /// The model finished comparing memories for tidying (raw JSON text, or an error).
     Tidied { job: u64, result: Result<String, String> },
+    /// The model has read the missions.
+    Organized { job: u64, result: Result<crate::engine::organize::Answer, String> },
     /// What rewinding the conversation to `event_id` would do to files.
     RewindPreview { bay: BayId, request_id: String, result: Result<super::RewindPreview, String> },
     /// The runtime rewound the conversation to `event_id` (or didn't: see the report).
@@ -1140,6 +1147,14 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, self_tx: mpsc::UnboundedSende
                         tracing::warn!("memory tidy failed: {e}");
                     }
                     ui.send(Evt::Tidied { job, result });
+                });
+            }
+            Cmd::Organize { job, model, ask } => {
+                let c = client.clone().unwrap();
+                let ui = ui.clone();
+                tokio::spawn(async move {
+                    let result = organize(&c, model, ask).await;
+                    ui.send(Evt::Organized { job, result });
                 });
             }
             Cmd::RewindPreview { bay, event_id, request_id } => {
@@ -1837,7 +1852,7 @@ impl PermissionHandler for Bridge {
             return PermissionResult::approve_once();
         }
         let (tx, rx) = oneshot::channel();
-        let prompt = PermissionPrompt { request_id: uuid::Uuid::new_v4().to_string(), raw: raw.clone(), agent: None, reply: Some(tx), outcome: None, feedback: String::new() };
+        let prompt = PermissionPrompt { request_id: uuid::Uuid::new_v4().to_string(), raw: raw.clone(), agent: None, reply: Some(tx), outcome: None, feedback: String::new(), about: None };
         self.ui.send(Evt::Permission { bay: self.bay, prompt });
         match rx.await {
             Ok(PermDecision::Once) => approved_once(),
@@ -1941,11 +1956,37 @@ struct AddMissionTool {
 #[async_trait]
 impl ToolHandler for AddMissionTool {
     async fn call(&self, inv: ToolInvocation) -> Result<ToolResult, github_copilot_sdk::Error> {
-        let title = inv.arguments.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled idea").trim().to_owned();
-        let notes = inv.arguments.get("notes").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
-        let folder = inv.arguments.get("folder").and_then(|v| v.as_str()).map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned);
-        self.ui.send(Evt::AddMission { bay: self.bay, title: title.clone(), notes, folder });
-        Ok(ToolResult::Text(format!("Added \"{title}\" to the user's Graysense mission board.")))
+        let Some(title) = arg(&inv, "title") else { return Ok(ToolResult::Text("Pass `title`.".into())) };
+        let tags = inv.arguments.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(|t| t.as_str().map(str::to_owned)).collect();
+        let mission = crate::engine::organize::NewMission { title, notes: arg(&inv, "notes").unwrap_or_default(), folder: arg(&inv, "folder"), tags };
+        let (tx, rx) = oneshot::channel();
+        self.ui.send(Evt::AddMission { bay: self.bay, mission, reply: tx });
+        let text = tokio::time::timeout(std::time::Duration::from_secs(15), rx).await;
+        Ok(ToolResult::Text(text.ok().and_then(Result::ok).unwrap_or_else(|| "Graysense didn't respond.".into())))
+    }
+}
+
+/// Reads the mission board, or changes it once the user has approved.
+struct MissionsTool {
+    bay: BayId,
+    ui: UiTx,
+}
+
+#[async_trait]
+impl ToolHandler for MissionsTool {
+    async fn call(&self, inv: ToolInvocation) -> Result<ToolResult, github_copilot_sdk::Error> {
+        let ask = match crate::engine::board::BoardAsk::from_args(&inv.arguments) {
+            Ok(ask) => ask,
+            Err(why) => return Ok(ToolResult::Text(why)),
+        };
+        let (tx, rx) = oneshot::channel();
+        self.ui.send(Evt::Board { bay: self.bay, ask, reply: tx });
+        let text = match tokio::time::timeout(std::time::Duration::from_secs(15), rx).await {
+            Ok(Ok(Ok(v))) => serde_json::to_string_pretty(&v).unwrap_or_default(),
+            Ok(Ok(Err(e))) => e,
+            _ => "Graysense didn't respond.".into(),
+        };
+        Ok(ToolResult::Text(text))
     }
 }
 
@@ -1969,19 +2010,65 @@ fn graysense_tools(bay: BayId, ui: UiTx, memory: Option<AgentMemory>, client: Cl
         Tool::new("graysense_add_mission")
             .with_description(
                 "Add an idea or follow-up task to the user's Graysense mission board, a scratchpad of ideas the user can later \
-                 delegate to a Copilot agent. Use it for worthwhile follow-ups you discover but should not do now.",
+                 delegate to a Copilot agent. Use it for worthwhile follow-ups you discover but should not do now. \
+                 One mission per piece of work: put small things that belong together in one. graysense_missions lists what's there already.",
             )
             .with_parameters(json!({
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "Short imperative title, e.g. 'Add retry to the uploader'" },
                     "notes": { "type": "string", "description": "Context, links, acceptance criteria (markdown)" },
-                    "folder": { "type": "string", "description": "Absolute path of the project it's for, if that isn't the one this session works in" }
+                    "folder": { "type": "string", "description": "Absolute path of the project it's for, if that isn't the one this session works in" },
+                    "tags": { "type": "array", "items": { "type": "string" }, "description": "One to three short tags, the most telling first: the part of the project, the kind of work (e.g. [\"uploader\", \"tests\"])" }
                 },
                 "required": ["title"]
             }))
             .with_skip_permission(true)
             .with_handler(Arc::new(AddMissionTool { bay, ui: ui.clone() })),
+        Tool::new("graysense_missions")
+            .with_description(
+                "Read the user's Graysense mission board, or help put it in order. Action \"list\" gives the open missions with their ids: \
+                 those of a project with `folder`, whole ones with `ids`, finished ones too with `done`. Action \"update\" changes them once the user \
+                 approves: `changes` sets the title, notes, tags, folder or status of missions (\"done\" for work the code already has), and `combine` \
+                 makes one mission of several that are the same work, keeping all their notes. Put everything in one update. New notes take the place of the ones it has, so list a mission \
+                 right before you change what it says. Nothing can be deleted.",
+            )
+            .with_parameters(json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "update"] },
+                    "folder": { "type": "string", "description": "list: absolute path of a project" },
+                    "ids": { "type": "array", "items": { "type": "integer" }, "description": "list: only these missions" },
+                    "done": { "type": "boolean", "description": "list: finished missions too" },
+                    "changes": {
+                        "type": "array",
+                        "description": "update: only what should change of each mission",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "integer" },
+                                "title": { "type": "string" },
+                                "notes": { "type": "string", "description": "All of the new notes (markdown): they replace the ones it has" },
+                                "tags": { "type": "array", "items": { "type": "string" } },
+                                "folder": { "type": "string", "description": "Absolute path of the project it's for, or \"\" for none" },
+                                "status": { "type": "string", "enum": ["idea", "done"] }
+                            },
+                            "required": ["id"]
+                        }
+                    },
+                    "combine": {
+                        "type": "array",
+                        "description": "update: ideas to make one of. The first one stays, with the notes of the others after its own; the others are gone then, so don't change those too",
+                        "items": {
+                            "type": "object",
+                            "properties": { "ids": { "type": "array", "items": { "type": "integer" } }, "title": { "type": "string", "description": "What the whole is called" } },
+                            "required": ["ids"]
+                        }
+                    }
+                },
+                "required": ["action"]
+            }))
+            .with_handler(Arc::new(MissionsTool { bay, ui: ui.clone() })),
         Tool::new("graysense_notify")
             .with_description("Show a desktop notification to the user in Graysense. Use sparingly, for milestones or when you need their attention.")
             .with_parameters(json!({
@@ -2125,7 +2212,7 @@ fn is_safe_config_call(raw: &Value) -> bool {
         Some("graysense_settings") => {
             action == "get" || action == "set" && args.get("changes").and_then(Value::as_object).is_some_and(|c| c.keys().all(|k| crate::settings::SAFE_KEYS.contains(&k.as_str())))
         }
-        Some("graysense_mcp_servers" | "graysense_plugins") => action == "list",
+        Some("graysense_mcp_servers" | "graysense_plugins" | "graysense_missions") => action == "list",
         _ => false,
     }
 }
@@ -2438,8 +2525,16 @@ async fn curate(client: &Client, model: Option<String>, message: String) -> Resu
     one_shot(client, model, crate::memory::CURATOR_PROMPT, crate::memory::curator_schema(), message).await
 }
 
+/// Look at the user's projects, then have a model sort missions into them.
+async fn organize(client: &Client, model: Option<String>, ask: crate::engine::organize::Ask) -> Result<crate::engine::organize::Answer, String> {
+    let asked = tokio::task::spawn_blocking(move || ask.look()).await.map_err(|e| e.to_string())?;
+    let answer = one_shot(client, model, crate::engine::organize::PROMPT, crate::engine::organize::schema(), asked.message()).await?;
+    asked.read(&answer)
+}
+
 /// Ask a model one question in a throwaway session that has no tools, and return its answer. The
-/// answer follows `schema` (structured output). Used by the memory curator and by sync's merge.
+/// answer follows `schema` (structured output). Used by the memory curator, sync's merge and the
+/// mission board.
 async fn one_shot(client: &Client, model: Option<String>, system: &str, schema: Value, message: String) -> Result<String, String> {
     // Keep it light and isolated: no MCP servers, skills, instructions or tools.
     let servers: Vec<String> = client.rpc().mcp().config().list().await.ok().map(|l| l.servers.keys().cloned().collect()).unwrap_or_default();

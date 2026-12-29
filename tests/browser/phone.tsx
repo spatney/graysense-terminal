@@ -27,17 +27,22 @@ const chat: ComponentProps<typeof Connected>['screen'] = {
 };
 
 const helpers = [subagent('review-checkout', { description: 'Review how the checkout rounds totals' }), subagent('run-tests', { state: 'running', took: 0, since: NOW, step: 'Run', target: 'npm test' })];
-const { app, settings, bays, sessions, missions, memory, plugins, mcp, sync, update, transcripts } = snapshot({
+const { app, settings, bays, sessions, missions, organizer, memory, plugins, mcp, sync, update, transcripts } = snapshot({
   bays: [going(1, { status: writing })],
   settings: location.hash === '#missions' ? { side_panel: 'missions' } : {},
   missions: [
-    mission(1, { title: 'Round totals the same way in the cart and at checkout', dir: 'C:\\code\\shop', fromAgent: true, notes: '**Today:** `cart.ts` rounds each line and `checkout.ts` rounds the sum.\n\n- [x] Find every place that rounds\n- [ ] Round once, at the end' }),
+    mission(1, { title: 'Round totals the same way in the cart and at checkout', dir: 'C:\\code\\shop', fromAgent: true, tags: ['checkout', 'pricing', 'bug'], notes: '**Today:** `cart.ts` rounds each line and `checkout.ts` rounds the sum.\n\n- [x] Find every place that rounds\n- [ ] Round once, at the end' }),
     mission(2, { title: 'Add a gift note' }),
+    mission(3, { title: 'Fix totals that are a cent off', dir: 'C:\\code\\shop', tags: ['checkout'] }),
   ],
+  organizer: {
+    report: { id: 1, filed: 2, tagged: 2, left: 0, asked: true },
+    same: [{ id: 9, missions: [3, 1], title: 'Round totals once, at the end', why: 'Both are about the cart and checkout rounding differently, which leaves totals a cent apart.' }],
+  },
   transcripts: { 1: [user('Check the checkout'), ...helpers.map((x) => ({ type: 'subagent' as const, ...x })), said('Two agents are on it.')] },
 }) as Required<ReturnType<typeof snapshot>>;
 const mirrored: SharedUi = {
-  app, settings, bays, sessions, missions, memory, plugins, mcp, sync, update, transcripts, stats: null, cpuHistory: [], activity: [], toasts: [], savedDraftSessions: [], drafts: {},
+  app, settings, bays, sessions, missions, organizer, memory, plugins, mcp, sync, update, transcripts, stats: null, cpuHistory: [], activity: [], toasts: [], savedDraftSessions: [], drafts: {},
   reviewDraft: null, dock: {}, drawer: {}, drawerHeight: 260, settingsCat: 'appearance', memoryTab: 'notes', revealMission: null, revealMemory: null, revealEdit: false, captureTick: 0,
   settingsLink: 0, overlay: null, terminals: {}, subagents: { 1: helpers }, threads: { '1:review-checkout': { items: [user('Review it'), said(prose(9))], ready: true } },
 };

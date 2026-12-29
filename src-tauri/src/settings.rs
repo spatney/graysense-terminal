@@ -114,6 +114,8 @@ pub struct Settings {
     /// A key that brings Graysense to the front from any app ("Ctrl+Alt+Space"), if any.
     pub summon_key: Option<String>,
     pub memory: MemorySettings,
+    /// Copilot files and tags the missions agents add, and finds the ones that are the same work.
+    pub organize_missions: bool,
     /// Folder that holds each session's own folder (`None` = `~\Graysense\Sessions`).
     pub sessions_root: Option<String>,
     /// New sessions get their own folder under the sessions folder (otherwise the last folder used).
@@ -193,6 +195,7 @@ impl Default for Settings {
             zoom: 1.0,
             summon_key: None,
             memory: MemorySettings::default(),
+            organize_missions: true,
             sessions_root: None,
             session_folders: true,
             auto_update: true,
@@ -308,6 +311,7 @@ impl Settings {
         add("sessions_folder", json!(self.sessions_root().display().to_string()), json!("absolute folder path, or null for ~\\Graysense\\Sessions"), "Where new sessions get their own folders.");
         add("session_folders", json!(self.session_folders), json!("boolean"), "Give every new session its own folder inside sessions_folder.");
         add("auto_update", json!(self.auto_update), json!("boolean"), "Download Graysense updates in the background; they install on restart or when Graysense closes.");
+        add("organize_missions", json!(self.organize_missions), json!("boolean"), "After agents add missions, Copilot (memory.learning_model) files them under their project, tags them and suggests combining the ones that are the same work.");
         add("memory.enabled", json!(self.memory.enabled), json!("boolean"), "Master switch for Graysense memory.");
         add("memory.learn", json!(self.memory.learn), json!("boolean"), "Learn from conversations in the background.");
         add("memory.share", json!(self.memory.inject), json!("boolean"), "Share relevant memories with agents.");
@@ -449,6 +453,7 @@ impl Settings {
                 }
                 "session_folders" => next.session_folders = flag()?,
                 "auto_update" => next.auto_update = flag()?,
+                "organize_missions" => next.organize_missions = flag()?,
                 "memory.enabled" => next.memory.enabled = flag()?,
                 "memory.learn" => next.memory.learn = flag()?,
                 "memory.share" => next.memory.inject = flag()?,
@@ -508,6 +513,7 @@ pub const SYNCED_KEYS: &[&str] = &[
     "default_model",
     "default_effort",
     "default_context",
+    "organize_missions",
     "memory.learn",
     "memory.share",
     "memory.review_all",

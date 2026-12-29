@@ -1,7 +1,7 @@
-import { act, closePage, goTo, openSession, pickFolder } from '../../lib/api';
-import { baseName } from '../../lib/format';
-import { likelyFirst, STATUS_NAMES, STATUSES } from '../../lib/missions';
-import { saveMissions } from '../../lib/missionText';
+import { act, closePage, goTo, newAgent, openSession, pickFolder } from '../../lib/api';
+import { baseName, pathKey } from '../../lib/format';
+import { likelyFirst, STATUS_NAMES, STATUSES, tagsOf } from '../../lib/missions';
+import { changeMissions, saveMissions } from '../../lib/missionText';
 import { fillDraft, useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
 import { recentFolderItems } from '../folders';
@@ -49,12 +49,72 @@ export function folderItems(m: MissionDto): MenuItem[] {
 export const statusItems = (m: MissionDto, move: (status: MissionStatus) => void): MenuItem[] =>
   STATUSES.map((status) => ({ label: STATUS_NAMES[status], icon: ICONS[status], checked: m.status === status, onSelect: () => move(status) }));
 
-/** An agent is put on a mission: writing in it is over (the detail is its id). */
-export const STARTING = 'gs-mission-starting';
+/** Writing in a mission is over (the detail is its id): an agent is put on it, or it's combined with others. */
+export const WRITTEN = 'gs-mission-written';
+const endWriting = (id: number) => window.dispatchEvent(new CustomEvent(WRITTEN, { detail: id }));
+
+/** The most tags a mission has. */
+const MAX_TAGS = 6;
+
+/** Put a tag on a mission, or take it off. One at a time: on a phone, the last one may not show yet. */
+export const setTag = (m: MissionDto, tag: string, on: boolean) => void act({ type: 'missionTag', id: m.id, tag, on });
+
+/** Tags to put on a mission or take off: its own, then those of the project's others, then the rest. */
+export function tagItems(m: MissionDto, onNew?: () => void): MenuItem[] {
+  const { missions } = useUi.getState();
+  const has = m.tags ?? [];
+  const used = [missions.filter((x) => x.dir === m.dir), missions].flatMap((list) => tagsOf(list).map((t) => t.tag));
+  const tags = [...new Set([...has, ...used])].slice(0, 24).map((tag) => {
+    const on = has.includes(tag);
+    return { label: `#${tag}`, icon: 'blank', checked: on, disabled: !on && has.length >= MAX_TAGS, onSelect: () => setTag(m, tag, !on) };
+  });
+  if (!onNew) return tags;
+  return [{ label: 'New tag…', icon: 'add', disabled: has.length >= MAX_TAGS, onSelect: onNew }, ...(tags.length ? [{ sep: true as const }, ...tags] : [])];
+}
+
+/** Nobody has started on it. */
+const isIdea = (m: MissionDto) => m.status === 'idea' && m.bay == null;
+
+/** Make one mission of several, with all that they said: the first one's notes, then those of the others. Returns its id. */
+export function combine(ids: number[], title: string, same?: number) {
+  ids.forEach(endWriting);
+  const others = ids.slice(1);
+  return changeMissions(
+    ids,
+    () => act<number>({ type: 'missionsCombine', ids, title, ...(same != null && { same }) }),
+    () => !useUi.getState().missions.some((m) => others.includes(m.id)),
+  );
+}
+
+/** The ideas a mission could be combined with, its project's first. `show`: the one they become. */
+function combineItems(m: MissionDto, show: (id: number) => void): MenuItem[] {
+  if (!m.tags || !isIdea(m)) return [];
+  const near = (x: MissionDto) => (x.dir ? pathKey(x.dir) : '') === (m.dir ? pathKey(m.dir) : '');
+  // What an incognito session came up with stays out of the ones that sync.
+  const others = useUi.getState().missions.filter((x) => x.id !== m.id && isIdea(x) && !x.private === !m.private);
+  const list = [...others.filter(near), ...others.filter((x) => !near(x))].slice(0, 15);
+  return list.length ? [{ label: 'Combine with', icon: 'combine', tip: 'Makes one mission of the two, with the notes of both', submenu: list.map((x) => ({ label: x.title, icon: near(x) ? 'lightbulb' : 'folder', onSelect: () => void combine([m.id, x.id], m.title).then((id) => id != null && show(id)) })) }] : [];
+}
+
+const checkText = (dir: string) => `Check the open missions of this project on my Graysense mission board against the code. List them with graysense_missions (folder: ${dir}), then find out for each whether it is:
+
+- done already
+- no longer needed, or overtaken by how the code works now
+- the same work as another one
+- still worth doing
+
+Don't change any code. Tell me what you found and what shows it, then put the board in order with one graysense_missions update: mark as done only what the code has already, combine what's the same work, and correct titles and notes that are out of date.`;
+
+/** Open a session in a project to check which of its missions are still needed. What it's asked is still to send. */
+export async function checkMissions(dir: string) {
+  await saveMissions();
+  const bay = await newAgent(dir);
+  if (bay != null) fillDraft(bay, checkText(dir));
+}
 
 /** Do what puts an agent on a mission, once the core has all that was written about it. */
 function begin(m: MissionDto, start: () => void) {
-  window.dispatchEvent(new CustomEvent(STARTING, { detail: m.id }));
+  endWriting(m.id);
   void saveMissions(m.id).then((saved) => saved && start());
 }
 
@@ -97,10 +157,11 @@ export function launchItems(m: MissionDto, at: Place): MenuItem[] {
 }
 
 /** Everything that can be done with a mission. */
-export function missionItems(m: MissionDto, at: Place, on: { read?: () => void; edit: () => void; move: (status: MissionStatus) => void; remove: () => void }): MenuItem[] {
+export function missionItems(m: MissionDto, at: Place, on: { read?: () => void; edit: () => void; move: (status: MissionStatus) => void; remove: () => void; show: (id: number) => void }): MenuItem[] {
   const { bays, missions } = useUi.getState();
   const bay = agentOf(m, bays);
   const session = m.sessionId;
+  const tags = m.tags ? tagItems(m) : [];
   const top = m.status === 'done' || fromOlder(m) ? undefined : missions.find((x) => x.status === m.status);
   return [
     ...(on.read ? [{ label: 'Read', icon: 'book', hint: 'Enter', onSelect: on.read }] : []),
@@ -109,10 +170,12 @@ export function missionItems(m: MissionDto, at: Place, on: { read?: () => void; 
     ...launchItems(m, at),
     { sep: true },
     { label: 'Folder', icon: 'folder', submenu: folderItems(m) },
+    ...(tags.length ? [{ label: 'Tags', icon: 'tag', submenu: tags }] : []),
     { label: 'Status', icon: ICONS[m.status], submenu: statusItems(m, on.move) },
     ...(top && top.id !== m.id ? [{ label: 'Move to top', icon: 'arrow-up', onSelect: () => void act({ type: 'missionMove', id: m.id, before: top.id }) }] : []),
     { sep: true },
     { label: 'Edit', icon: 'edit', hint: 'F2', onSelect: on.edit },
+    ...combineItems(m, on.show),
     { label: 'Copy', icon: 'copy', tip: 'Its title and notes, as Markdown', onSelect: () => void copyText(m.notes ? `# ${m.title}\n\n${m.notes}` : m.title, 'Mission copied') },
     { label: 'Delete', icon: 'trash', hint: 'Del', danger: true, onSelect: on.remove },
   ];
@@ -160,6 +223,18 @@ export function WorkChip({ m, bay }: { m: MissionDto; bay: BayDto | null }) {
       {s && (s.busy ? <Shimmer className="msn-chip-status" text={s.label} /> : <span className={`msn-chip-status${s.attention ? ' attention' : ''}`}>{s.label}</span>)}
     </button>
   );
+}
+
+/** What a mission is about. Each finds the others that have it (`words`: what's searched for). */
+export function TagChips({ tags, words, onFind }: { tags: string[]; words?: string[]; onFind: (tag: string) => void }) {
+  return tags.map((tag) => {
+    const on = !!words?.includes(`#${tag}`);
+    return (
+      <button key={tag} type="button" className={`msn-tag${on ? ' on' : ''}`} aria-pressed={on} data-tip={on ? 'Show all of them again' : `Show what’s tagged ${tag}`} onClick={() => onFind(tag)}>
+        #{tag}
+      </button>
+    );
+  });
 }
 
 /** The folder a mission is for, and its menu. `ask`: say so when it has none. */

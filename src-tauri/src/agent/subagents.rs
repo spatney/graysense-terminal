@@ -934,7 +934,7 @@ mod tests {
     fn a_request_says_which_subagent_is_asking() {
         let ask = |v: &mut AgentView, agent: Option<String>| {
             let raw = json!({ "promptRequest": { "kind": "write", "toolCallId": "x1" } });
-            v.push(Item::Permission(PermissionPrompt { request_id: "r".into(), raw, agent, reply: Some(tokio::sync::oneshot::channel().0), outcome: None, feedback: String::new() }));
+            v.push(Item::Permission(PermissionPrompt { request_id: "r".into(), raw, agent, reply: Some(tokio::sync::oneshot::channel().0), outcome: None, feedback: String::new(), about: None }));
             v.refresh_waiting();
         };
         let mut v = view();

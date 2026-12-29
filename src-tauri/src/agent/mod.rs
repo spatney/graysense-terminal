@@ -110,6 +110,8 @@ pub struct PermissionPrompt {
     pub reply: Option<oneshot::Sender<PermDecision>>,
     pub outcome: Option<String>,
     pub feedback: String,
+    /// What it asks for in words, when what it passes is hard to read.
+    pub about: Option<String>,
 }
 
 impl PermissionPrompt {
@@ -636,6 +638,7 @@ pub fn tool_target(name: &str, args: &Value) -> Option<String> {
         "invoke_canvas_action" => s(args, "actionName"),
         "list_canvas_capabilities" => s(args, "canvasId"),
         "graysense_settings" => args.get("changes").and_then(|c| c.as_object()).map(|c| trunc(&c.keys().map(String::as_str).collect::<Vec<_>>().join(", "), 60)),
+        "graysense_missions" => s(args, "folder").map(|p| file(&p)),
         "graysense_mcp_servers" | "graysense_plugins" => match s(args, "action").as_deref() {
             Some("list") | None => None,
             _ => Some(trunc(&[s(args, "action"), s(args, "name").or_else(|| s(args, "source"))].into_iter().flatten().collect::<Vec<_>>().join(" "), 60)),
@@ -669,6 +672,7 @@ pub fn tool_verb(name: &str) -> String {
         "sql" => "Query".into(),
         "store_memory" => "Remember".into(),
         "graysense_add_mission" => "Add mission".into(),
+        "graysense_missions" => "Change missions".into(),
         "graysense_notify" => "Notify".into(),
         "graysense_settings" => "Change settings".into(),
         "graysense_mcp_servers" => "Manage MCP servers".into(),
@@ -694,6 +698,9 @@ pub fn tool_label(card: &ToolCard, target: Option<&str>) -> String {
     }
     if card.name == "graysense_settings" && card.args.get("action").and_then(|a| a.as_str()) != Some("set") {
         return "Read Graysense settings".into();
+    }
+    if card.name == "graysense_missions" && card.args.get("action").and_then(|a| a.as_str()) != Some("update") {
+        return "Read the mission board".into();
     }
     if card.args.get("action").and_then(|a| a.as_str()) == Some("list") {
         match card.name.as_str() {
@@ -2092,7 +2099,7 @@ mod tests {
         let notices = |v: &AgentView| v.items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
         let mut v = working();
         let (tx, mut rx) = oneshot::channel();
-        v.push(Item::Permission(PermissionPrompt { request_id: "permission".into(), raw: json!({}), agent: None, reply: Some(tx), outcome: None, feedback: String::new() }));
+        v.push(Item::Permission(PermissionPrompt { request_id: "permission".into(), raw: json!({}), agent: None, reply: Some(tx), outcome: None, feedback: String::new(), about: None }));
         v.apply(&ev("2", "abort", json!({ "reason": "user_initiated" })));
         v.apply(&ev("3", "session.info", json!({ "infoType": "notification", "message": "Operation cancelled by user" })));
         v.apply(&ev("4", "session.idle", json!({ "aborted": true })));

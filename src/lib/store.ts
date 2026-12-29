@@ -9,6 +9,7 @@ import type {
   McpDto,
   MemoryStateDto,
   MissionDto,
+  OrganizerDto,
   PluginsDto,
   SessionsDto,
   Settings,
@@ -103,6 +104,8 @@ interface UiState {
   /** What the ones being looked at said and did, by `threadKey`. */
   threads: Record<string, Thread>;
   missions: MissionDto[];
+  /** Null until the core says (one before 0.22 never does). */
+  organizer: OrganizerDto | null;
   sessions: SessionsDto;
   memory: MemoryStateDto;
   /** GitHub sync; null until the core says. */
@@ -206,6 +209,7 @@ export const useUi = create<UiState>(() => ({
   subagents: {},
   threads: {},
   missions: [],
+  organizer: null,
   sessions: empty.sessions,
   memory: empty.memory,
   sync: null,
@@ -333,6 +337,7 @@ export function applyUpdate(u: UiUpdate) {
         return was && JSON.stringify(was) === JSON.stringify(m) ? was : m;
       });
     }
+    if (u.organizer) next.organizer = u.organizer;
     if (next.bays && s.reviewDraft && !next.bays.some((b) => b.id === s.reviewDraft?.bay && b.agent?.rewind?.requestId === s.reviewDraft.requestId)) {
       next.reviewDraft = null;
     }
@@ -370,7 +375,9 @@ export function applyUpdate(u: UiUpdate) {
     else if (u.activity?.length) next.activity = [...u.activity.slice().reverse(), ...s.activity].slice(0, 300);
     if (u.toasts?.length) {
       const now = Date.now();
-      next.toasts = [...s.toasts, ...u.toasts.map((t) => ({ ...t, born: now }))].slice(-5);
+      // While an incognito session is open they can be about it, also once it's closed.
+      const hidden = (next.bays ?? s.bays).some((b) => b.agent?.incognito);
+      next.toasts = withToasts(s.toasts, u.toasts.map((t) => ({ ...t, private: t.private || hidden || undefined, born: now })));
     }
     if (u.fills?.length) {
       const drafts = { ...s.drafts };
@@ -401,6 +408,11 @@ export function patchAgent(bay: BayId, patch: Partial<AgentDto>) {
 function appended(item: ItemDto, field: string, text: string): ItemDto {
   const fields = item as unknown as Record<string, unknown>;
   return typeof fields[field] === 'string' ? ({ ...fields, [field]: fields[field] + text } as unknown as ItemDto) : item;
+}
+
+/** `toasts` with these added. One with the id of one that's there says something else by now, and takes its place. */
+export function withToasts(toasts: LocalToast[], added: LocalToast[]): LocalToast[] {
+  return [...toasts.filter((t) => !added.some((a) => a.id === t.id)), ...added].slice(-5);
 }
 
 let localToast = -1;

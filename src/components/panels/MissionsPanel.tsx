@@ -1,21 +1,24 @@
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, goTo, openSession, pickFolder } from '../../lib/api';
+import { act, changeSettings, goTo, openSession, pickFolder } from '../../lib/api';
 import { type MissionDrop, startMissionDrag, useDrag } from '../../lib/drag';
-import { isEditable } from '../../lib/focus';
-import { ago, agoLong, baseName, pathKey, shortPath } from '../../lib/format';
-import { foldersOf, type MissionFolder, opening, progress, says, snippet, STATUSES, wordsOf } from '../../lib/missions';
+import { isEditable, useKeepKeys } from '../../lib/focus';
+import { ago, agoLong, baseName, shortPath } from '../../lib/format';
+import { folderKey, foldersOf, type Grouping, GROUPINGS, groupsOf, type MissionFolder, type MissionGroup, opening, progress, reportText, says, searchTag, snippet, STATUSES, tagsOf, wordsOf } from '../../lib/missions';
 import { saveMissions, useMissions } from '../../lib/missionText';
 import { rangesOf } from '../../lib/notes';
 import { toast, useUi } from '../../lib/store';
-import type { BayDto, MissionDto, MissionStatus } from '../../lib/types';
+import type { BayDto, MissionDto, MissionStatus, OrganizerDto } from '../../lib/types';
 import { appPoint } from '../../remote/viewport';
 import { recentFolderItems } from '../folders';
 import { MarkdownLine } from '../Markdown';
 import { PageHead, usePageNarrow } from '../PageHead';
+import { Shimmer } from '../Shimmer';
 import { Icon, Marked, type MenuItem, showMenu, useAutosize } from '../ui';
 import { MissionReader } from './MissionReader';
-import { agentOf, FolderChip, fromOlder, launch, missionItems, type Place, sendTo, STARTING, WorkChip } from './missionParts';
+import { agentOf, checkMissions, FolderChip, fromOlder, launch, missionItems, type Place, sendTo, TagChips, WorkChip, WRITTEN } from './missionParts';
+
+const CHECK_TIP = 'An agent in the project finds out which missions are done or outdated. You see what it’s asked before it starts.';
 
 const LABELS: Record<MissionStatus, string> = { idea: 'Ideas', active: 'In progress', review: 'Ready for review', done: 'Done' };
 
@@ -34,10 +37,19 @@ const EMPTY: Record<MissionStatus, string> = {
 const DONE_SHOWN = 5;
 /** With more than this many there's something to search. */
 const FEW = 5;
+/** With more ideas than this, they get twice the room the other columns do. */
+const MANY = 6;
 
 /** Dismissed with "Got it" or by handing an idea over (the board's hint, which also says cards move between columns). */
 const HINT_KEY = 'gs-missions-board-hint';
 const COLLAPSED_KEY = 'gs-missions-collapsed';
+/** What ideas are put together by, and the groups that are folded away. */
+const GROUP_KEY = 'gs-missions-group';
+const SHUT_KEY = 'gs-missions-groups-shut';
+/** When the latest mission was added that was here on your last visit (Unix seconds). */
+const SEEN_KEY = 'gs-missions-seen';
+/** A card shows this many tags. */
+const TAGS_SHOWN = 3;
 
 /** The mission being read and the folder shown, while you're away from the page. */
 const kept: { open: number | null; folder: string | null } = { open: null, folder: null };
@@ -45,9 +57,6 @@ const kept: { open: number | null; folder: string | null } = { open: null, folde
 /** The capture request last handled. Module-level: Ctrl+Shift+I asks before this panel has mounted
  * (or loaded: one asked for before then is handled when it mounts). */
 let seenCaptureTick = 0;
-
-/** A card on its way to another column: there it's a new element, so the keyboard follows it. */
-let follow: { id: number; status: MissionStatus } | null = null;
 
 function readPref(key: string): string | null {
   try {
@@ -65,14 +74,23 @@ function writePref(key: string, value: string) {
   }
 }
 
-function loadCollapsed(): Set<MissionStatus> {
+function readList(key: string): unknown[] | null {
   try {
-    const v: unknown = JSON.parse(readPref(COLLAPSED_KEY) ?? 'null');
-    if (Array.isArray(v)) return new Set(SECTIONS.filter((s) => v.includes(s)));
+    const v: unknown = JSON.parse(readPref(key) ?? 'null');
+    return Array.isArray(v) ? v : null;
   } catch {
-    // A malformed value falls back to the default.
+    return null;
   }
-  return new Set<MissionStatus>(['done']);
+}
+
+function loadCollapsed(): Set<MissionStatus> {
+  const v = readList(COLLAPSED_KEY);
+  return new Set<MissionStatus>(v ? SECTIONS.filter((s) => v.includes(s)) : ['done']);
+}
+
+function loadGrouping(): Grouping {
+  const v = readPref(GROUP_KEY);
+  return v && v in GROUPINGS ? (v as Grouping) : 'folder';
 }
 
 /** Counts now and then, so relative times stay fresh. */
@@ -112,12 +130,47 @@ function useMenuOwner<T>(): [T | null, (owner: T) => void] {
 }
 
 function setStatus(m: MissionDto, status: MissionStatus) {
-  if (m.status === status) return;
-  follow = { id: m.id, status };
-  void act({ type: 'missionStatus', id: m.id, status });
+  if (m.status !== status) void act({ type: 'missionStatus', id: m.id, status });
+}
+
+/** Put a mission in another group: that changes its folder, or the tag it was in the other one for. */
+function regroup(m: MissionDto, by: Grouping, from: string | undefined, to: MissionGroup) {
+  const name = to.key ? to.name : by === 'folder' ? 'no folder' : 'no tags';
+  if (by === 'folder') {
+    void act({ type: 'missionSetDir', id: m.id, dir: to.dir });
+    toast('ok', `“${m.title}” is now for ${name}`, ['Undo', () => void act({ type: 'missionSetDir', id: m.id, dir: m.dir })]);
+  } else {
+    const had = m.tags ?? [];
+    const setTags = (tags: string[]) => void act({ type: 'missionSetTags', id: m.id, tags });
+    setTags(to.key ? [to.key, ...had.filter((t) => t !== to.key && t !== from)] : []);
+    toast('ok', `“${m.title}” now has ${name}`, ['Undo', () => setTags(had)]);
+  }
 }
 
 const cardsIn = (root: Element | null) => Array.from(root?.querySelectorAll<HTMLElement>('[data-msn-card]') ?? []);
+
+/** The card an arrow key goes to from `el`: up and down by line, across when they're side by side. */
+function cardToward(cards: HTMLElement[], el: HTMLElement, key: string): HTMLElement | undefined {
+  const at = cards.map((c) => ({ c, ...(({ left, top }) => ({ left, top }))(c.getBoundingClientRect()) }));
+  const i = cards.indexOf(el);
+  const from = at[i];
+  const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+  const inLine = (y: number) => at.filter((x) => Math.abs(x.top - y) < 2);
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return inLine(from.top).length < 2 ? undefined : inLine(from.top).find((x) => x.c === cards[i + step])?.c;
+  // One below the other.
+  if (at.every((x) => x.left === from.left)) return cards[i + step];
+  const beyond = at.filter((x) => (x.top - from.top) * step > 2);
+  const line = inLine(step > 0 ? Math.min(...beyond.map((x) => x.top)) : Math.max(...beyond.map((x) => x.top)));
+  return line.sort((a, b) => Math.abs(a.left - from.left) - Math.abs(b.left - from.left))[0]?.c;
+}
+
+/** How wide each column is: the ones with nothing in them make room, for the ideas above all when there are many. */
+function widths(missions: MissionDto[]): string {
+  return STATUSES.map((s) => {
+    const n = missions.filter((m) => m.status === s).length;
+    return !n && s !== 'idea' ? 'var(--msn-empty)' : `minmax(220px, ${s === 'idea' && n > MANY ? 2 : 1}fr)`;
+  }).join(' ');
+}
 
 function without<T>(set: Set<T>, x: T): Set<T> {
   if (!set.has(x)) return set;
@@ -143,8 +196,11 @@ interface Draft {
   focused: boolean;
 }
 
-/** `folder`: only its missions are shown, so a new idea is for it too. `hidden`: a mission is being read in its place. */
-function Capture({ draft, folder, hidden, onAdded }: { draft: RefObject<Draft>; folder: string | null; hidden: boolean; onAdded: (id: number, dir: string | null) => void }) {
+/**
+ * `folder`: only its missions are shown, so a new idea is for it too. `into`: one is asked for in a
+ * folder (`n` counts the times). `hidden`: a mission is being read in its place.
+ */
+function Capture({ draft, folder, into, hidden, onAdded }: { draft: RefObject<Draft>; folder: string | null; into: { dir: string | null; n: number }; hidden: boolean; onAdded: (id: number, dir: string | null) => void }) {
   const [text, setText] = useState(draft.current.text);
   const [dir, setDir] = useState(draft.current.dir);
   const [inFolder, setInFolder] = useState(folder);
@@ -155,6 +211,14 @@ function Capture({ draft, folder, hidden, onAdded }: { draft: RefObject<Draft>; 
   const ref = useRef<HTMLTextAreaElement>(null);
   const tick = useUi((s) => s.captureTick);
   useAutosize(ref, text, 220);
+  const [wanted, setWanted] = useState(into.n);
+  if (wanted !== into.n) {
+    setWanted(into.n);
+    setDir(into.dir);
+  }
+  useEffect(() => {
+    if (into.n) ref.current?.focus();
+  }, [into.n]);
 
   useEffect(() => {
     draft.current.text = text;
@@ -267,6 +331,9 @@ function ActionButton({ icon, tip, onClick }: { icon: string; tip: string; onCli
 /** What the page does for its cards. It stays the same, so a card renders again only when its mission does. */
 interface CardActions {
   read: (id: number, how?: { edit?: boolean; keyboard?: boolean }) => void;
+  /** Read one that may be out of sight. */
+  show: (id: number) => void;
+  find: (tag: string) => void;
   remove: (m: MissionDto, from: HTMLElement | null) => void;
   drop: (m: MissionDto, to: MissionDrop) => void;
 }
@@ -277,15 +344,22 @@ interface CardProps {
   bay: BayDto | null;
   /** What's searched for. */
   words: string[];
+  /** It's among others for its folder, or with this tag: that's said once, above them. */
+  inFolder: boolean;
+  underTag?: string;
   /** It's the one being read. */
   open: boolean;
+  /** An agent added it since your last visit. */
+  isNew: boolean;
+  /** Copilot thinks another one is the same work. */
+  alike: boolean;
   fresh: boolean;
   /** Goes up as time passes (`useTick`). */
   tick: number;
   on: CardActions;
 }
 
-const MissionCard = memo(function MissionCard({ m, bay, words, open, fresh, on }: CardProps) {
+const MissionCard = memo(function MissionCard({ m, bay, words, inFolder, underTag, open, isNew, alike, fresh, on }: CardProps) {
   const [menu, setMenu] = useMenuOwner<true>();
   const dragging = useDrag((s) => s.mission?.id === m.id);
   const slot = useDrag((s) => s.mission?.spot?.before === m.id);
@@ -297,7 +371,7 @@ const MissionCard = memo(function MissionCard({ m, bay, words, open, fresh, on }
     setMenu(true);
     showMenu(at, items, { alignRight });
   };
-  const items = (at: Place) => missionItems(m, at, { read: () => on.read(m.id, { keyboard: true }), edit: () => on.read(m.id, { edit: true }), move: (status) => setStatus(m, status), remove: () => on.remove(m, ref.current) });
+  const items = (at: Place) => missionItems(m, at, { read: () => on.read(m.id, { keyboard: true }), edit: () => on.read(m.id, { edit: true }), move: (status) => setStatus(m, status), remove: () => on.remove(m, ref.current), show: on.show });
 
   let primary: ReactNode;
   const session = m.sessionId;
@@ -345,6 +419,7 @@ const MissionCard = memo(function MissionCard({ m, bay, words, open, fresh, on }
       onKeyDown={keys}
     >
       <div className="msn-title">
+        {isNew && <span className="msn-new" role="img" aria-label="New" data-tip="An agent added it since you were last here" />}
         {m.status === 'done' && <Icon name="pass-filled" className="msn-check" />}
         <span className="msn-title-text">
           <Marked text={m.title} ranges={rangesOf(m.title, words)} />
@@ -354,7 +429,13 @@ const MissionCard = memo(function MissionCard({ m, bay, words, open, fresh, on }
       <div className="msn-meta">
         <div className="msn-tags">
           <WorkChip m={m} bay={bay} />
-          <FolderChip m={m} />
+          {!inFolder && <FolderChip m={m} />}
+          <TagChips tags={(m.tags ?? []).filter((t) => t !== underTag).slice(0, TAGS_SHOWN)} words={words} onFind={on.find} />
+          {alike && (
+            <span className="msn-alike" role="img" aria-label="Looks like the same work as another one" data-tip="Looks like the same work as another one">
+              <Icon name="combine" />
+            </span>
+          )}
           {tasks && (
             <span className={`msn-tasks${tasks.done === tasks.all ? ' all' : ''}`} data-tip={`${tasks.done} of ${tasks.all} on its checklist done`}>
               <Icon name="checklist" /> {tasks.done}/{tasks.all}
@@ -397,14 +478,77 @@ function Column({ status, count, empty, children }: { status: MissionStatus; cou
   );
 }
 
-/** Where a mission dragged past the last in a column would go. */
-function DropEnd({ status }: { status: MissionStatus }) {
-  const here = useDrag((s) => status !== 'done' && s.mission?.spot?.status === status && s.mission.spot.before === null);
+/** Where a mission dragged past the last in a column (or a `group` in it) would go. */
+function DropEnd({ status, group }: { status: MissionStatus; group?: string }) {
+  const here = useDrag((s) => status !== 'done' && s.mission?.spot?.status === status && s.mission.spot.before === null && s.mission.spot.group === group);
   return here ? <div className="msn-end" /> : null;
 }
 
-/** Search the missions, and show one folder's. */
-function Find({ query, onQuery, folders, folder, loose, onFolder, onFirst, input }: {
+/** Ideas for one project, or with one tag. One that's dragged here from elsewhere becomes one of them. */
+function Group({ g, shut, news, onToggle, onMenu, children }: { g: MissionGroup; shut: boolean; news: boolean; onToggle: () => void; onMenu: (at: Element) => void; children: ReactNode }) {
+  const drop = useDrag((s) => s.mission?.spot?.group === g.key && !g.missions.some((m) => m.id === s.mission?.id));
+  return (
+    <div className={`msn-grp${drop ? ' drop' : ''}`} data-msn-group={g.key}>
+      <div className="msn-grp-head">
+        <h3>
+          <button type="button" className="msn-grp-name" aria-expanded={!shut} data-tip={g.dir ?? undefined} onClick={onToggle}>
+            <Icon name="chevron-right" className={`msn-sec-chev${shut ? '' : ' open'}`} />
+            <span className="ellipsis">{g.name}</span>
+            <span className="msn-sec-count">{g.missions.length}</span>
+            {shut && news && <span className="msn-new" role="img" aria-label="Has new ones" />}
+          </button>
+        </h3>
+        <button type="button" className="icon-btn sm" aria-label={`More for ${g.name}`} data-tip="More" aria-haspopup="menu" onClick={(e) => onMenu(e.currentTarget)}>
+          <Icon name="kebab-vertical" />
+        </button>
+      </div>
+      <div className="msn-cards">
+        {!shut && children}
+        <DropEnd status="idea" group={g.key} />
+      </div>
+    </div>
+  );
+}
+
+/** What Copilot is doing to the board, or did. */
+function Organized({ organizer: { reading, report, same }, onReview }: { organizer: OrganizerDto; onReview: () => void }) {
+  if (reading != null) {
+    return (
+      <div className="pg-note msn-note" role="status">
+        <Icon name="wand" className="msn-live" />
+        <Shimmer className="ellipsis" text={`Copilot is reading ${reading} missions: which project they’re for, what they’re about, which are the same work…`} />
+      </div>
+    );
+  }
+  return (
+    <div className="msn-notes-row">
+      {report && (
+        <div className="pg-note msn-note" role="status">
+          <Icon name="wand" />
+          <span>{reportText(report)}</span>
+          <button type="button" className="link-btn" onClick={() => void act({ type: 'missionsUndo', id: report.id })}>
+            Undo
+          </button>
+          <button type="button" className="icon-btn sm" aria-label="Dismiss" data-tip="Dismiss" onClick={() => void act({ type: 'missionsSeen', id: report.id })}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      {same.length > 0 && (
+        <div className="pg-note msn-note" role="status">
+          <Icon name="combine" />
+          <span>{same.length > 1 ? `Copilot found ${same.length} sets of ideas that look like the same work.` : `${same[0].missions.length} ideas look like the same work.`}</span>
+          <button type="button" className="link-btn" onClick={onReview}>
+            Review
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Search the missions, show one folder's or what has a tag, and choose what ideas are together by. */
+function Find({ query, onQuery, folders, folder, loose, onFolder, tags, words, onTag, by, onBy, onFirst, input }: {
   query: string;
   onQuery: (q: string) => void;
   folders: MissionFolder[];
@@ -413,6 +557,11 @@ function Find({ query, onQuery, folders, folder, loose, onFolder, onFirst, input
   /** How many have none. */
   loose: number;
   onFolder: (key: string | null) => void;
+  tags: { tag: string; open: number }[];
+  words: string[];
+  onTag: (tag: string) => void;
+  by: Grouping;
+  onBy: (by: Grouping) => void;
   /** Read the first that's found. */
   onFirst: () => void;
   input: RefObject<HTMLInputElement | null>;
@@ -426,6 +575,12 @@ function Find({ query, onQuery, folders, folder, loose, onFolder, onFirst, input
       { sep: true },
       ...folders.map((f) => ({ label: f.name, detail: twice(f.name) ? shortPath(f.dir, home) : undefined, tip: f.dir, icon: 'folder', hint: f.open ? String(f.open) : undefined, checked: folder === f.key, onSelect: () => onFolder(f.key) })),
       ...(loose ? [{ label: 'No folder', icon: 'blank', hint: String(loose), checked: folder === '', onSelect: () => onFolder('') }] : []),
+      { sep: true },
+      ...(tags.length ? [{ label: 'Tagged', icon: 'tag', submenu: tags.map(({ tag, open }) => ({ label: `#${tag}`, icon: 'blank', hint: open ? String(open) : undefined, checked: words.includes(`#${tag}`), onSelect: () => onTag(tag) })) }] : []),
+      {
+        label: 'Group ideas by', icon: 'list-tree',
+        submenu: (Object.keys(GROUPINGS) as Grouping[]).filter((g) => g !== 'tag' || tags.length > 0).map((g) => ({ label: GROUPINGS[g], icon: 'blank', checked: by === g, onSelect: () => onBy(g) })),
+      },
     ], { alignRight: true });
   };
   return (
@@ -449,8 +604,8 @@ function Find({ query, onQuery, folders, folder, loose, onFolder, onFirst, input
           }}
         />
       </div>
-      {(folder !== null || folders.length > 1 || (folders.length > 0 && loose > 0)) && (
-        <button type="button" className={`btn msn-filter${folder === null ? '' : ' on'}`} aria-haspopup="menu" aria-label={`Show missions of: ${shown}`} data-tip="Show one folder’s missions" onClick={(e) => menu(e.currentTarget)}>
+      {(folder !== null || folders.length > 1 || (folders.length > 0 && loose > 0) || tags.length > 0) && (
+        <button type="button" className={`btn msn-filter${folder === null ? '' : ' on'}`} aria-haspopup="menu" aria-label={`Show missions of: ${shown}`} data-tip="What to show, and how ideas are grouped" onClick={(e) => menu(e.currentTarget)}>
           <Icon name="folder" />
           <span className="ellipsis">{shown}</span>
           <Icon name="chevron-down" />
@@ -469,6 +624,7 @@ export function MissionsPanel() {
   const tick = useTick(30_000);
   const narrow = usePageNarrow();
   const missions = useMissions();
+  const organizer = useUi((s) => s.organizer);
   const bays = useUi((s) => s.bays);
   const reveal = useUi((s) => s.revealMission);
   const captureTick = useUi((s) => s.captureTick);
@@ -480,6 +636,12 @@ export function MissionsPanel() {
   const [editId, setEditId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [wanted, setWanted] = useState(kept.folder);
+  const [grouping, setGrouping] = useState(loadGrouping);
+  const [shut, setShut] = useState(() => new Set(readList(SHUT_KEY)));
+  const [into, setInto] = useState<{ dir: string | null; n: number }>({ dir: null, n: 0 });
+  /** What an agent added after this is new, until it's read. */
+  const [lastSeen] = useState(() => Number(readPref(SEEN_KEY)) || Infinity);
+  const [readNow, setReadNow] = useState<Set<number>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrolledTo = useRef<number | null>(null);
@@ -492,6 +654,7 @@ export function MissionsPanel() {
   const held = useRef<{ id: number; top: number } | null>(null);
 
   const folders = useMemo(() => foldersOf(missions), [missions]);
+  const tags = useMemo(() => tagsOf(missions), [missions]);
   const loose = useMemo(() => missions.filter((m) => !m.dir && m.status !== 'done').length, [missions]);
   // The last mission of the folder shown can go, or move to another.
   const folder = wanted === null || (wanted === '' ? folders.length > 0 && loose > 0 : folders.some((f) => f.key === wanted)) ? wanted : null;
@@ -503,26 +666,36 @@ export function MissionsPanel() {
   const groups = useMemo(() => {
     const g: Record<MissionStatus, MissionDto[]> = { active: [], review: [], idea: [], done: [] };
     for (const m of missions) {
-      if (says(m, words) && (folder === null || (m.dir ? pathKey(m.dir) : '') === folder)) ((g[m.status] as MissionDto[] | undefined) ?? g.idea).push(m);
+      if (says(m, words) && (folder === null || folderKey(m.dir) === folder)) ((g[m.status] as MissionDto[] | undefined) ?? g.idea).push(m);
     }
     const when = (m: MissionDto) => m.finished ?? m.created;
     g.done.sort((a, b) => when(b) - when(a));
     return g;
   }, [missions, words, folder]);
 
+  // Without tags there's nothing to group by them.
+  const by = grouping === 'tag' && !tags.length ? 'folder' : grouping;
+  const ideas = useMemo(() => groupsOf(groups.idea, by), [groups, by]);
+  const isShut = (key: string) => !words.length && shut.has(`${by}:${key}`);
+
   const open = missions.find((m) => m.id === openId) ?? null;
-  const column = (open && groups[open.status]) ?? [];
+  const column = !open ? [] : open.status === 'idea' && ideas ? ideas.flatMap((g) => (isShut(g.key) ? [] : g.missions)) : (groups[open.status] ?? []);
   const at = open ? column.indexOf(open) : -1;
   const [before, after] = at < 0 ? [undefined, undefined] : [column[at - 1]?.id, column[at + 1]?.id];
 
   useEffect(() => writePref(COLLAPSED_KEY, JSON.stringify([...collapsed])), [collapsed]);
+  useEffect(() => writePref(SHUT_KEY, JSON.stringify([...shut])), [shut]);
+  useEffect(() => writePref(GROUP_KEY, grouping), [grouping]);
+  useEffect(() => {
+    if (missions.length) writePref(SEEN_KEY, String(Math.max(...missions.map((m) => m.created))));
+  }, [missions]);
   useEffect(() => {
     kept.open = open?.id ?? null;
     kept.folder = folder;
   }, [open?.id, folder]);
 
   /** How things are, for what's called later. */
-  const place = useRef<{ openId: number | null; before?: number; after?: number; narrow: boolean; missions: MissionDto[]; groups: typeof groups; read: CardActions['read']; close: () => void }>(null!);
+  const place = useRef<{ openId: number | null; before?: number; after?: number; narrow: boolean; missions: MissionDto[]; groups: typeof groups; ideas: MissionGroup[] | null; by: Grouping; read: CardActions['read']; show: CardActions['show']; close: () => void }>(null!);
 
   const card = useCallback((id: number) => rootRef.current?.querySelector<HTMLElement>(`[data-msn-card="${id}"]`) ?? null, []);
 
@@ -535,10 +708,23 @@ export function MissionsPanel() {
     takeKeys.current = keyboard || narrow;
     if (place.current.openId == null) hold(id);
     setOpenId(id);
+    setReadNow((r) => (r.has(id) ? r : new Set([...r, id])));
     setEditId(edit ? id : null);
     // It can be the one that's open already.
     again();
   }, [narrow, hold]);
+
+  /** Whatever is shown, it's among it. */
+  const show = (id: number) => {
+    const m = missions.find((x) => x.id === id);
+    if (!m) return toast('info', 'That mission is no longer on the board.');
+    if (!says(m, words)) setQuery('');
+    if (folder !== null && folderKey(m.dir) !== folder) setWanted(null);
+    setCollapsed((c) => without(c, m.status));
+    const all = groupsOf(missions.filter((x) => x.status === 'idea'), by);
+    setShut((c) => without(c, `${by}:${all?.find((g) => g.missions.includes(m))?.key}`));
+    read(m.id, { keyboard: true });
+  };
 
   const close = useCallback(() => {
     const reader = rootRef.current?.querySelector('.msn-read');
@@ -555,10 +741,12 @@ export function MissionsPanel() {
   }, []);
 
   useLayoutEffect(() => {
-    place.current = { openId: open && openId, before, after, narrow, missions, groups, read, close };
+    place.current = { openId: open && openId, before, after, narrow, missions, groups, ideas, by, read, show, close };
   });
   const on = useMemo<CardActions>(() => ({
     read: (id, how) => place.current.read(id, how),
+    show: (id) => place.current.show(id),
+    find: (tag) => setQuery((q) => searchTag(q, tag)),
     remove(m, from) {
       const p = place.current;
       const next = from && neighbour(from);
@@ -578,10 +766,11 @@ export function MissionsPanel() {
       }
       // What's done is in the order it was, and keeps its place for when it's reopened.
       if (to.status === 'done' || fromOlder(m)) return setStatus(m, to.status);
-      if (to.status !== m.status) follow = { id: m.id, status: to.status };
-      const { missions, groups } = place.current;
-      // At the end is after the last one that's shown, not after those that aren't.
-      const last = groups[to.status].findLast((x) => x.id !== m.id);
+      const { missions, groups, ideas, by } = place.current;
+      const group = to.group == null ? undefined : ideas?.find((g) => g.key === to.group);
+      if (group && !group.missions.some((x) => x.id === m.id)) regroup(m, by, ideas?.find((g) => g.missions.some((x) => x.id === m.id))?.key, group);
+      // At the end is after the last one that's shown there, not after those that aren't.
+      const last = (group?.missions ?? groups[to.status]).findLast((x) => x.id !== m.id);
       const next = last && missions.slice(missions.indexOf(last) + 1).find((x) => x.id !== m.id);
       void act({ type: 'missionMove', id: m.id, before: to.before ?? next?.id ?? null, ...(to.status !== m.status ? { status: to.status } : {}) });
     },
@@ -590,21 +779,15 @@ export function MissionsPanel() {
   useEffect(() => {
     if (reveal == null) return;
     useUi.setState({ revealMission: null });
-    const m = missions.find((x) => x.id === reveal);
-    if (!m) return toast('info', 'That mission is no longer on the board.');
-    // Whatever is shown, it's among it.
-    if (!says(m, words)) setQuery('');
-    if (folder !== null && (m.dir ? pathKey(m.dir) : '') !== folder) setWanted(null);
-    setCollapsed((c) => without(c, m.status));
-    read(m.id, { keyboard: true });
+    show(reveal);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal]);
 
   // Esc in its editor would take back what the agent is told.
   useEffect(() => {
-    const starting = (e: Event) => setEditId((id) => (id === (e as CustomEvent).detail ? null : id));
-    window.addEventListener(STARTING, starting);
-    return () => window.removeEventListener(STARTING, starting);
+    const over = (e: Event) => setEditId((id) => (id === (e as CustomEvent).detail ? null : id));
+    window.addEventListener(WRITTEN, over);
+    return () => window.removeEventListener(WRITTEN, over);
   }, []);
 
   // The board makes room for the mission being read, so its cards wrap elsewhere: the one you're at
@@ -664,37 +847,46 @@ export function MissionsPanel() {
     el.scrollIntoView({ block: 'nearest' });
   }, [fresh, missions, card]);
 
-  // A card that moved column once the core says so: the keyboard follows it, unless it went elsewhere meanwhile.
-  useLayoutEffect(() => {
-    const f = follow;
-    if (!f) return;
-    const m = missions.find((x) => x.id === f.id);
-    if (m && m.status !== f.status) return;
-    follow = null;
-    const el = m ? card(m.id) : null;
-    const now = document.activeElement;
-    if (el && (!now || now === document.body)) el.focus();
-  }, [missions, card]);
+  // A card that goes to another column or group is a new element there: the keyboard follows it.
+  // Otherwise it stays with the mission being read, or the page.
+  const keyboard = useKeepKeys(rootRef, (had) => {
+    const id = had.closest<HTMLElement>('[data-msn-card]')?.dataset.msnCard;
+    const el = id ? card(Number(id)) : null;
+    (el ?? rootRef.current?.querySelector<HTMLElement>('.msn-read') ?? rootRef.current)?.focus({ preventScroll: !el });
+  });
 
   const added = (id: number, dir: string | null) => {
     setQuery('');
-    if (folder !== null && (dir ? pathKey(dir) : '') !== folder) setWanted(null);
+    if (folder !== null && folderKey(dir) !== folder) setWanted(null);
     setFresh(id);
     setCollapsed((c) => without(c, 'idea'));
+    setShut((c) => without(c, `${by}:${by === 'folder' ? folderKey(dir) : ''}`));
   };
 
   const toggle = (status: MissionStatus) => setCollapsed((c) => (c.has(status) ? without(c, status) : new Set([...c, status])));
 
-  // Up and down go through a column's cards (or the list's); left and right, to the next column that
-  // has any. The mission being read beside them follows.
+  const groupMenu = (g: MissionGroup, at: Element) => {
+    const { dir, key } = g;
+    const keys = (ideas ?? []).map((x) => `${by}:${x.key}`);
+    showMenu(at, [
+      ...(by === 'folder' ? [{ label: 'Show only these', icon: 'filter', onSelect: () => setWanted(key) }] : key ? [{ label: 'Show only these', icon: 'filter', onSelect: () => setQuery((q) => (wordsOf(q).includes(`#${key}`) ? q : searchTag(q, key))) }] : []),
+      ...(by === 'folder' ? [{ label: 'New idea here', icon: 'add', onSelect: () => setInto((i) => ({ dir, n: i.n + 1 })) }] : []),
+      ...(dir && organizer ? [{ label: 'Check what’s still needed…', icon: 'tasklist', tip: CHECK_TIP, onSelect: () => void checkMissions(dir) }] : []),
+      ...(dir ? [{ label: 'Reveal in File Explorer', icon: 'folder', onSelect: () => void act({ type: 'revealPath', path: dir }) }] : []),
+      { sep: true },
+      { label: 'Collapse all', icon: 'collapse-all', onSelect: () => setShut((s) => new Set([...s, ...keys])) },
+      { label: 'Expand all', icon: 'expand-all', onSelect: () => setShut((s) => new Set([...s].filter((k) => !keys.includes(String(k))))) },
+    ], { alignRight: true });
+  };
+
+  // Up and down go through a column's cards (or the list's); left and right, to the one beside it or
+  // the next column that has any. The mission being read beside them follows.
   const navigate = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
     if (e.altKey || e.ctrlKey || e.metaKey || !el.matches('[data-msn-card]')) return;
-    let next: HTMLElement | undefined;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const cards = cardsIn(el.closest('.msn-board') ? el.closest('.msn-col') : el.closest('.msn-stack'));
-      next = cards[cards.indexOf(el) + (e.key === 'ArrowDown' ? 1 : -1)];
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    if (!/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
+    let next = cardToward(cardsIn(el.closest('.msn-board') ? el.closest('.msn-col') : el.closest('.msn-stack')), el, e.key);
+    if (!next && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       const from = el.closest('.msn-board .msn-col');
       if (!from) return;
       const cols = Array.from(e.currentTarget.querySelectorAll('.msn-col'));
@@ -726,7 +918,37 @@ export function MissionsPanel() {
     e.stopPropagation();
   };
 
-  const cards = (list: MissionDto[]) => list.map((m) => <MissionCard key={m.id} m={m} bay={agentOf(m, bays)} words={words} open={m.id === openId} fresh={fresh === m.id} tick={tick} on={on} />);
+  const organizeMenu = (at: Element) => {
+    const auto = useUi.getState().settings?.organize_missions;
+    const [one, ...more] = folders.filter((f) => f.open > 0);
+    const check = { icon: 'tasklist', tip: CHECK_TIP };
+    showMenu(at, [
+      ...(more.length
+        ? [{ ...check, label: 'Check what’s still needed in', submenu: [one, ...more].map((f) => ({ label: f.name, tip: f.dir, icon: 'folder', hint: String(f.open), onSelect: () => void checkMissions(f.dir) })) }]
+        : one ? [{ ...check, label: `Check what’s still needed in ${one.name}…`, onSelect: () => void checkMissions(one.dir) }] : []),
+      ...(one && auto !== undefined ? [{ sep: true as const }] : []),
+      ...(auto === undefined ? [] : [{ label: 'Organize what agents add', icon: 'blank', checked: auto, tip: 'By itself, a little after they add missions', onSelect: () => void changeSettings({ organize_missions: !auto }) }]),
+    ], { alignRight: true });
+  };
+
+  const isNew = (m: MissionDto) => m.fromAgent && m.created > lastSeen && !readNow.has(m.id);
+  const alike = new Set(organizer?.same.flatMap((s) => s.missions));
+  const cards = (list: MissionDto[], group?: MissionGroup) =>
+    list.map((m) => <MissionCard key={m.id} m={m} bay={agentOf(m, bays)} words={words} inFolder={!!group && by === 'folder'} underTag={group && by === 'tag' ? group.key : undefined} open={m.id === openId} isNew={isNew(m)} alike={alike.has(m.id)} fresh={fresh === m.id} tick={tick} on={on} />);
+  const ideaCards = ideas
+    ? ideas.map((g) => (
+        <Group
+          key={`${by}:${g.key}`}
+          g={g}
+          shut={isShut(g.key)}
+          news={g.missions.some(isNew)}
+          onToggle={() => setShut((s) => (s.has(`${by}:${g.key}`) ? without(s, `${by}:${g.key}`) : new Set([...s, `${by}:${g.key}`])))}
+          onMenu={(at) => groupMenu(g, at)}
+        >
+          {cards(g.missions, g)}
+        </Group>
+      ))
+    : <div className="msn-cards">{cards(groups.idea)}</div>;
 
   const all = STATUSES.reduce((n, s) => n + (s === 'done' ? 0 : missions.filter((m) => m.status === s).length), 0);
   const review = missions.filter((m) => m.status === 'review').length;
@@ -739,8 +961,13 @@ export function MissionsPanel() {
       folder={folder}
       loose={loose}
       onFolder={setWanted}
+      tags={tags}
+      words={words}
+      onTag={on.find}
+      by={by}
+      onBy={setGrouping}
       onFirst={() => {
-        const first = STATUSES.map((s) => groups[s][0]).find(Boolean);
+        const first = STATUSES.map((s) => (s === 'idea' && ideas ? ideas[0].missions[0] : groups[s][0])).find(Boolean);
         if (first) read(first.id, { keyboard: true });
       }}
       input={searchRef}
@@ -749,9 +976,30 @@ export function MissionsPanel() {
   const head = (
     <PageHead title="Missions" sub={all > 0 ? `${all} open${review > 0 ? ` · ${review} ready for review` : ''}` : undefined}>
       {!narrow && find}
+      {organizer && all > 1 && (
+        <span className="msn-split">
+          <button
+            type="button"
+            className="btn split msn-organize"
+            aria-disabled={organizer.reading != null}
+            data-tip="Copilot files missions under their project, tags them, and finds the ones that are the same work"
+            onClick={() => {
+              if (organizer.reading == null) void act({ type: 'missionsOrganize' });
+            }}
+          >
+            <Icon name="wand" /> Organize
+          </button>
+          <button type="button" className="btn split-more" aria-label="More ways to organize" data-tip="More ways to organize" aria-haspopup="menu" onClick={(e) => organizeMenu(e.currentTarget)}>
+            <Icon name="chevron-down" />
+          </button>
+        </span>
+      )}
     </PageHead>
   );
-  const hint = groups.idea.length > 0 && !hintSeen && (
+  const organized = organizer && (organizer.reading != null || organizer.report || organizer.same.length > 0) && (
+    <Organized organizer={organizer} onReview={() => show(organizer.same[0].missions[0])} />
+  );
+  const hint = !organized && groups.idea.length > 0 && !hintSeen && (
     <p className="pg-note msn-note">
       <Icon name="info" />
       <span>{narrow ? 'Drag an idea onto a session in the sidebar to hand it over.' : 'Drag an idea onto a session in the sidebar to hand it over, or between columns to move it along.'}</span>
@@ -760,7 +1008,7 @@ export function MissionsPanel() {
       </button>
     </p>
   );
-  const capture = <Capture draft={draft} folder={folderDir} hidden={narrow && !!open} onAdded={added} />;
+  const capture = <Capture draft={draft} folder={folderDir} into={into} hidden={narrow && !!open} onAdded={added} />;
   const notice =
     missions.length === 0 ? (
       <div className="empty msn-empty">
@@ -809,6 +1057,11 @@ export function MissionsPanel() {
         setEditId(edit ? open.id : null);
       }}
       onGo={(id) => read(id, { keyboard: true })}
+      onShow={on.show}
+      onFind={(tag) => {
+        on.find(tag);
+        if (narrow) close();
+      }}
       onMove={setStatus}
       onRemove={(m) => on.remove(m, null)}
       onClose={close}
@@ -817,13 +1070,14 @@ export function MissionsPanel() {
 
   if (narrow) {
     return (
-      <div ref={rootRef} className="pg pg-missions" tabIndex={-1} onKeyDown={keys}>
+      <div ref={rootRef} className="pg pg-missions" tabIndex={-1} onKeyDown={keys} {...keyboard}>
         <div className="msn-all" hidden={!!open}>
           {head}
           <div className="pg-body" data-drag-scroll>
             <div className="msn-stack" onKeyDown={navigate}>
               {capture}
               {find}
+              {organized}
               {hint}
               {notice}
               {SECTIONS.filter((s) => groups[s].length).map((status) => {
@@ -836,7 +1090,7 @@ export function MissionsPanel() {
                       <span className="section-label">{LABELS[status]}</span>
                       <span className="msn-sec-count">{groups[status].length}</span>
                     </button>
-                    {!shut && cards(groups[status])}
+                    {!shut && (status === 'idea' ? ideaCards : cards(groups[status]))}
                     {!shut && <DropEnd status={status} />}
                   </div>
                 );
@@ -850,16 +1104,17 @@ export function MissionsPanel() {
   }
 
   return (
-    <div ref={rootRef} className="pg pg-missions" tabIndex={-1} onKeyDown={keys}>
+    <div ref={rootRef} className="pg pg-missions" tabIndex={-1} onKeyDown={keys} {...keyboard}>
       {head}
+      {organized}
       {hint}
       <div className="msn-main">
-        <div className="msn-board" onKeyDown={navigate}>
+        <div className="msn-board" style={{ gridTemplateColumns: widths(missions) }} onKeyDown={navigate}>
           {STATUSES.map((status) => (
             <Column key={status} status={status} count={groups[status].length} empty={missions.length > 0 && !finding && !groups[status].length}>
               {status === 'idea' && capture}
               {status === 'idea' && notice}
-              {cards(status === 'done' ? done : groups[status])}
+              {status === 'idea' ? ideaCards : cards(status === 'done' ? done : groups[status])}
               {status === 'done' && !finding && groups.done.length > DONE_SHOWN && (
                 <button type="button" className="msn-col-more" aria-expanded={allDone} onClick={() => setAllDone((v) => !v)}>
                   {allDone ? 'Show fewer' : `Show all ${groups.done.length}`}

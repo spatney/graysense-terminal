@@ -874,6 +874,9 @@ function useCommands(): Command[] {
     { id: 'agents', label: 'Show all agents', icon: 'organization', group: 'Go', keys: ['Ctrl', 'Shift', 'O'], run: () => setTimeout(() => openOverlay({ kind: 'agents' })) },
     { id: 'p-sessions', label: 'Find a session', icon: 'comment-discussion', group: 'Go', keys: ['Ctrl', 'Shift', 'H'], run: () => setTimeout(() => openOverlay({ kind: 'palette', mode: 'tabs' })) },
     { id: 'p-missions', label: 'Show missions', icon: 'rocket', group: 'Go', run: () => void setSide('missions') },
+    ...(s.organizer && s.missions.filter((m) => m.status !== 'done').length > 1
+      ? [{ id: 'organize', label: 'Organize missions with Copilot', icon: 'wand', group: 'Missions', run: () => void Promise.resolve(setSide('missions')).then(() => act({ type: 'missionsOrganize' })) }]
+      : []),
     { id: 'p-memory', label: 'Show memory', icon: 'lightbulb-sparkle', group: 'Go', keys: ['Ctrl', 'Shift', 'M'], run: () => void setSide('memory') },
     { id: 'p-review', label: 'Review what agents learned', icon: 'checklist', group: 'Go', run: () => void showMemory('review') },
     { id: 'p-mcp', label: 'Show MCP servers', icon: 'server-process', group: 'Go', run: () => void showCustomize('mcp') },

@@ -662,7 +662,10 @@ pub(crate) fn shorten(text: &str, max: usize) -> String {
     format!("{kept}…")
 }
 
-/// A note's text: line breaks kept (no more than one blank line in a row), at most 8,000 characters.
+/// The most characters a note keeps, and the notes of a mission that syncs.
+pub const NOTE_MAX: usize = 8_000;
+
+/// A note's text: line breaks kept (no more than one blank line in a row), at most [`NOTE_MAX`] characters.
 pub(crate) fn clean_note(text: &str) -> String {
     let mut out = String::new();
     let mut blank = 0;
@@ -680,7 +683,7 @@ pub(crate) fn clean_note(text: &str) -> String {
         out.push('\n');
     }
     let out = out.trim_end().to_owned();
-    if out.chars().count() > 8_000 { out.chars().take(7_999).collect::<String>() + "…" } else { out }
+    if out.chars().count() > NOTE_MAX { out.chars().take(NOTE_MAX - 1).collect::<String>() + "…" } else { out }
 }
 
 /// Links (http/https URLs) written in a note's text.

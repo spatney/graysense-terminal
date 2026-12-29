@@ -3,9 +3,11 @@
 //! (`actions.rs`) and sees it through `UiUpdate`s (`dto.rs`), sent as the state changes.
 
 pub mod actions;
+pub mod board;
 pub mod dto;
 mod fork;
 mod learn;
+pub mod organize;
 mod overlap;
 pub mod pace;
 mod panes;
@@ -30,7 +32,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::agent::backend::{Account, AgentSpec, Backend, Change, ClientState, Cmd, Evt, Setup, MarketInfo, MarketPlugin, McpCmd, McpServerInfo, McpToolInfo, ModelInfo, PluginCmd, PluginInfo, SessionInfo, UiTx};
-use crate::agent::{AgentView, AppTab, BayId, CarryOn, Effect, Item, Level, Mode, Since, Status, Unread};
+use crate::agent::{AgentView, AppTab, BayId, CarryOn, Effect, Item, Level, Mode, PermDecision, Since, Status, Unread};
 use crate::canvas::CanvasInstance;
 use crate::memory::{MemoryStore, Origin, Project, Scope, Source, State as MemoryState};
 use crate::missions::{Mission, MissionBoard};
@@ -218,6 +220,7 @@ struct Sent {
     settings: u64,
     bays: SentBays,
     missions: u64,
+    organizer: u64,
     sync: u64,
     memory: Option<u64>,
     update: Option<crate::update::UpdateStatus>,
@@ -363,6 +366,11 @@ pub struct Core {
     missions: MissionBoard,
     /// The last mission deleted, and where it was (for Undo).
     removed_mission: Option<(Mission, usize)>,
+    /// Keeping the board in order.
+    organizer: organize::Organizer,
+    /// What each agent has read of the missions, and when the user last wrote in one.
+    missions_read: HashMap<BayId, board::Read>,
+    missions_written: HashMap<u64, Instant>,
     memory: Arc<Mutex<MemoryStore>>,
     memory_last_run: Option<(i64, Option<String>)>,
     learn_jobs: HashMap<BayId, LearnJob>,
@@ -470,6 +478,7 @@ impl Core {
         let backend = Backend::spawn(&rt, UiTx::new(tx));
         backend.send(Cmd::Connect);
         let updater = Updater::new(Arc::new(|| {}), settings.auto_update);
+        let missions = MissionBoard::load();
         let mut core = Core {
             rt,
             backend,
@@ -480,7 +489,10 @@ impl Core {
             maximized: false,
             split: Vec::new(),
             next_bay: 1,
-            missions: MissionBoard::load(),
+            organizer: organize::Organizer::new(&missions),
+            missions_read: HashMap::new(),
+            missions_written: HashMap::new(),
+            missions,
             removed_mission: None,
             memory: Arc::new(Mutex::new(MemoryStore::load())),
             memory_last_run: None,
@@ -1155,6 +1167,7 @@ impl Core {
             BayKind::Shell(_) => self.terminals.kill(&terminal_id(bay.id)),
         }
         self.sent.close_bay(bay.id);
+        self.missions_read.remove(&bay.id);
         let was_pane = self.split.contains(&bay.id);
         let panes = self.split.clone();
         panes::close_pane(&mut self.split, bay.id);
@@ -1229,10 +1242,7 @@ impl Core {
     /// for when it's launched: it isn't about the session's.
     fn mission_folder(&self, bay: BayId, named: Option<String>) -> Option<PathBuf> {
         if let Some(named) = named {
-            let dir = PathBuf::from(&named);
-            // Nobody approved this: just looking at a network path signs in to its server.
-            let there = crate::sync::is_local_path(&named) && dir.is_absolute() && crate::sight::at(&dir).is_dir;
-            return there.then(|| crate::worktree::detect(&dir).map_or(dir, |w| w.repo));
+            return named_folder(&named);
         }
         let v = self.agent(bay)?;
         crate::missions::project_folder(&v.cwd, v.worktree.as_ref().map(|w| w.repo.as_path()), &self.settings.sessions_root(), dirs::home_dir().as_deref())
@@ -1242,7 +1252,7 @@ impl Core {
     /// before it's sent. The first message sent there is the mission's.
     pub fn draft_mission(&mut self, id: u64) -> Result<(BayId, String), String> {
         let m = self.missions.get(id).cloned().ok_or("That mission no longer exists.")?;
-        let bay = match m.dir.as_ref().map(PathBuf::from).filter(|p| p.is_dir()) {
+        let bay = match m.start_dir()? {
             Some(dir) => self.new_agent(dir, None, None, None, false),
             // An empty one that's open can have another message being written in it.
             None => self.blank_session(false),
@@ -1265,9 +1275,9 @@ impl Core {
         }
     }
 
-    pub fn launch_mission(&mut self, id: u64) {
-        let Some(m) = self.missions.get(id).cloned() else { return };
-        let bay = match m.dir.as_ref().map(PathBuf::from).filter(|p| p.is_dir()) {
+    pub fn launch_mission(&mut self, id: u64) -> Result<(), String> {
+        let m = self.missions.get(id).cloned().ok_or("That mission no longer exists.")?;
+        let bay = match m.start_dir()? {
             Some(dir) => self.new_agent(dir, Some(m.brief()), None, Some(id), false),
             None => {
                 let bay = self.new_session(Some(m.brief()), false);
@@ -1278,7 +1288,8 @@ impl Core {
             }
         };
         self.missions.link(id, bay);
-        self.toast(Level::Ok, format!("Launched “{}”", m.title));
+        self.toast_about(m.private, Level::Ok, format!("Launched “{}”", m.title), None);
+        Ok(())
     }
 
     /// Hand a mission to an open bay: an agent works on it, a terminal gets its text pasted.
@@ -1312,7 +1323,7 @@ impl Core {
             self.missions.on_session(bay, &session);
         }
         self.focus(bay);
-        self.toast(Level::Ok, format!("Delegated “{}”", m.title));
+        self.toast_about(m.private, Level::Ok, format!("Delegated “{}”", m.title), None);
         Ok(())
     }
 
@@ -1321,9 +1332,20 @@ impl Core {
     }
 
     pub fn toast_with(&mut self, level: Level, text: impl Into<String>, action: Option<(String, Value)>) {
+        self.toast_about(false, level, text, action);
+    }
+
+    /// `private`: it's about something an incognito session came up with, which only this PC shows.
+    fn toast_about(&mut self, private: bool, level: Level, text: impl Into<String>, action: Option<(String, Value)>) {
         let id = self.next_toast;
         self.next_toast += 1;
-        self.toasts_new.push(ToastDto { id, level: level_str(level), text: text.into(), action });
+        self.put_toast(ToastDto { id, level: level_str(level), text: text.into(), action, private });
+    }
+
+    /// Show a toast, or have one that was shown before say something else.
+    fn put_toast(&mut self, toast: ToastDto) {
+        self.toasts_new.retain(|t| t.id != toast.id);
+        self.toasts_new.push(toast);
     }
 
     fn log(&mut self, line: crate::agent::LogLine) {
@@ -1480,6 +1502,9 @@ impl Core {
         // Moving between Customize's tabs isn't opening a page.
         if SidePanel::page(self.settings.side_panel) != SidePanel::page(before.side_panel) {
             self.refresh_side();
+            if before.side_panel == Some(SidePanel::Missions) {
+                self.organizer.left_page();
+            }
         }
         if self.settings.layout != before.layout {
             self.maximized = false;
@@ -1713,7 +1738,14 @@ impl Core {
             }
             Evt::Toast { error, text } => self.toast(if error { Level::Error } else { Level::Ok }, text),
             Evt::Permission { bay, mut prompt } => {
+                if let Some(why) = self.board_refuses(bay, &prompt.raw) {
+                    if let Some(reply) = prompt.reply.take() {
+                        let _ = reply.send(PermDecision::Reject(Some(why)));
+                    }
+                    return;
+                }
                 prompt.agent = self.agent(bay).and_then(|v| v.asker(prompt.call()));
+                prompt.about = self.explain_board(&prompt.raw);
                 self.push_prompt(bay, Item::Permission(prompt), "approval");
             }
             Evt::Elicit { bay, prompt } => self.push_prompt(bay, Item::Elicit(prompt), "input"),
@@ -1855,19 +1887,11 @@ impl Core {
                 };
                 self.app_replies.push(msg);
             }
-            Evt::AddMission { bay, title, notes, folder } => {
-                let id = self.missions.add(&title, &notes, true);
-                let dir = self.mission_folder(bay, folder);
-                // An incognito session isn't kept, so there's nothing to go back to.
-                let source = self.agent(bay).filter(|v| !v.incognito).and_then(|v| Some(crate::missions::Source { session: v.session_id.clone()?, title: v.display_title() }));
-                let private = self.agent(bay).is_some_and(|v| v.incognito);
-                self.missions.set_dir(id, dir);
-                if let Some(m) = self.missions.get_mut(id) {
-                    m.source = source;
-                    m.private = private;
-                }
-                let who = self.agent(bay).map(|v| v.display_title()).unwrap_or_else(|| "An agent".into());
-                self.toast_with(Level::Info, format!("{who} added a mission: {title}"), Some(("Read it".into(), json!({ "type": "revealMission", "id": id }))));
+            Evt::AddMission { bay, mission, reply } => {
+                let _ = reply.send(self.agent_adds_mission(bay, mission));
+            }
+            Evt::Board { bay, ask, reply } => {
+                let _ = reply.send(self.board_asked(bay, &ask));
             }
             Evt::Notify { bay, title, message, level } => {
                 let lvl = match level.as_str() {
@@ -1899,6 +1923,7 @@ impl Core {
             Evt::Learned { bay, result } => self.finish_learning(bay, result),
             Evt::Reconciled { job, result } => self.sync_reconciled(job, result),
             Evt::Tidied { job, result } => self.tidied(job, result),
+            Evt::Organized { job, result } => self.organized(job, result),
             Evt::RewindPreview { bay, request_id, result } => self.rewind_previewed(bay, request_id, result),
             Evt::Rewound { bay, event_id, result } => self.rewound(bay, event_id, result),
             Evt::Forked { job, result } => self.forked(job, result),
@@ -2041,6 +2066,7 @@ impl Core {
         changed |= self.memory_tick();
         changed |= self.sync_tick();
         changed |= self.tidy_tick();
+        changed |= self.organize_tick();
         changed |= self.worktree_tick();
         self.quota_tick();
         self.resync_tick();
@@ -2408,6 +2434,12 @@ impl Core {
             self.sent.missions = s;
             u.missions = Some(missions);
         }
+        let organizer = self.organizer_dto();
+        let s = sig(&organizer);
+        if s != self.sent.organizer {
+            self.sent.organizer = s;
+            u.organizer = Some(organizer);
+        }
         if std::mem::take(&mut self.dirty.sessions) {
             u.sessions = Some(self.sessions_dto());
         }
@@ -2487,6 +2519,7 @@ impl Core {
             transcripts: self.transcript_patches(true),
             subagents: self.subagent_patches(true),
             missions: Some(self.missions.missions.iter().map(mission_dto).collect()),
+            organizer: Some(self.organizer_dto()),
             sessions: Some(self.sessions_dto()),
             memory: Some(self.memory_dto()),
             sync: Some(self.sync_dto()),
@@ -2503,6 +2536,15 @@ impl Core {
         self.pace.restart(self.seq);
         (pending, u)
     }
+}
+
+/// The project folder an agent names: the repository, if that's a separate copy of one. `None`: it
+/// isn't there.
+fn named_folder(named: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(named);
+    // Nobody approved this: just looking at a network path signs in to its server.
+    let there = crate::sync::is_local_path(named) && dir.is_absolute() && crate::sight::at(&dir).is_dir;
+    there.then(|| crate::worktree::detect(&dir).map_or(dir, |w| w.repo))
 }
 
 /// See [`Core::effort_for`].

@@ -2,6 +2,7 @@
 //! command). Each returns a small JSON result (a new bay's id, …) or an error to show.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -149,13 +150,28 @@ pub enum Action {
     RefreshSessions,
     // missions
     MissionAdd { text: String },
-    MissionEdit { id: u64, title: String, notes: String },
+    /// `over`: what it's written over. Answers `false`, and changes nothing, if that isn't what it says
+    /// anymore. (A page of a version before 0.22 doesn't say.)
+    MissionEdit { id: u64, title: String, notes: String, #[serde(default)] over: Option<crate::missions::Over> },
     MissionStatus { id: u64, status: String },
     /// Put it right before another (or after them all), in the column of `status` if that's another.
     MissionMove { id: u64, #[serde(default)] status: Option<String>, before: Option<u64> },
     MissionRemove { id: u64 },
     MissionUndoRemove,
     MissionSetDir { id: u64, dir: Option<String> },
+    MissionSetTags { id: u64, tags: Vec<String> },
+    /// Put a tag on, or take it off.
+    MissionTag { id: u64, tag: String, on: bool },
+    /// Have Copilot file and tag missions, and find the ones that are the same work.
+    MissionsOrganize,
+    /// Take back what organizing, combining or an agent did.
+    MissionsUndo { id: u64 },
+    /// What organizing did has been read.
+    MissionsSeen { id: u64 },
+    /// `same`: the suggestion this answers, if it's one of Copilot's.
+    MissionsCombine { ids: Vec<u64>, title: String, #[serde(default)] same: Option<u64> },
+    /// The missions of a suggestion are different work.
+    MissionsKeepApart { same: u64 },
     /// `worktree`: in a session with a worktree of its own, made from the mission's folder.
     MissionLaunch { id: u64, #[serde(default)] worktree: bool },
     /// Open a session for it with its brief still to send. Returns the session's bay and the brief.
@@ -768,8 +784,13 @@ impl Core {
                 }
                 Ok(json!(self.missions.add(&title, &notes, false)))
             }
-            Action::MissionEdit { id, title, notes } => {
-                self.missions.edit(id, &title, &notes);
+            Action::MissionEdit { id, title, notes, over } => {
+                self.missions_written.insert(id, Instant::now());
+                match over {
+                    Some(over) if !self.missions.edit_over(id, &title, &notes, &over) => return Ok(json!(false)),
+                    Some(_) => {}
+                    None => self.missions.edit(id, &title, &notes),
+                }
                 ok
             }
             Action::MissionStatus { id, status } => {
@@ -792,9 +813,9 @@ impl Core {
             Action::MissionRemove { id } => {
                 let index = self.missions.missions.iter().position(|m| m.id == id);
                 if let (Some(index), Some(m)) = (index, self.missions.remove(id)) {
-                    let title = m.title.clone();
+                    let (title, private) = (m.title.clone(), m.private);
                     self.removed_mission = Some((m, index));
-                    self.toast_with(Level::Ok, format!("Deleted “{title}”"), Some(("Undo".into(), json!({ "type": "missionUndoRemove" }))));
+                    self.toast_about(private, Level::Ok, format!("Deleted “{title}”"), Some(("Undo".into(), json!({ "type": "missionUndoRemove" }))));
                 }
                 ok
             }
@@ -805,14 +826,33 @@ impl Core {
                 ok
             }
             Action::MissionSetDir { id, dir } => {
-                self.missions.set_dir(id, dir.map(PathBuf::from).filter(|d| d.is_dir()));
+                // It can be one that isn't there now: on a drive that's unplugged, it's still what the mission is for.
+                self.missions.set_dir(id, dir.map(PathBuf::from).filter(|d| d.is_absolute()));
+                ok
+            }
+            Action::MissionSetTags { id, tags } => {
+                self.missions.set_tags(id, &tags);
+                ok
+            }
+            Action::MissionTag { id, tag, on } => self.missions.set_tag(id, &tag, on).map(|_| Value::Null),
+            Action::MissionsOrganize => self.organize_now().map(|_| Value::Null),
+            Action::MissionsUndo { id } => self.undo_missions(id).map(|_| Value::Null),
+            Action::MissionsSeen { id } => {
+                self.organizer_seen(id);
+                ok
+            }
+            Action::MissionsCombine { ids, title, same } => self.combine_missions(&ids, &title, same).map(|id| json!(id)),
+            Action::MissionsKeepApart { same } => {
+                if let Some(set) = self.missions.take_same(same) {
+                    self.missions.keep_apart(&set.missions);
+                }
                 ok
             }
             Action::MissionLaunch { id, worktree } => {
                 if worktree {
                     self.launch_mission_in_worktree(id)?;
                 } else {
-                    self.launch_mission(id);
+                    self.launch_mission(id)?;
                 }
                 ok
             }
@@ -1288,7 +1328,7 @@ mod tests {
     #[test]
     fn remote_replies_bind_to_a_live_request_and_never_grant_a_session() {
         let mut items = vec![
-            Item::Permission(PermissionPrompt { request_id: "current".into(), raw: json!({}), agent: None, reply: Some(oneshot::channel().0), outcome: None, feedback: String::new() }),
+            Item::Permission(PermissionPrompt { request_id: "current".into(), raw: json!({}), agent: None, reply: Some(oneshot::channel().0), outcome: None, feedback: String::new(), about: None }),
             Item::Ask(AskPrompt { request_id: "question".into(), question: "Pick".into(), choices: vec!["A".into()], freeform: false, reply: Some(oneshot::channel().0), outcome: None }),
         ];
         let decide = |s: &str| Reply::Permission { decision: s.into(), feedback: None };

@@ -190,7 +190,7 @@
     min-height: 38px;
   }
 
-  .web-desktop :is(.input, .textarea, .select, .msn-capture-input, .msn-edit > .msn-edit-notes),
+  .web-desktop :is(.input, .textarea, .select, .msn-capture-input, .msn-edit > .msn-edit-notes, .msn-tag-input),
   [data-remote] :is(.modal, .mp) :is(textarea, input, select) {
     font-size: 16px;
   }
@@ -200,8 +200,23 @@
     height: 38px;
   }
 
-  .web-desktop .msn-read :is(.msn-status, .msn-chip) {
+  .web-desktop .msn-read :is(.msn-status, .msn-chip, .msn-tag, .msn-tag-input) {
     height: 34px;
+    line-height: 34px;
+  }
+
+  .web-desktop .msn-note > .icon-btn {
+    width: 34px;
+    height: 34px;
+    margin-block: -9px;
+  }
+
+  .web-desktop .msn-same-do .btn {
+    height: 38px;
+  }
+
+  .web-desktop .msn-grp-name {
+    height: 38px;
   }
 
   .web-desktop .msn-read-foot .btn {
@@ -210,6 +225,10 @@
 
   .web-desktop .msn-read-foot .split-more {
     width: 40px;
+  }
+
+  .web-desktop .pg-missions .pg-actions .split-more {
+    width: 34px;
   }
 
   .web-desktop .msn-read-body .task-list-item input {

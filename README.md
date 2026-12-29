@@ -196,7 +196,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 - The repository is yours to browse: `MEMORY.md` is a readable copy of everything. Never synced:
   approval rules (they let commands run without asking), folders, your shell and any setting that
   changes what agents may do on their own. A public repository is refused unless you confirm, and
-  anything that looks like a secret stays on the PC it's on.
+  anything that looks like a secret stays on the PC it's on, as do missions from incognito sessions.
   What comes back from the repository is checked before it's used: file names, paths that lead off
   the PC, files a note names on another PC (never given to an agent), and settings outside the
   short list above are never trusted.
@@ -312,8 +312,20 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   change it or pick a model before you send it, or starts it in a separate copy.
 - The **Missions page** is a board: Ideas, In progress, Ready for review and Done, left to right.
   Drag a card to another column to move it along, or up and down to put what matters first (or use
-  its menu). Search with Ctrl+F or show one folder's missions. Done shows the latest few. In a
-  window too narrow for four columns, it's a list by status.
+  its menu). Search with Ctrl+F or show one folder's missions. Done shows the latest few, and
+  columns with nothing in them make room for the others. In a window too narrow for four columns,
+  it's a list by status.
+- **Ideas are grouped by project** (or by tag, or not at all: it's in the menu beside the search).
+  Click a group's name to fold it away, and drop an idea in another group to move it there. Tags
+  like `#ci` say what a mission is about: click one to see the others that have it.
+- **Organize** has Copilot file missions under their project, tag them and point out the ones that
+  look like the same work. It only fills in what's missing, and **Undo** takes it back. Combining is
+  up to you, and keeps all their notes. What agents add is organized by itself a little later
+  (turn that off in **Settings > Agents**). It uses the model Memory learns with, and never sees
+  what an incognito session came up with.
+- **Check what's still needed**, in the menu beside Organize or a project's own, opens a session to
+  compare a project's missions with its code. Agents can read the board (`graysense_missions`), ask
+  before they change it, and can't write over what you wrote since they read it.
 
 ### Canvases, MCP Apps, MCP servers and plugins
 - Reports, sortable tables and dashboards are optional: use **Open report**, **Open table** or

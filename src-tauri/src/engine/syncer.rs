@@ -198,13 +198,14 @@ struct Local {
     snapshot: Snapshot,
     /// The folders this PC knows, to read scopes both ways.
     projects: Projects,
-    /// What this PC has but can't share (it looks like it holds a secret): the repository's copy of
-    /// these, if it has one, is left alone.
+    /// What this PC has but doesn't share (it looks like it holds a secret, or an incognito session
+    /// came up with it): the repository's copy of these, if it has one, is left alone.
     withheld: HashSet<String>,
+    /// Of what incognito sessions came up with, what's taken out of the repository again.
+    taken_back: HashSet<String>,
 }
 
-fn withheld_note(withheld: &HashSet<String>) -> Option<String> {
-    let n = withheld.len();
+fn withheld_note(n: usize) -> Option<String> {
     (n > 0).then(|| if n == 1 { "Not saved to GitHub: 1 item that looks like it holds a secret.".to_owned() } else { format!("Not saved to GitHub: {n} items that look like they hold a secret.") })
 }
 
@@ -545,7 +546,7 @@ impl Core {
         run.phase = Phase::Merging;
         run.connect = None;
         let options = run.options;
-        let local = self.sync_local();
+        let local = self.sync_local_beside(&fetched.snapshot);
         // What this PC has but can't share isn't missing from here: the merge must neither compare
         // it with the repository's copy nor remove that copy.
         let remote = fetched.snapshot.without(&local.withheld);
@@ -560,7 +561,7 @@ impl Core {
             let none: &[String] = &[];
             let inputs = Inputs { base: &base, local: &local.snapshot, remote: &remote, unreadable: &fetched.unreadable, rejected: if forget_rejections { none } else { &rejected }, defaults: &defaults, options, strategy: run.strategy };
             let merged = merge::merge(&inputs);
-            let gone = merge::removals(&inputs, &merged);
+            let gone = merge::removals(&inputs, &merged).except(&local.taken_back);
             if !gone.mass() || run.choice == Some(Choice::Remove) || forget_rejections {
                 break merged;
             }
@@ -613,7 +614,9 @@ impl Core {
         self.sync_save();
         run.report = merged.report;
         run.report.notes.extend(fetched.skipped.iter().cloned());
-        run.report.notes.extend(withheld_note(&local.withheld));
+        // What incognito sessions came up with stays here too, which is as it should be.
+        let private: HashSet<&str> = self.missions.missions.iter().filter(|m| m.private).map(|m| m.uid.as_str()).collect();
+        run.report.notes.extend(withheld_note(local.withheld.iter().filter(|uid| !private.contains(uid.as_str())).count()));
         if budget.deferred > 0 {
             let n = budget.deferred;
             run.more_files = true;
@@ -757,7 +760,7 @@ impl Core {
         // This PC as it is now (the merge was applied, and anything edited meanwhile goes too).
         // What a sync leaves out stays as the repository has it, and so does the repository's copy
         // of anything this PC can't share.
-        let local = self.sync_local();
+        let local = self.sync_local_beside(&fetched.snapshot);
         let previous = fetched.snapshot.without(&local.withheld);
         let kept = fetched.snapshot.only(&local.withheld);
         run.withheld = local.withheld;
@@ -798,10 +801,14 @@ impl Core {
             if let Some(hash) = self.sync.state.base.missions.get(uid) {
                 base.missions.insert(uid.clone(), hash.clone());
             }
+            if let Some(tags) = self.sync.state.base.tags.get(uid) {
+                base.tags.insert(uid.clone(), tags.clone());
+            }
         }
         // A part this PC doesn't sync keeps the base it had, for when it's switched on.
         if !options.missions {
             base.missions = self.sync.state.base.missions.clone();
+            base.tags = self.sync.state.base.tags.clone();
         }
         if !options.settings {
             base.settings = self.sync.state.base.settings.clone();
@@ -846,7 +853,16 @@ impl Core {
         let projects = self.sync_projects();
         let store = self.memory.lock();
         let (snapshot, withheld) = Snapshot::local_with_withheld(store.syncable(), &self.missions.missions, self.settings.synced_values(), &projects);
-        Local { snapshot, projects, withheld }
+        Local { snapshot, projects, withheld, taken_back: HashSet::new() }
+    }
+
+    /// [`Self::sync_local`], for a repository that holds `there`: what an incognito session came up with
+    /// is taken out of it, if a version before 0.22 put it there.
+    fn sync_local_beside(&mut self, there: &Snapshot) -> Local {
+        let mut local = self.sync_local();
+        local.taken_back = merge::taken_back(&self.missions.missions, &self.sync.state.base, there);
+        local.withheld.retain(|uid| !local.taken_back.contains(uid));
+        local
     }
 
     /// The folders this PC knows: where its memories apply, recent folders and open sessions. A
@@ -902,8 +918,9 @@ impl Core {
         for uid in &local.withheld {
             was.memories.remove(uid);
             was.missions.remove(uid);
+            was.tags.remove(uid);
         }
-        let changed = now.memories != was.memories || (options.missions && now.missions != was.missions) || (options.settings && now.settings != was.settings);
+        let changed = now.memories != was.memories || (options.missions && (now.missions != was.missions || now.tags != was.tags)) || (options.settings && now.settings != was.settings);
         let print = sync::fnv(&[&serde_json::to_string(&now).unwrap_or_default()]);
         if changed && print != self.sync.fingerprint {
             self.sync.changed_at = Some(Instant::now());

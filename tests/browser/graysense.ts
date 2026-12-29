@@ -20,6 +20,7 @@ function core({ full, answers, storage }: { full: UiUpdate; answers: Record<stri
   const callbacks = new Map<number, (message: unknown) => void>();
   const listeners: Record<string, number[]> = {};
   const typed: string[] = [];
+  const asked: string[] = [];
   let screen = 0;
   let printed = 0;
   let last = 0;
@@ -34,12 +35,13 @@ function core({ full, answers, storage }: { full: UiUpdate; answers: Record<stri
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
       convertFileSrc: (path: string, scheme: string) => `http://${scheme}.localhost/${encodeURIComponent(path)}`,
-      async invoke(command: string, args: { event: string; handler: number; onEvent: { id: number }; data: string }) {
+      async invoke(command: string, args: { event: string; handler: number; onEvent: { id: number }; data: string; action: { type: string } }) {
         if (command === 'snapshot') return full;
         if (command === 'plugin:event|listen') (listeners[args.event] ??= []).push(args.handler);
         if (command === 'window_reveal') Object.assign(window, { revealed: true });
         if (command === 'terminal_spawn') screen = args.onEvent.id;
         if (command === 'terminal_write') typed.push(args.data);
+        if (command === 'act') asked.push(args.action.type);
         if (command === 'run_command') callbacks.get(screen)?.({ index: printed++, message: { kind: 'entered' } });
         return answers[command] ?? null;
       },
@@ -47,6 +49,7 @@ function core({ full, answers, storage }: { full: UiUpdate; answers: Record<stri
     tell: (event: string, payload: unknown) => listeners[event]?.forEach((id) => callbacks.get(id)?.({ event, id, payload })),
     print: (data: string) => callbacks.get(screen)!({ index: printed++, message: { kind: 'output', data } }),
     typed: () => typed.join(''),
+    asked: () => asked.splice(0),
   });
 }
 
@@ -85,6 +88,7 @@ interface InPage {
   tell: (event: string, payload: unknown) => void;
   print: (data: string) => void;
   typed: () => string;
+  asked: () => string[];
   takeShifts: () => Shift[];
 }
 
@@ -148,6 +152,8 @@ export async function open({ width = 1280, height = 800, scale = 1, path = '/', 
     },
     /** What was typed in terminals. */
     typed: () => page.evaluate(() => (window as unknown as InPage).typed()),
+    /** The kinds of actions the core was asked for since the last time this was asked. */
+    asked: () => page.evaluate(() => (window as unknown as InPage).asked()),
     /** Until nothing on the page is loading, appearing or being written. */
     async still() {
       await page.evaluate(async () => {

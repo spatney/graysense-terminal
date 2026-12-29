@@ -17,8 +17,6 @@ interface Written {
   sent: Text[];
   /** When the core had all of it (Unix ms; 0: it doesn't yet). */
   saved: number;
-  /** The core couldn't be reached the last time: who knows what's been written there since. */
-  late: boolean;
 }
 
 /** It's saved this often while it's being written (ms)... */
@@ -29,6 +27,16 @@ const RETRY = 5000;
 const SETTLE = 3000;
 /** How much of what was sent is remembered. */
 const SENT = 20;
+
+/** Missions whose text the core is changing: anything written in them meanwhile would go over it. */
+const changing = new Set<number>();
+
+/** A text as a number, the same as the core makes of it (`text_key` in missions.rs). */
+export function textKey(text: string): number {
+  let key = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) key = Math.imul(key ^ text.charCodeAt(i), 0x01000193);
+  return key >>> 0;
+}
 
 const useWritten = create<{ all: Map<number, Written> }>(() => ({ all: new Map() }));
 const written = () => useWritten.getState().all;
@@ -62,9 +70,10 @@ export function useMissions(): MissionDto[] {
 
 /** Write in a mission. It shows at once, and is saved in a moment: there may be more to come. */
 export function writeMission(m: MissionDto, change: Partial<Text> | ((now: Text) => Partial<Text>)) {
+  if (changing.has(m.id)) return;
   const now = useUi.getState().missions.find((x) => x.id === m.id && x.created === m.created) ?? m;
   const before = written().get(m.id);
-  const w = before && same(now, before) ? before : { was: now, text: {}, sent: [], saved: 0, late: failing };
+  const w = before && same(now, before) ? before : { was: now, text: {}, sent: [], saved: 0 };
   put(m.id, { ...w, saved: 0, text: { ...w.text, ...(typeof change === 'function' ? change(over(now, w)) : change) } });
   timer ??= window.setTimeout(() => void saveMissions(), EVERY);
 }
@@ -76,12 +85,47 @@ const unsaved = () => [...written().values()].find((w) => !w.saved);
  * that starts on it gets what the core has.
  */
 export async function saveMissions(id?: number): Promise<boolean> {
-  const has = () => id != null && (written().get(id)?.saved ?? 1) > 0;
+  // What you're being asked about may be yours still.
+  const has = () => id != null && asking?.was.id !== id && (written().get(id)?.saved ?? 1) > 0;
   window.clearTimeout(timer);
   timer = undefined;
   if (!saving && unsaved()) saving = saveAll();
   if (saving && !has()) await saving;
   return id == null || has();
+}
+
+/** When the page has it that `when`, or a while later all the same. */
+const until = (when: () => boolean) =>
+  new Promise<void>((done) => {
+    const end = () => {
+      off();
+      window.clearTimeout(late);
+      done();
+    };
+    const off = useUi.subscribe(() => when() && end());
+    const late = window.setTimeout(end, SETTLE);
+    if (when()) end();
+  });
+
+/**
+ * Have the core change what missions say, once it has all that was written in them. Nothing can be
+ * written in them until the page shows the change (`shown`). Undefined: nothing was changed.
+ */
+export async function changeMissions<T>(ids: number[], change: () => Promise<T | undefined>, shown: () => boolean): Promise<T | undefined> {
+  // A second tap, before the first is answered.
+  if (ids.some((id) => changing.has(id))) return undefined;
+  ids.forEach((id) => changing.add(id));
+  try {
+    const saved = await Promise.all(ids.map((id) => saveMissions(id)));
+    const result = saved.every(Boolean) ? await change() : undefined;
+    if (result === undefined) return undefined;
+    await until(shown);
+    // What was written is in what they say now, or they're gone.
+    ids.forEach((id) => put(id, null));
+    return result;
+  } finally {
+    ids.forEach((id) => changing.delete(id));
+  }
 }
 
 /** One at a time and always the latest, or they'd pile up on a slow connection. */
@@ -107,35 +151,45 @@ async function save(w: Written): Promise<boolean> {
     toast('warn', `Your last changes to “${name}” weren’t saved: it isn’t on the board anymore.`);
     return true;
   }
-  if (m && w.late && changed(m, w)) {
+  if (m && changed(m, w)) {
     // Which is right? Only you know, and it can wait for what else is open.
     if (overlay) return again();
     put(id, null);
     openOverlay({
       kind: 'confirm',
       title: `Use what you wrote in “${name}”?`,
-      body: `It was changed on your PC before this could be saved there. You wrote: “${plain(w.text.notes ?? name).slice(-160)}”`,
+      body: `It was changed elsewhere before this could be saved. You wrote: “${plain(w.text.notes ?? name).slice(-160)}”`,
       confirm: 'Use mine',
       onConfirm: () => writeMission(m, w.text),
     });
     asking = w;
     return true;
   }
+  let done: false | null;
   try {
     if (!m) throw new Error('Not connected to Graysense.');
     const { title, notes } = over(m, w);
-    put(id, { ...w, sent: [...w.sent, { title, notes }].slice(-SENT) });
-    await tryAct({ type: 'missionEdit', id, title, notes });
+    const sent = [...w.sent, { title, notes }].slice(-SENT);
+    put(id, { ...w, sent });
+    const known = (f: keyof Text) => [...new Set([w.was, m, ...sent].map((x) => textKey(x[f])))];
+    done = await tryAct({ type: 'missionEdit', id, title, notes, over: Object.fromEntries(fields(w).map((f) => [f, known(f)])) });
   } catch (e) {
-    // So is all else that waits.
-    useWritten.setState({ all: new Map([...written()].map(([k, x]) => [k, x.saved ? x : { ...x, late: true }])) });
     if (!failing) toast('error', `“${name}” isn’t saved yet: ${e}`);
     failing = true;
     return again();
   }
+  if (done === false) {
+    // It says something else by now, or is gone, and the page is about to hear of that.
+    failing = false;
+    await until(() => {
+      const now = useUi.getState().missions.find((x) => same(x, w));
+      return !now || changed(now, w);
+    });
+    return true;
+  }
   const now = written().get(id);
   // There can be more of it by now.
-  if (now) put(id, { ...now, late: false, saved: now.text === w.text ? Date.now() : 0 });
+  if (now) put(id, { ...now, saved: now.text === w.text ? Date.now() : 0 });
   if (failing) toast('ok', 'Your changes are saved');
   failing = false;
   window.setTimeout(settle, SETTLE + 100);

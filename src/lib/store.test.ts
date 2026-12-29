@@ -97,3 +97,21 @@ describe('subagents', () => {
     expect(useUi.getState().threads).toEqual({});
   });
 });
+
+it('lets a toast say something else instead of showing another', () => {
+  useUi.setState({ toasts: [] });
+  const toast = (id: number, text: string) => ({ id, level: 'info' as const, text, action: null });
+  applyUpdate({ seq: 1, full: false, toasts: [toast(1, 'Added a mission'), toast(2, 'Saved')] });
+  applyUpdate({ seq: 2, full: false, toasts: [toast(1, 'Added 2 missions')] });
+  expect(useUi.getState().toasts.map((t) => t.text)).toEqual(['Saved', 'Added 2 missions']);
+});
+
+it('keeps what is said while an incognito session is open private', () => {
+  const toast = (id: number, over = {}) => ({ id, level: 'info' as const, text: `t${id}`, action: null, ...over });
+  const bay = (incognito: boolean) => ({ id: 1, agent: { incognito } }) as BayDto;
+  useUi.setState({ toasts: [], bays: [bay(false)] });
+  applyUpdate({ seq: 1, full: false, toasts: [toast(1), toast(2, { private: true })] });
+  applyUpdate({ seq: 2, full: false, bays: [bay(true)], toasts: [toast(3)] });
+  applyUpdate({ seq: 3, full: false, bays: [], toasts: [toast(4)] });
+  expect(useUi.getState().toasts.filter((t) => t.private).map((t) => t.id)).toEqual([2, 3]);
+});

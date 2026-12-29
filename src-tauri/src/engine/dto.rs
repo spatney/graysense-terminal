@@ -446,6 +446,7 @@ fn permission_dto(p: &agent::PermissionPrompt) -> PermissionDto {
             }
             "invoke_canvas_action" => format!("Run canvas action · {}", args_v.get("actionName").and_then(Value::as_str).unwrap_or("?")),
             "graysense_settings" => "Change Graysense settings".to_owned(),
+            "graysense_missions" => "Change your missions".to_owned(),
             "graysense_mcp_servers" | "graysense_plugins" => {
                 let action = args_v.get("action").and_then(Value::as_str).unwrap_or("change");
                 let what = if t == "graysense_plugins" { "plugin" } else { "MCP server" };
@@ -459,6 +460,7 @@ fn permission_dto(p: &agent::PermissionPrompt) -> PermissionDto {
         "mcp" | "custom-tool" => {
             let changes = args_v.get("changes").and_then(Value::as_object).filter(|_| tool.as_deref() == Some("graysense_settings"));
             let text = match changes {
+                _ if p.about.is_some() => p.about.clone().unwrap_or_default(),
                 Some(ch) => ch.iter().map(|(k, v)| format!("{k}  →  {}", if v.is_null() { "default".to_owned() } else { v.to_string() })).collect::<Vec<_>>().join("\n"),
                 None => json_preview(&args_v),
             };
@@ -1246,6 +1248,7 @@ pub struct MissionDto {
     pub title: String,
     pub notes: String,
     pub dir: Option<String>,
+    pub tags: Vec<String>,
     pub status: &'static str,
     pub created: i64,
     pub session_id: Option<String>,
@@ -1257,19 +1260,24 @@ pub struct MissionDto {
     pub bay: Option<BayId>,
 }
 
-pub fn mission_dto(m: &crate::missions::Mission) -> MissionDto {
+pub fn mission_status_str(s: crate::missions::Status) -> &'static str {
     use crate::missions::Status;
+    match s {
+        Status::Idea => "idea",
+        Status::Active => "active",
+        Status::Review => "review",
+        Status::Done => "done",
+    }
+}
+
+pub fn mission_dto(m: &crate::missions::Mission) -> MissionDto {
     MissionDto {
         id: m.id,
         title: m.title.clone(),
         notes: m.notes.clone(),
         dir: m.dir.clone(),
-        status: match m.status {
-            Status::Idea => "idea",
-            Status::Active => "active",
-            Status::Review => "review",
-            Status::Done => "done",
-        },
+        tags: m.tags.clone(),
+        status: mission_status_str(m.status),
         created: m.created,
         session_id: m.session_id.clone(),
         from_agent: m.from_agent,
@@ -1737,6 +1745,9 @@ pub struct ToastDto {
     pub text: String,
     /// A button on the toast: its label and the action it runs.
     pub action: Option<(String, Value)>,
+    /// It's about something private: it isn't shown on devices this PC is shared with.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// Text to put in a bay's message box (a message taken back to change).
@@ -1791,6 +1802,8 @@ pub struct UiUpdate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missions: Option<Vec<MissionDto>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<super::organize::OrganizerDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions: Option<SessionsDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<MemoryStateDto>,
@@ -1821,6 +1834,7 @@ impl UiUpdate {
             && self.transcripts.is_empty()
             && self.subagents.is_empty()
             && self.missions.is_none()
+            && self.organizer.is_none()
             && self.sessions.is_none()
             && self.memory.is_none()
             && self.sync.is_none()

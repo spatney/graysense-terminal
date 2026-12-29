@@ -229,6 +229,8 @@ pub fn missions(board: &mut MissionBoard, changes: &[MissionChange]) -> Applied 
     let mut applied = Applied::default();
     for change in changes {
         match change {
+            // One that's here but isn't synced is that same mission.
+            MissionChange::Add(item) if board.missions.iter().any(|m| m.uid == item.uid) => {}
             MissionChange::Add(item) => {
                 let id = board.alloc_id();
                 board.missions.insert(0, to_mission(id, item));
@@ -242,6 +244,9 @@ pub fn missions(board: &mut MissionBoard, changes: &[MissionChange]) -> Applied 
                 }
                 if MissionItem::tidy_notes(&m.notes) != item.notes {
                     m.notes = item.notes.clone();
+                }
+                if let Some(tags) = &item.tags {
+                    m.tags = tags.clone();
                 }
                 // A mission an agent is working on here keeps the status its work gives it.
                 if m.bay.is_none() {
@@ -281,7 +286,7 @@ pub fn backup(files: &[&Path], dir: &Path, keep: usize) {
 }
 
 fn to_mission(id: u64, item: &MissionItem) -> Mission {
-    Mission { id, uid: item.uid.clone(), title: item.title.clone(), notes: item.notes.clone(), dir: None, status: parse_status(&item.status), created: item.created, session_id: None, from_agent: item.from_agent, source: None, private: false, finished: None, bay: None }
+    Mission { id, uid: item.uid.clone(), title: item.title.clone(), notes: item.notes.clone(), dir: None, tags: item.tags.clone().unwrap_or_default(), status: parse_status(&item.status), created: item.created, session_id: None, from_agent: item.from_agent, source: None, private: false, finished: None, bay: None }
 }
 
 #[cfg(test)]
@@ -525,7 +530,7 @@ mod tests {
         board.add("Old idea", "", false);
         board.ensure_uids();
         let (fix, old) = (board.missions.iter().find(|m| m.title == "Fix the login bug").unwrap().clone(), board.missions.iter().find(|m| m.title == "Old idea").unwrap().uid.clone());
-        let item = |uid: &str, title: &str, status: &str| MissionItem { uid: uid.into(), title: title.into(), notes: "n".into(), status: status.into(), created: 5, from_agent: true };
+        let item = |uid: &str, title: &str, status: &str| MissionItem { uid: uid.into(), title: title.into(), notes: "n".into(), tags: None, status: status.into(), created: 5, from_agent: true };
         let applied = missions(&mut board, &[MissionChange::Add(item("bbbbbbbb00000002", "New idea", "idea")), MissionChange::Update(item(&fix.uid, "Fix the login bug on CI", "done")), MissionChange::Remove(old)]);
         assert_eq!(applied, Applied { added: 1, updated: 1, removed: 1 });
         let titles: Vec<&str> = board.missions.iter().map(|m| m.title.as_str()).collect();
@@ -536,6 +541,20 @@ mod tests {
         board.link(fix.id, 7);
         missions(&mut board, &[MissionChange::Update(item(&fix.uid, "Fix the login bug on CI", "idea"))]);
         assert_eq!(board.missions[1].status, crate::missions::Status::Active);
+
+        // Tags travel. When the file they're in can't be read, that says nothing about them.
+        board.set_tags(fix.id, &["ci".into()]);
+        let sent = MissionItem::from_mission(&board.missions[1]).unwrap();
+        missions(&mut board, &[MissionChange::Update(MissionItem { tags: None, ..sent.clone() })]);
+        assert_eq!(board.missions[1].tags, ["ci"]);
+        missions(&mut board, &[MissionChange::Update(MissionItem { tags: Some(vec!["login".into()]), ..sent })]);
+        assert_eq!(board.missions[1].tags, ["login"]);
+        // What an incognito session came up with doesn't.
+        let shared = MissionItem::from_mission(&board.missions[1]).unwrap();
+        board.missions[1].private = true;
+        assert!(MissionItem::from_mission(&board.missions[1]).is_none());
+        missions(&mut board, &[MissionChange::Add(shared)]);
+        assert_eq!(board.missions.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

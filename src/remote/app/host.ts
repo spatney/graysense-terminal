@@ -25,7 +25,8 @@ const actions = new Set<Action['type']>([
   'worktreePublish', 'startInWorktree', 'openWorktree', 'handoffDismiss', 'reply', 'forgetMemories', 'closeCanvas',
   'canvasCheck', 'canvasDraft', 'learnNow', 'openPath', 'revealPath', 'openInVsCode', 'resumeSession', 'renameSession',
   'pinSession', 'deleteSession', 'refreshSessions', 'missionAdd', 'missionEdit', 'missionStatus', 'missionRemove',
-  'missionUndoRemove', 'missionMove', 'missionSetDir', 'missionLaunch', 'missionDraft', 'missionDelegate', 'memoryAdd', 'memoryEdit', 'memoryPin',
+  'missionUndoRemove', 'missionMove', 'missionSetDir', 'missionSetTags', 'missionTag', 'missionsOrganize', 'missionsUndo', 'missionsSeen',
+  'missionsCombine', 'missionsKeepApart', 'missionLaunch', 'missionDraft', 'missionDelegate', 'memoryAdd', 'memoryEdit', 'memoryPin',
   'memoryArchive', 'memoryRestore', 'memoryFlag', 'memoryPurge', 'memoryAccept', 'memoryDismiss', 'memoryAcceptAll',
   'memoryClearAll', 'memoryExport', 'memoryImport', 'memoryTidy', 'noteAdd', 'noteAttach', 'noteDetach', 'noteVote',
   'noteOpen', 'noteReveal', 'noteTouched', 'noteAsk', 'setSettings', 'setSide', 'mcpRefresh', 'mcpTools', 'mcpRestart',
@@ -107,14 +108,16 @@ function project(s: Ui, privateIds: Set<string>, terminals: ReturnType<typeof ho
   );
   const privateSession = (id: string | null) => id != null && privateIds.has(id);
   const sessions = visibleRows(s.sessions.items, (p) => !privateSession(p.id) && (p.openBay == null || visible.has(p.openBay)));
+  const missions = visibleRows(s.missions, (m) => !m.private && !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay)));
+  const same = s.organizer && visibleRows(s.organizer.same, (x) => x.missions.every((id) => missions.some((m) => m.id === id)));
   return {
     app: { ...s.app!, split: s.app!.split.filter((id) => visible.has(id)), setup: null, clientError: null },
     settings: s.settings, bays, terminals: frames, transcripts, subagents: byBay(s.subagents), threads: said, uploadLimit: UPLOAD_LIMIT, fileEditor: true,
     sessions: sessions === s.sessions.items ? s.sessions : { ...s.sessions, items: sessions },
-    missions: visibleRows(s.missions, (m) => !m.private && !privateSession(m.sessionId) && (m.bay == null || visible.has(m.bay))),
+    missions, organizer: s.organizer && same && (same === s.organizer.same ? s.organizer : { ...s.organizer, same }),
     memory: s.memory, plugins: s.plugins, mcp: cleanMcp(s.mcp, visible), sync: s.sync, update: s.update,
     stats: s.stats, cpuHistory: s.cpuHistory, activity: visibleRows(s.activity, (l) => visible.has(l.bay)),
-    toasts: bays.length === s.bays.length ? s.toasts.filter((t) => t.id > 0) : [],
+    toasts: bays.length === s.bays.length ? s.toasts.filter((t) => t.id > 0 && !t.private) : [],
     savedDraftSessions: visibleRows(s.savedDraftSessions, (id) => !privateIds.has(id)),
     drafts: byBay(s.drafts, true), dock: byBay(s.dock), drawer: byBay(s.drawer), drawerHeight: s.drawerHeight,
     reviewDraft: s.reviewDraft && visible.has(s.reviewDraft.bay) ? s.reviewDraft : null,

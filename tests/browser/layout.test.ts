@@ -280,12 +280,13 @@ describe('a session that has gone on for hours', () => {
 
 describe('missions', () => {
   const titles = ['Round totals once', 'Find out why the checkout drops a coupon when the address changes', 'Add a gift note to the order page'];
-  const board = Array.from({ length: 24 }, (_, i) => mission(i + 1, { title: `${i + 1}. ${titles[i % 3]}`, dir: i % 2 ? 'C:\\code\\shop' : null, notes: `**Today:** \`cart.ts\` does it ${i} times.\n\n${prose(i % 5 ? 3 : 14)}\n\n- [x] Look\n- [ ] Fix it` }));
-  const page = (over: Parameters<typeof open>[0] = {}) => open({ bays: [going(1)], missions: board, settings: { side_panel: 'missions' }, ...over });
+  const board = Array.from({ length: 24 }, (_, i) => mission(i + 1, { title: `${i + 1}. ${titles[i % 3]}`, dir: i % 2 ? 'C:\\code\\shop' : null, notes: `**Today:** \`cart.ts\` does it ${i} times.\n\n${prose(i % 5 && i < 23 ? 3 : 14)}\n\n- [x] Look\n- [ ] Fix it` }));
+  const page = (over: Parameters<typeof open>[0] = {}) => open({ bays: [going(1)], missions: board, settings: { side_panel: 'missions' }, storage: { 'gs-missions-group': 'none' }, ...over });
   const card = (g: Graysense, id: number) => g.page.locator(`[data-msn-card="${id}"]`);
   const at = async (g: Graysense, id: number) => (await card(g, id).boundingBox())!.y;
 
-  it.each([1240, 2200])('are read beside the board at %ipx, and the card you picked stays where it is', async (width) => {
+  // There's room for two of them side by side at the second.
+  it.each([[1240, 21], [2200, 24]])('are read beside the board at %ipx, and the card you picked stays where it is', async (width, end) => {
     const g = await page({ width });
     await card(g, 14).scrollIntoViewIfNeeded();
     await g.still();
@@ -297,17 +298,17 @@ describe('missions', () => {
     for (const part of ['.msn-read-head', '.msn-read-foot']) expect(await misplaced(g, part)).toEqual([]);
     // One further along brings the board along, the end of its notes can be reached, and closing it moves nothing either.
     for (let i = 0; i < 7; i++) await g.page.keyboard.press('ArrowDown');
-    await g.page.getByText('21 of 24').waitFor();
-    await expect(card(g, 21).evaluate((el) => {
+    await g.page.getByText(`${end} of 24`).waitFor();
+    await expect(card(g, end).evaluate((el) => {
       const [r, list] = [el.getBoundingClientRect(), el.closest('.msn-col-body')!.getBoundingClientRect()];
       return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
     })).resolves.toBe(true);
     await g.page.locator('.msn-read').getByText('Paragraph 14.').scrollIntoViewIfNeeded();
-    const last = await at(g, 21);
+    const last = await at(g, end);
     await g.page.keyboard.press('Escape');
     await g.page.locator('.msn-read').waitFor({ state: 'detached' });
     await g.still();
-    expect(await at(g, 21)).toBeCloseTo(last, 0);
+    expect(await at(g, end)).toBeCloseTo(last, 0);
   });
 
   it('come back to the list where you left it', async () => {
@@ -337,12 +338,79 @@ describe('missions', () => {
     await g.page.mouse.move(from.x + 40, list.y + 4, { steps: 3 });
     await expect.poll(() => g.page.evaluate(() => document.querySelector('[data-msn-col="idea"] .msn-col-body')!.scrollTop), { timeout: 10_000 }).toBe(0);
     const first = (await card(g, 1).boundingBox())!;
-    await g.page.mouse.move(from.x + 40, first.y + 6, { steps: 3 });
+    await g.page.mouse.move(first.x + 40, first.y + 6, { steps: 3 });
     expect(await g.page.locator('.msn-card.slot').getAttribute('data-msn-card')).toBe('1');
     await g.page.mouse.up();
     expect(await g.page.locator('.msn-card.slot, .msn-ghost').count()).toBe(0);
     // It was a drag, not a click.
     expect(await g.page.locator('.msn-read').count()).toBe(0);
+  });
+
+  it('are side by side when only ideas are there, and the arrow keys and what’s dropped go by line', async () => {
+    const g = await page({ width: 1500, height: 1600, storage: {} });
+    const focused = () => g.page.evaluate(() => (document.activeElement as HTMLElement).dataset.msnCard);
+    const [one, three, five] = [(await card(g, 1).boundingBox())!, (await card(g, 3).boundingBox())!, (await card(g, 5).boundingBox())!];
+    expect([three.y, three.height]).toEqual([one.y, one.height]);
+    expect([five.x, five.y > one.y + one.height]).toEqual([one.x, true]);
+    await card(g, 1).focus();
+    const went = [];
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowUp']) {
+      await g.page.keyboard.press(key);
+      went.push(await focused());
+    }
+    expect(went).toEqual(['3', '7', '5', '1', '1']);
+
+    // Onto the right of the first is after it. Another project's place says so on its name.
+    await g.page.mouse.move(five.x + 40, five.y + 20);
+    await g.page.mouse.down();
+    await g.page.mouse.move(one.x + one.width - 20, one.y + 30, { steps: 5 });
+    const slot = g.page.locator('.msn-card.slot');
+    expect(await slot.getAttribute('data-msn-card')).toBe('3');
+    const shop = (await g.page.locator('.msn-grp', { hasText: 'shop' }).boundingBox())!;
+    await g.page.mouse.move(shop.x + 60, shop.y + 12, { steps: 5 });
+    expect(await g.page.locator('.msn-grp.drop .msn-grp-name').textContent()).toBe('shop12');
+    await g.page.mouse.up();
+    expect(await g.page.locator('.msn-grp.drop, .msn-card.slot, .msn-end').count()).toBe(0);
+    await g.page.getByText('is now for shop').waitFor();
+  });
+
+  it('are named by their group while you go through it, and a card brought into sight isn’t under the name', async () => {
+    const g = await page({ width: 1500, storage: {} });
+    await g.page.locator('.msn-col-body').first().evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const heading = g.page.getByRole('button', { name: /^shop/ });
+    const list = (await g.page.locator('[data-msn-col="idea"] .msn-col-body').boundingBox())!;
+    expect((await heading.boundingBox())!.y - list.y).toBeLessThan(6);
+    await card(g, 24).focus();
+    for (let i = 0; i < 4; i++) await g.page.keyboard.press('ArrowUp');
+    await g.still();
+    const name = (await heading.boundingBox())!;
+    expect(await at(g, 8)).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  });
+
+  it('keep the keyboard when what had it goes away', async () => {
+    const same = [{ id: 9, missions: [1, 3], title: 'Both', why: 'They are.' }];
+    const g = await page({ width: 1500, storage: {}, organizer: { same, report: { id: 1, filed: 1, tagged: 1, left: 0, asked: true } } });
+    const focused = () => g.page.evaluate(() => { const el = document.activeElement as HTMLElement; return el.dataset.msnCard ?? el.getAttribute('aria-label') ?? el.tagName; });
+    await card(g, 1).click();
+    // None has a tag yet, so there's only writing one. Esc doesn't put on what's half written.
+    await g.page.getByRole('button', { name: 'Tags' }).click();
+    await g.page.keyboard.type('nope');
+    await g.asked();
+    await g.page.keyboard.press('Escape');
+    expect([await focused(), await g.asked()]).toEqual(['Tags', []]);
+    for (const [name, left] of [['Dismiss', same], ['Keep both', []]] as const) {
+      await g.page.getByRole('button', { name }).click();
+      await g.send({ organizer: { reading: null, report: null, same: [...left] } });
+      await g.page.getByRole('button', { name }).waitFor({ state: 'detached' });
+      expect(await focused()).toMatch(/^Mission: 1\./);
+    }
+    await g.page.keyboard.press('Escape');
+    await g.page.locator('.msn-read').waitFor({ state: 'detached' });
+    expect(await focused()).toBe('1');
+    // To another project: that's a new card.
+    await g.send({ missions: board.map((m) => (m.id === 1 ? { ...m, dir: 'C:\\code\\shop' } : m)) });
+    await g.page.locator('[data-msn-group$="shop"] [data-msn-card="1"]').waitFor();
+    expect(await focused()).toBe('1');
   });
 
   it('have the keyboard when they’re opened from elsewhere, and their card’s menu gives it back', async () => {
@@ -368,11 +436,14 @@ describe('missions', () => {
     expect(await focused()).toBe('More actions');
   });
 
-  it('are read and written on a phone', async () => {
-    const g = await open({ width: 360, height: 700, path: `${PHONE}#missions` });
+  it.each([320, 360])('are read and written on a phone %ipx wide', async (width) => {
+    const g = await open({ width, height: 700, path: `${PHONE}#missions` });
+    await g.page.getByRole('button', { name: 'Review' }).waitFor();
+    for (const part of ['.pg-head', '.msn-stack']) expect(await misplaced(g, part)).toEqual([]);
     await g.page.getByRole('group', { name: /^Round totals/ }).click();
     await g.page.locator('.msn-read').getByRole('checkbox').first().waitFor();
     await g.still();
+    await g.page.getByRole('button', { name: 'Combine' }).waitFor();
     for (const part of ['.msn-read-head', '.msn-read-body', '.msn-read-foot']) expect(await misplaced(g, part)).toEqual([]);
     await g.page.getByRole('button', { name: 'Edit', exact: true }).click();
     await g.page.getByRole('textbox', { name: 'Notes' }).waitFor();

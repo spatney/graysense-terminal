@@ -32,6 +32,31 @@ export function isEditable(el: Element | null): boolean {
   return !!el.closest('.xterm');
 }
 
+/**
+ * Keep the keyboard in `root` when what had it there goes away: `take` gives it to something else
+ * (`had`: what had it). Put what this returns on `root`. Without it, keys would go to the window,
+ * where Esc means something else.
+ */
+export function useKeepKeys(root: React.RefObject<HTMLElement | null>, take: (had: Element) => void) {
+  const had = useRef<Element | null>(null);
+  // After a menu that closed has given it back to what opened it.
+  useEffect(() => {
+    const now = document.activeElement;
+    if (had.current && (!now || now === document.body)) take(had.current);
+  });
+  return {
+    onFocus(e: React.FocusEvent) {
+      had.current = e.target;
+    },
+    // (What goes away doesn't blur, as React sees it.)
+    onBlur(e: React.FocusEvent) {
+      const to = e.relatedTarget;
+      // A menu is part of where it was opened, and a window that's left comes back to where it was.
+      if (to ? !root.current?.contains(to) && !to.closest('.menu-host') : document.activeElement !== e.target) had.current = null;
+    },
+  };
+}
+
 /** The element is on screen in its conversation (not scrolled away). */
 function inView(el: Element): boolean {
   const r = el.getBoundingClientRect();

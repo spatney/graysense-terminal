@@ -1,5 +1,5 @@
 import { type RemoteBackend } from '../../lib/platform';
-import { toast, useUi } from '../../lib/store';
+import { toast, useUi, withToasts } from '../../lib/store';
 import type { Action, ItemDto } from '../../lib/types';
 import type { Client } from '../relay';
 import { randomId } from '../pairing';
@@ -185,8 +185,8 @@ export function browserBackend(client: Client, epoch: string, disconnect: () => 
         }
       }
       if (toasts !== before?.toasts) {
-        const incoming = toasts.filter((t) => !before?.toasts.some((p) => p.id === t.id));
-        patch.toasts = [...useUi.getState().toasts, ...incoming].slice(-5);
+        const incoming = toasts.filter((t) => !before?.toasts.some((p) => p.id === t.id && p.text === t.text));
+        patch.toasts = withToasts(useUi.getState().toasts, incoming);
       }
       // Do not replace a keystroke with the echo of an earlier keystroke.
       if (pending) {

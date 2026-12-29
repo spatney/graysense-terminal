@@ -21,6 +21,7 @@ use serde_json::Value;
 use super::items::{Base, Item, ItemAttachment, MissionItem, Snapshot};
 use super::{Options, Report, hash_value};
 use crate::memory::{self, Kind, Revision};
+use crate::missions::{MAX_TAGS, Mission, clean_tags};
 use crate::settings::FOLLOW_DEVICE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +101,7 @@ pub fn merge(inp: &Inputs) -> Merged {
 /// How many files of the repository differ between two states: added, changed or removed.
 pub fn changed_files(before: &Snapshot, after: &Snapshot, options: Options) -> usize {
     count_differences(&before.memories, &after.memories, |i| i.hash())
-        + if options.missions { count_differences(&before.missions, &after.missions, |m| m.hash()) } else { 0 }
+        + if options.missions { count_differences(&before.missions, &after.missions, |m| m.hash()) + usize::from(before.base().tags != after.base().tags) } else { 0 }
         + usize::from(options.settings && before.settings != after.settings)
 }
 
@@ -131,6 +132,12 @@ impl Removals {
 
     pub fn uids(&self) -> impl Iterator<Item = &String> {
         self.here.iter().chain(&self.there)
+    }
+
+    /// Except `uids`, which are taken out of the repository on purpose (see [`taken_back`]).
+    pub fn except(mut self, uids: &HashSet<String>) -> Removals {
+        self.there.retain(|uid| !uids.contains(uid));
+        self
     }
 }
 
@@ -416,15 +423,15 @@ fn merge_missions(inp: &Inputs, report: &mut Report) -> BTreeMap<String, Mission
         match (local.get(uid), remote.get(uid)) {
             (Some(l), Some(r)) => {
                 let (lh, rh) = (l.hash(), r.hash());
-                if lh == rh || was == Some(&lh) {
-                    result.insert(uid.clone(), r.clone());
-                } else if was == Some(&rh) {
-                    result.insert(uid.clone(), l.clone());
+                let said = if lh == rh || was == Some(&lh) {
+                    r
                 } else {
                     // An idea edited on both PCs: this PC's version stays.
-                    result.insert(uid.clone(), l.clone());
-                    report.conflicts += 1;
-                }
+                    report.conflicts += usize::from(was != Some(&rh));
+                    l
+                };
+                let tags = merge_tags(inp.base.tags.get(uid).map(Vec::as_slice).unwrap_or_default(), l, r);
+                result.insert(uid.clone(), MissionItem { tags, ..said.clone() });
             }
             (Some(l), None) => {
                 if inp.unreadable.contains(uid) {
@@ -469,12 +476,36 @@ fn merge_missions(inp: &Inputs, report: &mut Report) -> BTreeMap<String, Mission
     result
 }
 
+/// The tags of a mission that's on both sides, which had `was`: what either put on stays, and what
+/// either took off goes.
+fn merge_tags(was: &[String], local: &MissionItem, remote: &MissionItem) -> Option<Vec<String>> {
+    let l = local.tags.as_deref().unwrap_or_default();
+    // The repository can't say.
+    let Some(r) = remote.tags.as_deref() else { return local.tags.clone() };
+    if l == was {
+        return Some(r.to_vec());
+    }
+    if r == was {
+        return Some(l.to_vec());
+    }
+    let stays = |t: &&String| !was.contains(t) || l.contains(t) && r.contains(t);
+    Some(clean_tags(r.iter().chain(l).filter(stays), MAX_TAGS))
+}
+
+/// Missions an incognito session came up with that a version before 0.22 synced, and that are in the
+/// repository as they were then: they're taken back out of it. One that was changed on another PC
+/// since is that PC's by now.
+pub fn taken_back(missions: &[Mission], base: &Base, remote: &Snapshot) -> HashSet<String> {
+    let same = |uid: &String| remote.missions.get(uid).is_some_and(|r| base.missions.get(uid) == Some(&r.hash()));
+    missions.iter().filter(|m| m.private && same(&m.uid)).map(|m| m.uid.clone()).collect()
+}
+
 fn diff_missions(local: &BTreeMap<String, MissionItem>, result: &BTreeMap<String, MissionItem>) -> Vec<MissionChange> {
     let mut out = Vec::new();
     for (uid, m) in result {
         match local.get(uid) {
             None => out.push(MissionChange::Add(m.clone())),
-            Some(l) if l.hash() != m.hash() => out.push(MissionChange::Update(m.clone())),
+            Some(l) if !l.matches(m) => out.push(MissionChange::Update(m.clone())),
             Some(_) => {}
         }
     }
@@ -932,7 +963,7 @@ mod tests {
     }
 
     fn mission(uid: &str, title: &str) -> MissionItem {
-        MissionItem { uid: uid.into(), title: title.into(), notes: String::new(), status: "idea".into(), created: 1_700_000_000, from_agent: false }
+        MissionItem { uid: uid.into(), title: title.into(), notes: String::new(), tags: None, status: "idea".into(), created: 1_700_000_000, from_agent: false }
     }
 
     #[test]
@@ -952,6 +983,61 @@ mod tests {
         assert!(m.mission_changes.contains(&MissionChange::Update(MissionItem { status: "done".into(), ..kept })));
         assert!(m.mission_changes.contains(&MissionChange::Remove("local000000000001".into())));
         assert!(m.mission_changes.iter().any(|c| matches!(c, MissionChange::Add(x) if x.uid == "remote00000000002")));
+    }
+
+    #[test]
+    fn tagging_a_mission_here_keeps_what_was_done_to_it_elsewhere() {
+        let mut w = World::default();
+        let tagged = |uid: &str, tags: &[&str]| MissionItem { tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()), ..mission(uid, uid) };
+        let [edited, done, gone, both, unread] = ["edited0000000001", "done000000000001", "gone000000000001", "both000000000001", "unread0000000001"];
+        for uid in [edited, done, gone, unread] {
+            w.base.missions.insert(uid.into(), tagged(uid, &[]));
+            w.local.missions.insert(uid.into(), tagged(uid, &["ci"]));
+        }
+        w.remote.missions.insert(edited.into(), MissionItem { notes: "Written there.".into(), ..tagged(edited, &[]) });
+        w.remote.missions.insert(done.into(), MissionItem { status: "done".into(), ..tagged(done, &[]) });
+        w.remote.missions.insert(unread.into(), MissionItem { tags: None, ..mission(unread, unread) });
+        // Tagged on both: what either put on stays, and what either took off goes.
+        w.base.missions.insert(both.into(), tagged(both, &["old", "kept"]));
+        w.local.missions.insert(both.into(), tagged(both, &["kept", "here"]));
+        w.remote.missions.insert(both.into(), tagged(both, &["there", "old", "kept"]));
+        let m = w.merge();
+        let of = |uid: &str| { let x = &m.snapshot.missions[uid]; (x.notes.as_str(), x.status.as_str(), x.tags.clone().unwrap_or_default().join(" ")) };
+        assert_eq!(of(edited), ("Written there.", "idea", "ci".to_owned()));
+        assert_eq!(of(done), ("", "done", "ci".to_owned()));
+        assert_eq!(of(unread), ("", "idea", "ci".to_owned()));
+        assert_eq!(of(both), ("", "idea", "there kept here".to_owned()));
+        assert!(!m.snapshot.missions.contains_key(gone));
+        assert_eq!(m.report.conflicts, 0);
+        // Here, only what's different from what it has changes.
+        assert_eq!(m.mission_changes.len(), 4);
+        assert!(!m.mission_changes.iter().any(|c| matches!(c, MissionChange::Update(x) if x.uid == unread)));
+        // The other PC then takes all of it, and has nothing to send back.
+        let there = World { base: w.remote.clone(), local: w.remote.clone(), remote: m.snapshot.clone(), ..World::default() }.merge();
+        assert_eq!((there.snapshot.base(), there.report.pushed, there.report.conflicts), (m.snapshot.base(), 0, 0));
+    }
+
+    #[test]
+    fn what_an_incognito_session_came_up_with_is_taken_back_out_of_the_repository() {
+        let mut w = World::default();
+        let mut here = Vec::new();
+        for (i, uid) in ["same000000000001", "changed000000001", "new0000000000001"].iter().enumerate() {
+            here.push(Mission { uid: (*uid).into(), private: true, ..serde_json::from_value(json!({ "id": i, "title": uid, "notes": "", "dir": null, "status": "Idea", "created": 1 })).unwrap() });
+            if i < 2 {
+                w.base.missions.insert((*uid).into(), mission(uid, uid));
+                w.remote.missions.insert((*uid).into(), MissionItem { status: if i == 1 { "done" } else { "idea" }.into(), tags: Some(vec!["ci".into()]), ..mission(uid, uid) });
+            }
+        }
+        // It's in nobody's way once it's an ordinary mission on the other PC.
+        assert_eq!(taken_back(&here, &w.base.base(), &w.remote), HashSet::from(["same000000000001".to_owned()]));
+        w.remote.missions.remove("changed000000001");
+        w.base.missions.remove("changed000000001");
+        let m = w.merge();
+        assert!(m.snapshot.missions.is_empty() && m.mission_changes.is_empty());
+        assert_eq!(m.report.pushed, 2);
+        // They're all here still: however many there are, that's nothing to ask about, or to restore.
+        assert_eq!(w.gone(&m).uids().count(), 1);
+        assert_eq!(w.gone(&m).except(&taken_back(&here, &w.base.base(), &w.remote)).uids().count(), 0);
     }
 
     #[test]

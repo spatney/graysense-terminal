@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSessionFile, runCommand, saveSessionFile, tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
-import type { AppDto, BayDto, ItemDto, MissionDto, Settings, SubagentDto } from '../../lib/types';
+import type { Action, AppDto, BayDto, ItemDto, MissionDto, Settings, SubagentDto } from '../../lib/types';
 import { appSource } from './host';
 import { browserBackend } from './client';
 import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
@@ -61,6 +61,29 @@ it('omits private domains and pauses both directions across private screens, eve
   expect(peer.screen()).not.toMatchObject({ state: null });
   await expect(send({ kind: 'action', action: { type: 'send', bay: 2, text: 'old' } })).rejects.toThrow();
   expect(tryAct).not.toHaveBeenCalled();
+  off();
+});
+
+it('shares what Copilot says about missions, but not about private ones', async () => {
+  const { peer, send, off } = paired();
+  const mission = (id: number, over: Partial<MissionDto> = {}) => ({ id, title: `m${id}`, sessionId: null, bay: null, ...over }) as MissionDto;
+  const same = (id: number, missions: number[], why: string) => ({ id, missions, title: 't', why });
+  useUi.setState({
+    missions: [mission(5), mission(6), mission(7, { private: true })],
+    organizer: { reading: null, report: { id: 1, filed: 1, tagged: 2, left: 0, asked: true }, same: [same(8, [5, 6], 'alike'), same(9, [5, 7], 'secret')] },
+    // No private session is open anymore, but what's said can still be about one.
+    bays: [chat],
+    toasts: [{ id: 1, level: 'ok', text: 'Combined 2 missions', action: null, born: 0 }, { id: 2, level: 'ok', text: 'Combined 2 missions into “secret”', action: null, born: 0, private: true }],
+  });
+  const view = peer.screen();
+  if (view.kind !== 'app') throw new Error('Expected app');
+  expect(view.state?.organizer).toEqual({ reading: null, report: { id: 1, filed: 1, tagged: 2, left: 0, asked: true }, same: [same(8, [5, 6], 'alike')] });
+  expect(view.state?.toasts.map((t) => t.id)).toEqual([1]);
+  const actions: Action[] = [{ type: 'missionsOrganize' }, { type: 'missionsUndo', id: 1 }, { type: 'missionsCombine', ids: [5, 6], title: 't', same: 8 }, { type: 'missionSetTags', id: 5, tags: ['ci'] }, { type: 'missionTag', id: 5, tag: 'ci', on: true }];
+  for (const action of actions) {
+    await send({ kind: 'action', action });
+    expect(tryAct).toHaveBeenLastCalledWith(action);
+  }
   off();
 });
 

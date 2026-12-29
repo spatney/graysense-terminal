@@ -1,4 +1,4 @@
-import type { AgentDto, AppDto, BayDto, ItemDto, MissionDto, ModelDto, Settings, StatusDto, SubagentDto, ToolDto, UiUpdate } from '../../src/lib/types';
+import type { AgentDto, AppDto, BayDto, ItemDto, MissionDto, ModelDto, OrganizerDto, Settings, StatusDto, SubagentDto, ToolDto, UiUpdate } from '../../src/lib/types';
 
 // What the core would tell the page.
 
@@ -21,7 +21,7 @@ const settings: Settings = {
   theme: 'graphite', terminal_font_size: 13.5, layout: 'grid', side_panel: 'hidden', sidebar_collapsed: false, sidebar_width: 263, show_cli_sessions: false, show_reasoning: true,
   smooth_streaming: true, chat_text: 'default', show_tips: true, cursor_blink: true, shell_integration: true, performance_hud: false, desktop_notifications: true, zoom: 1,
   summon_key: null, default_model: null, default_effort: null, default_context: null, default_auto_approve: false, track_file_changes: true, shell: null, sessions_folder: `${HOME}\\Sessions`,
-  session_folders: true, auto_update: true, 'memory.enabled': true, 'memory.learn': true, 'memory.share': true, 'memory.review_all': false, 'memory.learning_model': null, 'memory.tidy': true,
+  session_folders: true, auto_update: true, organize_missions: true, 'memory.enabled': true, 'memory.learn': true, 'memory.share': true, 'memory.review_all': false, 'memory.learning_model': null, 'memory.tidy': true,
   'memory.no_learn_projects': [], recent_dirs: [],
 };
 
@@ -54,7 +54,7 @@ export const subagent = (id: string, over: Partial<SubagentDto> = {}): SubagentD
 });
 
 export const mission = (id: number, over: Partial<MissionDto> = {}): MissionDto => ({
-  id, title: `Mission ${id}`, notes: '', dir: null, status: 'idea', created: NOW / 1000 - id * 3600, sessionId: null, fromAgent: false, source: null, finished: null, bay: null, ...over,
+  id, title: `Mission ${id}`, notes: '', dir: null, status: 'idea', created: NOW / 1000 - id * 3600, sessionId: null, fromAgent: false, source: null, finished: null, tags: [], bay: null, ...over,
 });
 
 const sentence = 'The parser reads each line once, keeps the offsets it needs and hands the rest to the writer. ';
@@ -92,11 +92,13 @@ export interface State {
   transcripts?: Record<number, ItemDto[]>;
   subagents?: Record<number, SubagentDto[]>;
   missions?: MissionDto[];
+  organizer?: Partial<OrganizerDto>;
 }
 
 /** Everything, for a page that starts. */
 export const snapshot = (s: State): UiUpdate => ({
-  seq: 1, full: true, app: { ...app, ...s.app }, settings: { ...settings, ...s.settings }, bays: s.bays ?? [], missions: s.missions ?? [], sessions: { loaded: true, items: [] },
+  seq: 1, full: true, app: { ...app, ...s.app }, settings: { ...settings, ...s.settings }, bays: s.bays ?? [], missions: s.missions ?? [],
+  organizer: { reading: null, report: null, same: [], ...s.organizer }, sessions: { loaded: true, items: [] },
   transcripts: Object.entries(s.transcripts ?? {}).map(([bay, items]) => ({ bay: +bay, len: items.length, from: 0, items: items.map((x, i) => [i, x] as [number, ItemDto]) })),
   subagents: Object.entries(s.subagents ?? {}).map(([bay, list]) => ({ bay: +bay, all: true, list })),
   memory: { memories: [], lastRun: null, learning: 0, tidying: false, lastTidy: null },

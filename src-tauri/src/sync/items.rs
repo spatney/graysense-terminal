@@ -330,6 +330,10 @@ pub struct MissionItem {
     pub title: String,
     #[serde(default)]
     pub notes: String,
+    /// Kept in a file of their own ([`super::TAGS_FILE`]): versions before 0.22 write a mission's file
+    /// again without what they don't know, on every sync. `None`: that file can't be read.
+    #[serde(skip)]
+    pub tags: Option<Vec<String>>,
     /// idea, active, review or done.
     pub status: String,
     pub created: i64,
@@ -356,14 +360,15 @@ pub fn parse_status(s: &str) -> Status {
 }
 
 impl MissionItem {
-    /// A mission as it goes to the repository. `None` when it can't be shared (no title, or it
-    /// looks like it holds a secret): it stays here, and the repository's copy of one that was
-    /// shared before is left alone. Cleaned by the same rules as what comes back.
+    /// A mission as it goes to the repository. `None` when it can't be shared (an incognito session
+    /// came up with it, it has no title, or it looks like it holds a secret): it stays here, and the
+    /// repository's copy of one that was shared before is left alone. Cleaned by the same rules as
+    /// what comes back.
     pub fn from_mission(m: &Mission) -> Option<MissionItem> {
-        if !memory::valid_uid(&m.uid) || m.title.trim().is_empty() || memory::looks_secret(&m.title) || memory::looks_secret(&m.notes) {
+        if m.private || !memory::valid_uid(&m.uid) || m.title.trim().is_empty() || memory::looks_secret(&m.title) || memory::looks_secret(&m.notes) {
             return None;
         }
-        MissionItem { uid: m.uid.clone(), title: m.title.clone(), notes: m.notes.clone(), status: status_name(m.status).into(), created: m.created, from_agent: m.from_agent }.normalized().ok()
+        MissionItem { uid: m.uid.clone(), title: m.title.clone(), notes: m.notes.clone(), tags: Some(m.tags.clone()), status: status_name(m.status).into(), created: m.created, from_agent: m.from_agent }.normalized().ok()
     }
 
     /// A title as it travels.
@@ -376,8 +381,15 @@ impl MissionItem {
         memory::clean_note(notes)
     }
 
+    /// What it says. Its tags are merged apart from that: tagging a mission here isn't a newer version
+    /// of what was written in it on another PC.
     pub fn hash(&self) -> String {
         fnv(&[&self.title, &self.notes, &self.status])
+    }
+
+    /// It says the same as another, tags included (as far as both say which they have).
+    pub fn matches(&self, other: &MissionItem) -> bool {
+        self.hash() == other.hash() && (self.tags == other.tags || self.tags.is_none() || other.tags.is_none())
     }
 
     pub fn file_name(&self) -> String {
@@ -408,6 +420,7 @@ impl MissionItem {
             return Err("it looks like it holds a secret".into());
         }
         self.status = status_name(parse_status(&self.status)).into();
+        self.tags = self.tags.map(|tags| crate::missions::clean_tags(tags, crate::missions::MAX_TAGS));
         let now = memory::now();
         if self.created <= 0 || self.created > now + 86_400 {
             self.created = now;
@@ -430,6 +443,8 @@ pub struct Snapshot {
 pub struct Base {
     pub memories: BTreeMap<String, String>,
     pub missions: BTreeMap<String, String>,
+    /// The tags of the missions that had any.
+    pub tags: BTreeMap<String, Vec<String>>,
     pub settings: BTreeMap<String, String>,
 }
 
@@ -474,6 +489,7 @@ impl Snapshot {
         Base {
             memories: self.memories.iter().map(|(k, v)| (k.clone(), v.hash())).collect(),
             missions: self.missions.iter().map(|(k, v)| (k.clone(), v.hash())).collect(),
+            tags: self.missions.iter().filter_map(|(k, v)| Some((k.clone(), v.tags.clone().filter(|t| !t.is_empty())?))).collect(),
             settings: super::hash_settings(&self.settings),
         }
     }
@@ -688,7 +704,7 @@ pub(crate) mod tests {
         back.attachments.iter_mut().for_each(|a| a.local = None);
         assert_eq!(sent.clone().sanitized().unwrap(), back);
 
-        let mut long = Mission { id: 1, uid: "bbbbbbbb22222222".into(), title: format!("{}\n", "T".repeat(300)), notes: format!("{}\n\n\n\nend", "n ".repeat(6_000)), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
+        let mut long = Mission { id: 1, uid: "bbbbbbbb22222222".into(), title: format!("{}\n", "T".repeat(300)), notes: format!("{}\n\n\n\nend", "n ".repeat(6_000)), dir: None, tags: Vec::new(), status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
         let sent = MissionItem::from_mission(&long).unwrap();
         assert_eq!(sent.title.chars().count(), 200);
         assert!(sent.notes.chars().count() <= 8_000);
@@ -706,7 +722,7 @@ pub(crate) mod tests {
         let mut on_a_share = memory("bbbbbbbb22222222", Kind::Fact, "Deploys from the share");
         on_a_share.scope = Scope::Project("\\\\nas\\share\\app".into());
         let edited_to_look_secret = memory("cccccccc33333333", Kind::Fact, "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789");
-        let mission = |uid: &str, title: &str| Mission { id: 1, uid: uid.into(), title: title.into(), notes: String::new(), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
+        let mission = |uid: &str, title: &str| Mission { id: 1, uid: uid.into(), title: title.into(), notes: String::new(), dir: None, tags: Vec::new(), status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
         let missions = [mission("dddddddd44444444", "Ship it"), mission("eeeeeeee55555555", "password=hunter2hunter2")];
         let memories = [fine, on_a_share, edited_to_look_secret];
         let (snapshot, withheld) = Snapshot::local_with_withheld(memories.iter(), &missions, Default::default(), &p);

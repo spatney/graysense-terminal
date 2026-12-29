@@ -1,23 +1,24 @@
 import { act as settle, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, runToastAction } from '../../lib/api';
+import { act, newAgent, runToastAction } from '../../lib/api';
 import { useUi } from '../../lib/store';
-import type { MissionDto, MissionStatus, Settings } from '../../lib/types';
+import type { MissionDto, MissionStatus, OrganizerDto, Settings } from '../../lib/types';
 import { PageNarrow } from '../PageHead';
 import { MenuHost } from '../ui';
 import { MissionsPanel } from './MissionsPanel';
 
 vi.mock('../../lib/api', async (original) => {
   const act = vi.fn();
-  return { ...(await original<typeof import('../../lib/api')>()), act, tryAct: act };
+  return { ...(await original<typeof import('../../lib/api')>()), act, tryAct: act, newAgent: vi.fn() };
 });
 
 let nextId = 1;
-const mission = (status: MissionStatus, title: string, over: Partial<MissionDto> = {}): MissionDto => ({ id: nextId++, title, notes: '', dir: null, status, created: Math.floor(Date.now() / 1000) - 3600, sessionId: null, fromAgent: false, finished: null, bay: null, ...over });
+const mission = (status: MissionStatus, title: string, over: Partial<MissionDto> = {}): MissionDto => ({ id: nextId++, title, notes: '', dir: null, status, created: Math.floor(Date.now() / 1000) - 3600, sessionId: null, fromAgent: false, finished: null, tags: [], bay: null, ...over });
+const nothing: OrganizerDto = { reading: null, report: null, same: [] };
 
 /** Show the page with these missions; returns a way to make it narrow (or wide) again. */
 function show(missions: MissionDto[], narrow = false) {
-  useUi.setState({ missions, bays: [], app: null, ready: true });
+  useUi.setState({ missions, organizer: nothing, bays: [], app: null, ready: true });
   const page = (n: boolean) => (
     <PageNarrow.Provider value={n}>
       <MissionsPanel />
@@ -215,12 +216,14 @@ describe('the missions page', () => {
 });
 
 it('only asks an older PC that shares its Graysense for what it knows', () => {
-  const [a, b] = ['A', 'B'].map((title) => mission('idea', title, { finished: undefined }));
+  const [a, b] = ['A', 'B'].map((title) => mission('idea', title, { finished: undefined, tags: undefined }));
   show([a, b]);
+  settle(() => useUi.setState({ organizer: null }));
+  expect(screen.queryByRole('button', { name: 'Organize' })).toBeNull();
   fireEvent.contextMenu(card('B'));
   const items = screen.getAllByRole('menuitem').map((x) => x.querySelector('.ellipsis')?.textContent);
   expect(items).toContain('Launch in a new session');
-  expect(items.filter((x) => x === 'Open as a draft' || x === 'Move to top')).toEqual([]);
+  expect(items.filter((x) => ['Open as a draft', 'Move to top', 'Tags', 'Combine with'].includes(x!))).toEqual([]);
   under = column('In progress');
   fireEvent.pointerDown(card('B'), { button: 0, clientX: 10, clientY: 10 });
   fireEvent.pointerMove(window, { clientX: 300, clientY: 40 });
@@ -248,7 +251,7 @@ describe('reading a mission', () => {
 
     // Its checklist is there to be ticked.
     fireEvent.click(within(reading()!).getAllByRole('checkbox')[1]);
-    expect(await asked()).toEqual([{ type: 'missionEdit', id: m.id, title: m.title, notes: notes.replace('[ ]', '[x]') }]);
+    expect(await asked()).toEqual([expect.objectContaining({ type: 'missionEdit', id: m.id, title: m.title, notes: notes.replace('[ ]', '[x]') })]);
   });
 
   it('keeps every tick, however soon the next one comes', async () => {
@@ -265,7 +268,7 @@ describe('reading a mission', () => {
     expect(boxes().map((b) => b.checked)).toEqual([true, true, false]);
     tick(2);
     expect(boxes().map((b) => b.checked)).toEqual([true, true, true]);
-    await waitFor(() => expect(act).toHaveBeenLastCalledWith({ type: 'missionEdit', id: m.id, title: 'Pack', notes: '- [x] one\n- [x] two\n- [x] three' }));
+    await waitFor(() => expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'missionEdit', id: m.id, title: 'Pack', notes: '- [x] one\n- [x] two\n- [x] three' })));
   });
 
   it('goes on to the next by keyboard, and back to the card of the last one read', async () => {
@@ -300,7 +303,7 @@ describe('reading a mission', () => {
   it('is edited where it’s read, and keeps what was written unless you say not to', async () => {
     const [a, b] = [mission('idea', 'A', { notes: 'First.' }), mission('idea', 'B')];
     show([a, b]);
-    const edit = (notes: string) => ({ type: 'missionEdit', id: a.id, title: 'A', notes });
+    const edit = (notes: string) => (expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A', notes }));
     fireEvent.click(card('A'));
     write('Second.');
     fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
@@ -339,8 +342,8 @@ describe('reading a mission', () => {
     fireEvent.click(card('A'));
     write('Second.');
     fireEvent.click(within(card('A')).getByRole('button', { name: 'Launch in a new session' }));
-    const edit = { type: 'missionEdit', id: a.id, title: 'A', notes: 'Second.' };
-    expect(await asked(2)).toEqual([edit, { type: 'missionLaunch', id: a.id }]);
+    const edit = (notes: string) => expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A', notes });
+    expect(await asked(2)).toEqual([edit('Second.'), { type: 'missionLaunch', id: a.id }]);
     // Esc in the editor would take back what the agent was told: it's closed.
     expect(within(reading()!).queryByRole('textbox')).toBeNull();
 
@@ -349,11 +352,11 @@ describe('reading a mission', () => {
     write('Third.');
     fireEvent.click(within(card('A')).getByRole('button', { name: 'Launch in a new session' }));
     await waitFor(() => expect(useUi.getState().toasts.at(-1)?.text).toBe('“A” isn’t saved yet: Out of reach.'));
-    expect(await asked()).toEqual([{ ...edit, notes: 'Third.' }]);
+    expect(await asked()).toEqual([edit('Third.')]);
     vi.mocked(act).mockReset().mockResolvedValue(null);
     fireEvent.click(within(reading()!).getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /^Delete/ }));
-    expect(await asked(2)).toEqual([{ ...edit, notes: 'Third.' }, { type: 'missionRemove', id: a.id }]);
+    expect(await asked(2)).toEqual([edit('Third.'), { type: 'missionRemove', id: a.id }]);
   });
 
   it('only changes what you write in, whatever changes elsewhere meanwhile', async () => {
@@ -365,7 +368,7 @@ describe('reading a mission', () => {
     fireEvent.change(box('Title'), { target: { value: '' } });
     fireEvent.change(box('Title'), { target: { value: ' A  better title' } });
     fireEvent.blur(box('Title'));
-    expect((await asked()).at(-1)).toEqual({ type: 'missionEdit', id: a.id, title: 'A better title', notes: 'From the other PC.' });
+    expect((await asked()).at(-1)).toEqual(expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A better title', notes: 'From the other PC.' }));
     fireEvent.change(box(), { target: { value: 'Mine.' } });
     settle(() => useUi.setState({ missions: [{ ...a, notes: 'From the other PC again.' }] }));
     expect(box().value).toBe('Mine.');
@@ -389,10 +392,10 @@ describe('reading a mission', () => {
       expect(box().value).toBe('Old. Mine. And from the phone.');
       fireEvent.change(box(), { target: { value: 'Old. Mine. And from the phone!' } });
       await pass(500);
-      expect(act).toHaveBeenLastCalledWith({ type: 'missionEdit', id: a.id, title: 'A', notes: 'Old. Mine. And from the phone!' });
+      expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A', notes: 'Old. Mine. And from the phone!' }));
       fireEvent.keyDown(box(), { key: 'Escape' });
       await pass(0);
-      expect(act).toHaveBeenLastCalledWith({ type: 'missionEdit', id: a.id, title: 'A', notes: 'Old. Mine. And from the phone.' });
+      expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A', notes: 'Old. Mine. And from the phone.' }));
     } finally {
       vi.useRealTimers();
     }
@@ -498,5 +501,293 @@ describe('finding missions', () => {
       { type: 'missionMove', id: a.id, before: hidden.id },
       { type: 'missionMove', id: c.id, before: hidden.id, status: 'idea' },
     ]);
+  });
+});
+
+describe('the board in order', () => {
+  const [shop, api] = ['C:\\code\\shop', 'C:\\code\\api'];
+  const heads = () => screen.getAllByRole('button').filter((b) => b.classList.contains('msn-grp-name'));
+  const head = (name: string) => heads().find((b) => b.querySelector('.ellipsis')?.textContent === name)!;
+  const pick = (name: string | RegExp) => fireEvent.click(screen.getByRole('menuitem', { name }));
+  const drag = (title: string, over: Element) => {
+    under = over;
+    fireEvent.pointerDown(card(title), { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 20, clientY: 900 });
+    const marked = document.querySelector('.msn-grp.drop .ellipsis')?.textContent;
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 900 });
+    return marked;
+  };
+
+  it('has ideas under their project, and folds away the ones you’re not at', () => {
+    const all = [mission('idea', 'A', { dir: shop }), mission('idea', 'B'), mission('idea', 'C', { dir: 'c:/code/shop/' }), mission('idea', 'D', { dir: api }), mission('active', 'E', { dir: shop })];
+    show(all);
+    expect(heads().map((b) => b.textContent)).toEqual(['No folder1', 'api1', 'shop2']);
+    expect(cards('Ideas')).toEqual(['B', 'D', 'A', 'C']);
+    // It's said once, above them.
+    expect(within(card('A')).queryByRole('button', { name: 'Folder: shop' })).toBeNull();
+    expect(within(card('E')).getByRole('button', { name: 'Folder: shop' })).toBeTruthy();
+
+    fireEvent.click(head('api'));
+    expect(cards('Ideas')).toEqual(['B', 'A', 'C']);
+    cleanup();
+    show(all);
+    expect(cards('Ideas')).toEqual(['B', 'A', 'C']);
+    // The next one is the next that's shown.
+    fireEvent.click(card('B'));
+    expect(within(reading()!).getByText('1 of 3')).toBeTruthy();
+    fireEvent.keyDown(reading()!, { key: 'ArrowDown', altKey: true });
+    expect(readTitle()).toBe('A');
+    // One that's folded away comes out when it's asked for.
+    settle(() => useUi.setState({ revealMission: all[3].id }));
+    expect([readTitle(), cards('Ideas')]).toEqual(['D', ['B', 'D', 'A', 'C']]);
+    // With one project's shown there are no groups, nor what the menu was opened from: the keyboard is with the mission.
+    const more = screen.getByRole('button', { name: 'More for api' });
+    more.focus();
+    fireEvent.click(more);
+    pick('Show only these');
+    expect(cards('Ideas')).toEqual(['D']);
+    expect(document.activeElement).toBe(reading());
+    fireEvent.click(screen.getByRole('button', { name: 'Show missions of: api' }));
+    pick('All folders');
+    expect(cards('Ideas')).toHaveLength(4);
+  });
+
+  it('moves an idea to another project by dropping it there, and back', async () => {
+    const [a, b, c, d] = [mission('idea', 'A', { dir: shop }), mission('idea', 'B', { dir: api }), mission('active', 'C', { dir: api }), mission('idea', 'D', { dir: api })];
+    show([b, a, c, d]);
+    const group = (name: string) => head(name).closest('.msn-grp')!;
+    expect(drag('B', group('shop'))).toBe('shop');
+    // After the last one there, wherever that is among them all.
+    expect(await asked()).toEqual([{ type: 'missionSetDir', id: b.id, dir: shop }, { type: 'missionMove', id: b.id, before: c.id }]);
+    settle(() => runToastAction(useUi.getState().toasts.at(-1)?.action?.[1]));
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionSetDir', id: b.id, dir: api });
+    // In its own it's only put elsewhere, and over none it goes to its own.
+    vi.mocked(act).mockClear();
+    expect(drag('A', group('shop'))).toBeUndefined();
+    expect(drag('B', column('Ideas'))).toBeUndefined();
+    expect(act).not.toHaveBeenCalled();
+    drag('C', column('Ideas'));
+    expect(await asked()).toEqual([{ type: 'missionMove', id: c.id, before: null, status: 'idea' }]);
+  });
+
+  it('shows what has a tag, and puts ideas together by them', async () => {
+    const a = mission('idea', 'A', { tags: ['ci', 'docs'] });
+    show([a, mission('idea', 'B', { tags: ['docs'] }), mission('idea', 'C'), mission('active', 'D', { tags: ['ci'] }), mission('done', 'E'), mission('done', 'F')]);
+    const tag = (title: string, name: string) => within(card(title)).getByRole('button', { name });
+    fireEvent.click(tag('A', '#ci'));
+    expect([cards('Ideas'), cards('In progress')]).toEqual([['A'], ['D']]);
+    expect(tag('A', '#ci').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(tag('A', '#ci'));
+    expect(cards('Ideas')).toEqual(['A', 'B', 'C']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show missions of: All folders' }));
+    pick('Group ideas by');
+    pick('Tag');
+    expect(heads().map((x) => x.textContent)).toEqual(['No tag1', '#docs2']);
+    expect(within(card('B')).queryByRole('button', { name: '#docs' })).toBeNull();
+    // It's in that group for its tag, so that's what changes.
+    expect(drag('A', head('No tag').closest('.msn-grp')!)).toBe('No tag');
+    expect(await asked()).toContainEqual({ type: 'missionSetTags', id: a.id, tags: [] });
+    drag('C', head('#docs').closest('.msn-grp')!);
+    expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'missionSetTags', tags: ['docs'] }));
+  });
+
+  it('keeps the keyboard in a card that goes to another group', () => {
+    const [a, b] = [mission('idea', 'A', { dir: shop }), mission('idea', 'B', { dir: api })];
+    show([a, b, mission('idea', 'C', { dir: api })]);
+    card('B').focus();
+    settle(() => useUi.setState({ missions: [a, { ...b, dir: shop }, useUi.getState().missions[2]] }));
+    expect(document.activeElement).toBe(card('B'));
+    expect(card('B').closest('.msn-grp')).toBe(head('shop').closest('.msn-grp'));
+    // Elsewhere by then, it stays there.
+    const box = screen.getByRole('textbox', { name: 'Capture an idea' });
+    box.focus();
+    settle(() => useUi.setState({ missions: [a, b, useUi.getState().missions[2]] }));
+    expect(document.activeElement).toBe(box);
+    // Nowhere is elsewhere too: the list doesn't jump back to the card.
+    card('B').focus();
+    settle(() => card('B').blur());
+    settle(() => useUi.setState({ missions: [a, { ...b, dir: shop }, useUi.getState().missions[2]] }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('changes a mission’s tags where it’s read', async () => {
+    const m = mission('idea', 'A', { tags: ['ci'] });
+    show([m, mission('idea', 'B', { tags: ['docs'] })]);
+    fireEvent.click(card('A'));
+    const menu = () => fireEvent.click(within(reading()!).getByRole('button', { name: 'Tags' }));
+    menu();
+    pick('#docs');
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionTag', id: m.id, tag: 'docs', on: true });
+    menu();
+    pick('#ci');
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionTag', id: m.id, tag: 'ci', on: false });
+    menu();
+    pick('New tag…');
+    const box = screen.getByRole('textbox', { name: 'New tag' });
+    expect(document.activeElement).toBe(box);
+    // The next can follow before the page has the first: it doesn't take that one's place.
+    for (const value of ['Release checks', 'ui']) {
+      fireEvent.change(box, { target: { value } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(act).toHaveBeenLastCalledWith({ type: 'missionTag', id: m.id, tag: value, on: true });
+    }
+    // Esc leaves the box, not the mission: the keyboard is back where it was.
+    vi.mocked(act).mockClear();
+    fireEvent.change(box, { target: { value: 'nope' } });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect([screen.queryByRole('textbox', { name: 'New tag' }), readTitle()]).toEqual([null, 'A']);
+    expect(act).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(within(reading()!).getByRole('button', { name: 'Tags' }));
+  });
+
+  it('has Copilot put it in order, says what it did, and takes it back', () => {
+    show([mission('idea', 'A'), mission('idea', 'B')]);
+    const say = (organizer: Partial<OrganizerDto>) => settle(() => useUi.setState({ organizer: { ...nothing, ...organizer } }));
+    const organize = screen.getByRole('button', { name: 'Organize' });
+    fireEvent.click(organize);
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionsOrganize' });
+    say({ reading: 2 });
+    expect(screen.getByRole('status').textContent).toMatch(/^Copilot is reading 2 missions/);
+    fireEvent.click(organize);
+    expect(act).toHaveBeenCalledTimes(1);
+    say({ report: { id: 4, filed: 2, tagged: 2, left: 0, asked: true } });
+    expect(screen.getByRole('status').textContent).toMatch(/^Copilot filed and tagged 2 missions\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionsUndo', id: 4 });
+    const dismiss = () => {
+      const button = screen.getByRole('button', { name: 'Dismiss' });
+      button.focus();
+      fireEvent.click(button);
+      expect(act).toHaveBeenLastCalledWith({ type: 'missionsSeen', id: 4 });
+      say({});
+    };
+    // The keyboard stays on the page when that goes, with the mission being read if there's one.
+    dismiss();
+    expect(document.activeElement?.classList.contains('pg-missions')).toBe(true);
+    say({ report: { id: 4, filed: 2, tagged: 2, left: 0, asked: true } });
+    fireEvent.click(card('A'));
+    dismiss();
+    expect(document.activeElement).toBe(reading());
+  });
+
+  it('opens a session to check what’s still needed, with what it’s asked still to send', async () => {
+    show([mission('idea', 'A', { dir: shop }), mission('idea', 'B', { dir: shop })]);
+    vi.mocked(newAgent).mockResolvedValue(9);
+    fireEvent.click(screen.getByRole('button', { name: 'More ways to organize' }));
+    pick('Check what’s still needed in shop…');
+    await waitFor(() => expect(useUi.getState().drafts[9]).toContain(`(folder: ${shop})`));
+    expect(newAgent).toHaveBeenCalledWith(shop);
+    expect(act).not.toHaveBeenCalled();
+    useUi.setState({ drafts: {} });
+  });
+
+  it('asks about ideas that look like the same work, and shows the one they become', async () => {
+    const [a, b] = [mission('idea', 'A', { notes: 'Old' }), mission('idea', 'B', { dir: shop })];
+    show([a, b]);
+    const same = [{ id: 7, missions: [b.id, a.id], title: 'A and B', why: 'Both do it.' }];
+    settle(() => useUi.setState({ organizer: { ...nothing, same } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(readTitle()).toBe('B');
+    const asks = () => screen.queryByRole('complementary', { name: 'The same work as another mission' });
+    expect(asks()?.textContent).toContain('Both do it.');
+    fireEvent.click(within(asks()!).getByRole('button', { name: 'A' }));
+    expect(readTitle()).toBe('A');
+    const keep = within(asks()!).getByRole('button', { name: 'Keep both' });
+    keep.focus();
+    fireEvent.click(keep);
+    expect(act).toHaveBeenLastCalledWith({ type: 'missionsKeepApart', same: 7 });
+    // The question goes, and the keyboard stays with the mission: Esc closes that, not the page.
+    settle(() => useUi.setState({ organizer: nothing }));
+    expect(document.activeElement).toBe(reading());
+    settle(() => useUi.setState({ organizer: { ...nothing, same } }));
+
+    // Written in a moment ago: what they become doesn't say that alone.
+    fireEvent.keyDown(reading()!, { key: 'F2' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), { target: { value: 'New' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Notes' }), { key: 'Enter', ctrlKey: true });
+    vi.mocked(act).mockImplementation((async (action: { type: string }) => {
+      if (action.type === 'missionEdit') settle(() => useUi.setState({ missions: [{ ...a, notes: 'New' }, b] }));
+      if (action.type !== 'missionsCombine') return null;
+      useUi.setState({ missions: [{ ...b, title: 'A and B', notes: 'All of it' }], organizer: nothing });
+      return b.id;
+    }) as typeof act);
+    fireEvent.click(within(asks()!).getByRole('button', { name: 'Combine' }));
+    await waitFor(() => expect(readTitle()).toBe('A and B'));
+    expect(vi.mocked(act).mock.calls.slice(-2).map(([x]) => x.type)).toEqual(['missionEdit', 'missionsCombine']);
+    expect(reading()!.textContent).toContain('All of it');
+    expect(asks()).toBeNull();
+  });
+
+  it('combines two by hand, and what was just written in one is not shown over what they became', async () => {
+    const [a, b] = [mission('idea', 'A', { dir: shop, notes: 'Old' }), mission('idea', 'B', { dir: shop })];
+    show([mission('idea', 'Private', { private: true }), a, b, mission('idea', 'C')]);
+    fireEvent.click(card('A'));
+    fireEvent.keyDown(reading()!, { key: 'F2' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), { target: { value: 'New' } });
+    vi.mocked(act).mockImplementation((async (action: { type: string }) => {
+      if (action.type !== 'missionsCombine') return null;
+      settle(() => useUi.setState({ missions: [{ ...a, notes: 'New and B' }] }));
+      return a.id;
+    }) as typeof act);
+    fireEvent.contextMenu(card('A'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Combine with' }));
+    // Its project's first.
+    expect(within(document.querySelector<HTMLElement>('.menu-sub')!).getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['B', 'C']);
+    pick('B');
+    await waitFor(() => expect(act).toHaveBeenLastCalledWith({ type: 'missionsCombine', ids: [a.id, b.id], title: 'A' }));
+    await waitFor(() => expect(reading()?.textContent).toContain('New and B'));
+  });
+
+  it('lets nothing be written over what combined missions say, however late the page hears of it', async () => {
+    const [a, b] = [mission('idea', 'A', { dir: shop, notes: '- [ ] One' }), mission('idea', 'B', { dir: shop, notes: 'Two' })];
+    show([a, b]);
+    fireEvent.click(card('A'));
+    // A phone's answer comes first, and what's new on the board after it.
+    let answer: (id: number) => void = () => {};
+    vi.mocked(act).mockImplementation(((action: { type: string }) => (action.type === 'missionsCombine' ? new Promise<number>((r) => { answer = r; }) : Promise.resolve(null))) as unknown as typeof act);
+    const combine = () => {
+      fireEvent.contextMenu(card('A'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Combine with' }));
+      pick('B');
+    };
+    combine();
+    await waitFor(() => expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'missionsCombine' })));
+    // Again, for want of an answer: that would only say that B is gone.
+    combine();
+    const tick = () => fireEvent.click(within(reading()!).getByRole('checkbox'));
+    tick();
+    await settle(async () => answer(a.id));
+    tick();
+    await settle(() => new Promise((r) => setTimeout(r, 20)));
+    settle(() => useUi.setState({ missions: [{ ...a, notes: '- [ ] One\n\n## B\n\nTwo' }] }));
+    await waitFor(() => expect(reading()!.textContent).toContain('Two'));
+    expect(vi.mocked(act).mock.calls.map(([x]) => x.type)).toEqual(['missionsCombine']);
+    // From then on it can be.
+    tick();
+    await waitFor(() => expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'missionEdit', id: a.id, title: 'A', notes: '- [x] One\n\n## B\n\nTwo' })));
+  });
+
+  it('says of what an incognito session came up with that it stays here', () => {
+    show([mission('idea', 'A', { private: true }), mission('idea', 'B')]);
+    const said = () => !!within(reading()!).queryByText('Incognito');
+    fireEvent.click(card('A'));
+    expect(said()).toBe(true);
+    fireEvent.click(card('B'));
+    expect(said()).toBe(false);
+  });
+
+  it('marks what agents added since you were last here, until it’s read', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const [old, mine] = [mission('idea', 'Old', { fromAgent: true, created: now - 100 }), mission('idea', 'Mine', { created: now })];
+    const news = () => screen.queryAllByRole('img', { name: 'New' }).map((x) => x.closest('[data-msn-card]')?.getAttribute('aria-label'));
+    // The first visit: nothing's new, or everything would be.
+    show([old]);
+    expect(news()).toEqual([]);
+    cleanup();
+    show([mission('idea', 'Newer', { fromAgent: true, created: now - 10 }), old, mine]);
+    expect(news()).toEqual(['Newer']);
+    fireEvent.click(card('Newer'));
+    expect(news()).toEqual([]);
   });
 });

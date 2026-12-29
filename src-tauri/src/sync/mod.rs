@@ -41,6 +41,8 @@ pub const MEMORIES_DIR: &str = "memories";
 pub const MISSIONS_DIR: &str = "missions";
 pub const NOTES_DIR: &str = "notes";
 pub const SETTINGS_FILE: &str = "settings.json";
+/// The missions' tags, by uid.
+pub const TAGS_FILE: &str = "mission-tags.json";
 
 /// A note's file bigger than this stays on the PC it was saved on (GitHub refuses 100 MB).
 pub const MAX_FILE: u64 = 25 * 1024 * 1024;
