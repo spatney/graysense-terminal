@@ -245,7 +245,7 @@ pub fn missions(board: &mut MissionBoard, changes: &[MissionChange]) -> Applied 
                 }
                 // A mission an agent is working on here keeps the status its work gives it.
                 if m.bay.is_none() {
-                    m.status = parse_status(&item.status);
+                    m.set_status(parse_status(&item.status));
                 }
                 applied.updated += 1;
             }
@@ -281,7 +281,7 @@ pub fn backup(files: &[&Path], dir: &Path, keep: usize) {
 }
 
 fn to_mission(id: u64, item: &MissionItem) -> Mission {
-    Mission { id, uid: item.uid.clone(), title: item.title.clone(), notes: item.notes.clone(), dir: None, status: parse_status(&item.status), created: item.created, session_id: None, from_agent: item.from_agent, bay: None }
+    Mission { id, uid: item.uid.clone(), title: item.title.clone(), notes: item.notes.clone(), dir: None, status: parse_status(&item.status), created: item.created, session_id: None, from_agent: item.from_agent, source: None, private: false, finished: None, bay: None }
 }
 
 #[cfg(test)]

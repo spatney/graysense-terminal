@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ItemDto, Settings } from '../../src/lib/types';
-import { booting, going, idle, NOW, prose, said, session, step, subagent, terminal, user, writing } from './fixtures';
+import { booting, going, idle, mission, NOW, prose, said, session, step, subagent, terminal, user, writing } from './fixtures';
 import { type Graysense, open } from './graysense';
 
 const SCALES = [1, 1.25, 1.5];
@@ -278,11 +278,117 @@ describe('a session that has gone on for hours', () => {
   });
 });
 
+describe('missions', () => {
+  const titles = ['Round totals once', 'Find out why the checkout drops a coupon when the address changes', 'Add a gift note to the order page'];
+  const board = Array.from({ length: 24 }, (_, i) => mission(i + 1, { title: `${i + 1}. ${titles[i % 3]}`, dir: i % 2 ? 'C:\\code\\shop' : null, notes: `**Today:** \`cart.ts\` does it ${i} times.\n\n${prose(i % 5 ? 3 : 14)}\n\n- [x] Look\n- [ ] Fix it` }));
+  const page = (over: Parameters<typeof open>[0] = {}) => open({ bays: [going(1)], missions: board, settings: { side_panel: 'missions' }, ...over });
+  const card = (g: Graysense, id: number) => g.page.locator(`[data-msn-card="${id}"]`);
+  const at = async (g: Graysense, id: number) => (await card(g, id).boundingBox())!.y;
+
+  it.each([1240, 2200])('are read beside the board at %ipx, and the card you picked stays where it is', async (width) => {
+    const g = await page({ width });
+    await card(g, 14).scrollIntoViewIfNeeded();
+    await g.still();
+    const y = await at(g, 14);
+    await card(g, 14).click();
+    await g.page.locator('.msn-read').getByRole('heading', { name: /^14\./ }).waitFor();
+    await g.still();
+    expect(await at(g, 14)).toBeCloseTo(y, 0);
+    for (const part of ['.msn-read-head', '.msn-read-foot']) expect(await misplaced(g, part)).toEqual([]);
+    // One further along brings the board along, the end of its notes can be reached, and closing it moves nothing either.
+    for (let i = 0; i < 7; i++) await g.page.keyboard.press('ArrowDown');
+    await g.page.getByText('21 of 24').waitFor();
+    await expect(card(g, 21).evaluate((el) => {
+      const [r, list] = [el.getBoundingClientRect(), el.closest('.msn-col-body')!.getBoundingClientRect()];
+      return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
+    })).resolves.toBe(true);
+    await g.page.locator('.msn-read').getByText('Paragraph 14.').scrollIntoViewIfNeeded();
+    const last = await at(g, 21);
+    await g.page.keyboard.press('Escape');
+    await g.page.locator('.msn-read').waitFor({ state: 'detached' });
+    await g.still();
+    expect(await at(g, 21)).toBeCloseTo(last, 0);
+  });
+
+  it('come back to the list where you left it', async () => {
+    const g = await page({ width: 1000 });
+    await card(g, 14).scrollIntoViewIfNeeded();
+    await g.still();
+    const y = await at(g, 14);
+    await card(g, 14).click();
+    await g.page.locator('.msn-read').waitFor();
+    expect(await card(g, 14).isVisible()).toBe(false);
+    await g.page.keyboard.press('Escape');
+    await g.still();
+    expect(await at(g, 14)).toBeCloseTo(y, 0);
+    expect(await g.page.evaluate(() => (document.activeElement as HTMLElement).dataset.msnCard)).toBe('14');
+  });
+
+  it('are dragged to a place out of sight, which scrolls into view', async () => {
+    const g = await page({ width: 1500 });
+    await card(g, 20).scrollIntoViewIfNeeded();
+    await g.still();
+    const from = (await card(g, 20).boundingBox())!;
+    const list = (await g.page.locator('[data-msn-col="idea"] .msn-col-body').boundingBox())!;
+    await g.page.mouse.move(from.x + 40, from.y + 20);
+    await g.page.mouse.down();
+    await g.page.mouse.move(from.x + 40, list.y + 60, { steps: 5 });
+    // Near its edge the list scrolls by itself, up to its start.
+    await g.page.mouse.move(from.x + 40, list.y + 4, { steps: 3 });
+    await expect.poll(() => g.page.evaluate(() => document.querySelector('[data-msn-col="idea"] .msn-col-body')!.scrollTop), { timeout: 10_000 }).toBe(0);
+    const first = (await card(g, 1).boundingBox())!;
+    await g.page.mouse.move(from.x + 40, first.y + 6, { steps: 3 });
+    expect(await g.page.locator('.msn-card.slot').getAttribute('data-msn-card')).toBe('1');
+    await g.page.mouse.up();
+    expect(await g.page.locator('.msn-card.slot, .msn-ghost').count()).toBe(0);
+    // It was a drag, not a click.
+    expect(await g.page.locator('.msn-read').count()).toBe(0);
+  });
+
+  it('have the keyboard when they’re opened from elsewhere, and their card’s menu gives it back', async () => {
+    const g = await page({ width: 1500, settings: { side_panel: 'hidden' } });
+    const focused = () => g.page.evaluate(() => document.activeElement!.getAttribute('aria-label'));
+    // The second time, the page has loaded already.
+    for (const id of [3, 6]) {
+      await g.send({ toasts: [{ id, level: 'info', text: 'An agent added a mission', action: ['Read it', { type: 'revealMission', id }] }] });
+      await g.page.getByRole('button', { name: 'Read it' }).click();
+      await g.page.locator('.msn-read').getByRole('heading', { name: new RegExp(`^${id}\\.`) }).waitFor();
+      await g.still();
+      expect(await focused()).toMatch(new RegExp(`^Mission: ${id}\\.`));
+      if (id === 3) {
+        await g.page.keyboard.press('Escape');
+        await g.page.keyboard.press('Escape');
+        await g.page.locator('.pg-missions').waitFor({ state: 'detached' });
+      }
+    }
+    await card(g, 6).hover();
+    await card(g, 6).getByRole('button', { name: 'More actions' }).click();
+    await g.page.getByRole('menu').waitFor();
+    await g.page.keyboard.press('Escape');
+    expect(await focused()).toBe('More actions');
+  });
+
+  it('are read and written on a phone', async () => {
+    const g = await open({ width: 360, height: 700, path: `${PHONE}#missions` });
+    await g.page.getByRole('group', { name: /^Round totals/ }).click();
+    await g.page.locator('.msn-read').getByRole('checkbox').first().waitFor();
+    await g.still();
+    for (const part of ['.msn-read-head', '.msn-read-body', '.msn-read-foot']) expect(await misplaced(g, part)).toEqual([]);
+    await g.page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await g.page.getByRole('textbox', { name: 'Notes' }).waitFor();
+    await g.still();
+    expect(await misplaced(g, '.msn-read-foot')).toEqual([]);
+    await g.page.getByRole('button', { name: 'All missions' }).click();
+    await g.page.getByRole('textbox', { name: 'Capture an idea' }).waitFor();
+  });
+});
+
 it('loads every page and view under the policy it ships with', async () => {
   const text = '# Shop\n\n```ts\nconst total = 1;\n```\n';
   const g = await open({
     bays: [going(1), terminal(2)],
     transcripts: { 1: [user('Go'), said(text)] },
+    missions: [mission(1, { title: 'Tidy the cart', notes: text })],
     storage: { 'gs-docks': JSON.stringify({ width: 420, open: { s1: { tab: 'files', width: 420 } } }) },
     answers: {
       list_dir: [{ name: 'cart.ts', path: 'C:\\code\\shop\\cart.ts', isDir: false, size: 20, modified: NOW }],
@@ -299,6 +405,11 @@ it('loads every page and view under the policy it ships with', async () => {
   for (const [side_panel, name] of [['missions', 'Missions'], ['memory', 'Memory'], ['mcp', 'Customize'], ['settings', 'Settings']] as const) {
     await g.send({ settings: { ...settings, side_panel } });
     await g.page.getByRole('heading', { name, level: 1 }).waitFor();
+    if (side_panel === 'missions') {
+      await g.page.getByRole('group', { name: 'Tidy the cart' }).click();
+      await g.page.locator('.msn-read .hljs-keyword').waitFor();
+      await g.page.keyboard.press('Escape');
+    }
   }
   await g.send({ settings: { ...settings, side_panel: 'hidden' } });
   await g.page.keyboard.press('Control+/');

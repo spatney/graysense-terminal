@@ -151,11 +151,15 @@ pub enum Action {
     MissionAdd { text: String },
     MissionEdit { id: u64, title: String, notes: String },
     MissionStatus { id: u64, status: String },
+    /// Put it right before another (or after them all), in the column of `status` if that's another.
+    MissionMove { id: u64, #[serde(default)] status: Option<String>, before: Option<u64> },
     MissionRemove { id: u64 },
     MissionUndoRemove,
     MissionSetDir { id: u64, dir: Option<String> },
     /// `worktree`: in a session with a worktree of its own, made from the mission's folder.
     MissionLaunch { id: u64, #[serde(default)] worktree: bool },
+    /// Open a session for it with its brief still to send. Returns the session's bay and the brief.
+    MissionDraft { id: u64 },
     MissionDelegate { id: u64, bay: BayId },
     // memory
     MemoryAdd { text: String, kind: String, project: Option<String> },
@@ -273,6 +277,16 @@ fn remote_request(items: &[Item], id: &str, reply: &Reply) -> Result<usize, Stri
 
 fn mode_of(s: &str) -> Result<Mode, String> {
     Mode::parse(if s.eq_ignore_ascii_case("ask") { "interactive" } else { s }).ok_or_else(|| format!("Unknown mode “{s}”. Use ask, plan or autopilot."))
+}
+
+fn mission_status(s: &str) -> Result<MissionStatus, String> {
+    match s {
+        "idea" => Ok(MissionStatus::Idea),
+        "active" => Ok(MissionStatus::Active),
+        "review" => Ok(MissionStatus::Review),
+        "done" => Ok(MissionStatus::Done),
+        other => Err(format!("Unknown mission status “{other}”.")),
+    }
 }
 
 fn scope_of(project: Option<String>) -> Scope {
@@ -762,14 +776,17 @@ impl Core {
                 if self.missions.get(id).is_none() {
                     return Err("That mission no longer exists.".into());
                 }
-                let status = match status.as_str() {
-                    "idea" => MissionStatus::Idea,
-                    "active" => MissionStatus::Active,
-                    "review" => MissionStatus::Review,
-                    "done" => MissionStatus::Done,
-                    other => return Err(format!("Unknown mission status “{other}”.")),
-                };
-                self.missions.set_status(id, status);
+                self.missions.set_status(id, mission_status(&status)?);
+                ok
+            }
+            Action::MissionMove { id, status, before } => {
+                if self.missions.get(id).is_none() {
+                    return Err("That mission no longer exists.".into());
+                }
+                if let Some(status) = status {
+                    self.missions.set_status(id, mission_status(&status)?);
+                }
+                self.missions.place(id, before);
                 ok
             }
             Action::MissionRemove { id } => {
@@ -799,6 +816,7 @@ impl Core {
                 }
                 ok
             }
+            Action::MissionDraft { id } => self.draft_mission(id).map(|(bay, text)| json!({ "bay": bay, "text": text })),
             Action::MissionDelegate { id, bay } => self.send_mission_to(bay, id).map(|_| Value::Null),
             Action::MemoryAdd { text, kind, project } => {
                 let kind = crate::engine::dto::parse_kind(&kind).ok_or("Unknown memory kind.")?;
@@ -1123,10 +1141,12 @@ impl Core {
         if let Some(busy) = v.worktree_busy {
             return Err(format!("{busy} Send your message when it's done."));
         }
-        if v.deferred {
+        self.start_due_mission(bay);
+        if self.agent(bay).is_some_and(|v| v.deferred) {
             self.start_deferred_as(bay, text, sent);
             return Ok(());
         }
+        let v = self.agent(bay).ok_or("That agent is closed.")?;
         // The first message names the session, as does the first after it's cleared.
         if v.title.is_none() {
             self.name_after(bay, &text);

@@ -118,6 +118,27 @@ describe('menus with a submenu', () => {
   });
 });
 
+it('gives the keyboard back when a menu closes, unless what was picked took it', () => {
+  render(<><button type="button">Open</button><input aria-label="Name" /><MenuHost /></>);
+  const [opener, name] = [screen.getByRole('button', { name: 'Open' }), screen.getByRole('textbox', { name: 'Name' })];
+  const menu = () => {
+    opener.focus();
+    reactAct(() => showMenu(opener, [{ label: 'Copy', onSelect: () => {} }, { label: 'Rename', onSelect: () => name.focus() }, { label: 'More', onSelect: () => showMenu(opener, [{ label: 'Then this', onSelect: () => {} }]) }]));
+    expect(document.activeElement).toBe(screen.getByRole('menu'));
+  };
+  menu();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  expect(document.activeElement).toBe(opener);
+  menu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+  expect(document.activeElement).toBe(name);
+  // One menu after another: back to what had it before the first.
+  menu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'More' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Then this' }));
+  expect(document.activeElement).toBe(opener);
+});
+
 describe('a dialog', () => {
   it('takes the keyboard, keeps Tab inside it, and gives the keyboard back when it closes', () => {
     render(<button type="button">Open</button>);

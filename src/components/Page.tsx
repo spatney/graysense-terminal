@@ -56,14 +56,15 @@ export function Page() {
     if (!was) opener.current = document.activeElement;
     if (page === 'missions' && useUi.getState().revealMission != null) return;
     // The page may still be loading: look again over the next frames, unless the keyboard goes
-    // somewhere else meanwhile.
+    // somewhere else meanwhile (to the mission it was opened at, say).
     const from = document.activeElement;
     let tries = 0;
     let frame = requestAnimationFrame(function look() {
       const box = ref.current?.querySelector<HTMLElement>('[data-autofocus]');
       const now = document.activeElement;
+      if (now !== from && now !== document.body) return;
       if (box) box.focus({ preventScroll: true });
-      else if (++tries < 120 && (now === from || now === document.body)) frame = requestAnimationFrame(look);
+      else if (++tries < 120) frame = requestAnimationFrame(look);
     });
     return () => cancelAnimationFrame(frame);
   }, [page]);

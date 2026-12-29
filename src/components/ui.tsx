@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useLayoutEffect, useReducer, useR
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { report } from '../lib/errors';
+import { isEditable } from '../lib/focus';
 import { web } from '../lib/platform';
 import { toast } from '../lib/store';
 import { appPoint, appRect, MOBILE, popupViewport } from '../remote/viewport';
@@ -33,6 +34,20 @@ export function Seg<T extends string>({ value, options, onChange, size }: { valu
       ))}
     </div>
   );
+}
+
+/** Text with highlighted UTF-16 ranges. */
+export function Marked({ text, ranges }: { text: string; ranges: [number, number][] }) {
+  if (!ranges.length) return <>{text}</>;
+  const out: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([a, b], i) => {
+    if (a > at) out.push(text.slice(at, a));
+    out.push(<mark key={i}>{text.slice(a, b)}</mark>);
+    at = b;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
 }
 
 // ------------------------------------------------------------------ tooltips
@@ -238,6 +253,7 @@ export function MenuHost() {
   // Whether the keyboard was used last (Enter on a button, Shift+F10) rather than the pointer. Not
   // :focus-visible, which stays on after typing when a click doesn't move the focus (as in a terminal).
   const fromKeyboard = useRef(false);
+  const opener = useRef<Element | null>(null);
   const subAt = sub?.at ?? -1;
   useLayoutEffect(() => {
     if (!menu || !ref.current) return setPos(null);
@@ -255,7 +271,16 @@ export function MenuHost() {
     setHot(-1);
     setSub(null);
     window.clearTimeout(timer.current);
-    if (!menu || !ref.current) return;
+    if (!menu || !ref.current) {
+      // The keyboard goes back to what had it, unless what was picked has put it elsewhere. On a
+      // phone, a text box would bring up the one on the screen.
+      const back = opener.current;
+      opener.current = null;
+      const typing = web && isEditable(back) && window.matchMedia?.(MOBILE).matches;
+      if (back instanceof HTMLElement && back.isConnected && document.activeElement === document.body && !typing) back.focus({ preventScroll: true });
+      return;
+    }
+    opener.current ??= document.activeElement;
     ref.current.focus({ preventScroll: true });
     // Opened from the keyboard: start on the first row, as Windows menus do (the rows show where it is).
     if (fromKeyboard.current) setHot(stepRow(selectable(menu.items), -1, true));

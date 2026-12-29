@@ -1,6 +1,6 @@
 //! Mission Board: a scratchpad of ideas you can delegate to Copilot agents.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,14 @@ pub enum Status {
     Active,
     Review,
     Done,
+}
+
+/// The session whose agent suggested a mission.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    pub session: String,
+    /// What it was called then.
+    pub title: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +40,15 @@ pub struct Mission {
     pub session_id: Option<String>,
     #[serde(default)]
     pub from_agent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    /// An incognito session suggested it: like the session, it isn't shown on the devices this
+    /// PC's Graysense is shared with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+    /// When it was marked done (Unix seconds), while it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<i64>,
     #[serde(skip)]
     pub bay: Option<BayId>,
 }
@@ -40,6 +57,24 @@ impl Mission {
     pub fn brief(&self) -> String {
         if self.notes.trim().is_empty() { self.title.clone() } else { format!("{}\n\n{}", self.title, self.notes) }
     }
+
+    pub fn set_status(&mut self, status: Status) {
+        if status != Status::Done {
+            self.finished = None;
+        } else if self.status != Status::Done {
+            self.finished = Some(chrono::Utc::now().timestamp());
+        }
+        self.status = status;
+    }
+}
+
+/// The project folder of a session at work in `cwd`, or `None` if it has none: the folder Graysense
+/// makes for a session and the user's home aren't projects. A separate copy goes when its work is
+/// done, so a session in one counts for the repository it's a copy of (`repo`).
+pub fn project_folder(cwd: &Path, repo: Option<&Path>, sessions_root: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let dir = repo.unwrap_or(cwd);
+    let same = |a: &Path, b: &Path| crate::sessions::is_under(a, b) && crate::sessions::is_under(b, a);
+    (!crate::sessions::is_under(dir, sessions_root) && !home.is_some_and(|h| same(dir, h))).then(|| dir.to_path_buf())
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -137,6 +172,9 @@ impl MissionBoard {
             created: chrono::Utc::now().timestamp(),
             session_id: None,
             from_agent,
+            source: None,
+            private: false,
+            finished: None,
             bay: None,
         });
         self.dirty = true;
@@ -163,8 +201,18 @@ impl MissionBoard {
 
     pub fn set_status(&mut self, id: u64, status: Status) {
         if let Some(m) = self.get_mut(id) {
-            m.status = status;
+            m.set_status(status);
         }
+    }
+
+    /// Put a mission right before another on the board, or after all of them.
+    pub fn place(&mut self, id: u64, before: Option<u64>) {
+        let at = |ms: &[Mission], id: u64| ms.iter().position(|m| m.id == id);
+        let Some(from) = at(&self.missions, id).filter(|_| before != Some(id)) else { return };
+        let m = self.missions.remove(from);
+        let to = before.and_then(|b| at(&self.missions, b)).unwrap_or(self.missions.len());
+        self.missions.insert(to, m);
+        self.dirty = true;
     }
 
     pub fn remove(&mut self, id: u64) -> Option<Mission> {
@@ -191,8 +239,17 @@ impl MissionBoard {
         if let Some(m) = self.get_mut(id) {
             m.bay = Some(bay);
             m.session_id = None;
-            m.status = Status::Active;
+            m.set_status(Status::Active);
         }
+    }
+
+    /// Of the agents that were on a mission at once, the one in `bay` goes on with it (or has
+    /// `finished` its turn). One marked done meanwhile stays done.
+    pub fn hand_over(&mut self, id: u64, bay: BayId, session: Option<String>, finished: bool) {
+        let Some(m) = self.get_mut(id).filter(|m| matches!(m.status, Status::Active | Status::Review)) else { return };
+        m.bay = Some(bay);
+        m.session_id = session;
+        m.set_status(if finished { Status::Review } else { Status::Active });
     }
 
     pub fn on_session(&mut self, bay: BayId, session_id: &str) {
@@ -209,7 +266,7 @@ impl MissionBoard {
     /// The linked agent finished a turn.
     pub fn on_agent_finished(&mut self, bay: BayId) {
         for m in self.missions.iter_mut().filter(|m| m.bay == Some(bay) && m.status == Status::Active) {
-            m.status = Status::Review;
+            m.set_status(Status::Review);
             self.dirty = true;
         }
     }
@@ -240,6 +297,65 @@ mod tests {
         assert_eq!((m.bay, m.status), (Some(7), Status::Review));
         board.link(id, 8);
         assert!(board.get(id).unwrap().session_id.is_none());
+    }
+
+    #[test]
+    fn a_mission_several_agents_were_on_goes_to_the_one_that_is_kept() {
+        let mut board = MissionBoard::load_from(std::env::temp_dir().join(crate::memory::new_uid()).join("missions.json"));
+        let id = board.add("Improve search", "", false);
+        for bay in [1, 2] {
+            board.link(id, bay);
+            board.on_session(bay, &format!("s{bay}"));
+        }
+        board.on_agent_finished(2);
+        // The first is kept, still at work.
+        board.on_bay_closed(2);
+        board.hand_over(id, 1, Some("s1".into()), false);
+        let at = |board: &MissionBoard| board.get(id).map(|m| (m.bay, m.session_id.clone(), m.status)).unwrap();
+        assert_eq!(at(&board), (Some(1), Some("s1".into()), Status::Active));
+        board.on_agent_finished(1);
+        assert_eq!(at(&board).2, Status::Review);
+        board.set_status(id, Status::Done);
+        board.hand_over(id, 3, None, false);
+        assert_eq!(at(&board), (Some(1), Some("s1".into()), Status::Done));
+    }
+
+    #[test]
+    fn a_mission_goes_where_it_is_put_and_says_when_it_was_done() {
+        let mut board = MissionBoard::load_from(std::env::temp_dir().join(crate::memory::new_uid()).join("missions.json"));
+        let [c, b, a] = ["c", "b", "a"].map(|t| board.add(t, "", false));
+        let order = |board: &MissionBoard| board.missions.iter().map(|m| m.title.clone()).collect::<String>();
+        board.place(c, Some(a));
+        assert_eq!(order(&board), "cab");
+        board.place(c, Some(b));
+        assert_eq!(order(&board), "acb");
+        board.place(a, None);
+        assert_eq!(order(&board), "cba");
+        // Before itself is where it is, and one that's gone moves nothing.
+        board.place(b, Some(b));
+        board.place(99, Some(a));
+        assert_eq!(order(&board), "cba");
+
+        board.set_status(a, Status::Done);
+        let done = board.get(a).unwrap().finished.unwrap();
+        board.get_mut(a).unwrap().finished = Some(done - 60);
+        board.set_status(a, Status::Done);
+        assert_eq!(board.get(a).unwrap().finished, Some(done - 60));
+        board.set_status(a, Status::Idea);
+        assert_eq!(board.get(a).unwrap().finished, None);
+    }
+
+    #[test]
+    fn a_session_suggests_missions_for_its_project() {
+        let (root, home) = (Path::new(r"C:\Users\me\Sessions"), Some(Path::new(r"C:\Users\me")));
+        let of = |cwd: &str, repo: Option<&str>| project_folder(Path::new(cwd), repo.map(Path::new), root, home);
+        assert_eq!(of(r"C:\code\shop\web", None), Some(PathBuf::from(r"C:\code\shop\web")));
+        // A separate copy goes when its work is done.
+        assert_eq!(of(r"C:\code\shop.worktrees\fix", Some(r"C:\code\shop")), Some(PathBuf::from(r"C:\code\shop")));
+        // Not a project: the folder a session got of its own, and home.
+        assert_eq!(of(r"c:\users\me\sessions\2026-12-28 Plan", None), None);
+        assert_eq!(of(r"C:\Users\Me\", None), None);
+        assert_eq!(of(r"C:\Users\me\notes", None), Some(PathBuf::from(r"C:\Users\me\notes")));
     }
 
     #[test]

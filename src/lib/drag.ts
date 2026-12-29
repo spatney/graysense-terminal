@@ -2,22 +2,29 @@ import { create } from 'zustand';
 import type { BayId, MissionDto, MissionStatus } from './types';
 
 /**
- * A mission being dragged onto a bay, or to another column of the missions board (pointer events:
- * native drag-and-drop is taken by file drops).
+ * A mission being dragged onto a bay, or along the missions board (pointer events: native
+ * drag-and-drop is taken by file drops).
  */
 export interface MissionDrag {
   id: number;
   title: string;
   x: number;
   y: number;
+  from: MissionStatus;
   /** The agent bay under the pointer, if any. */
   overBay: BayId | null;
-  /** The board's column under the pointer, if it's not the mission's own. */
-  overCol: MissionStatus | null;
+  /** Where on the board it would go, if that isn't where it is. */
+  spot: MissionSpot | null;
 }
 
-/** Where a dragged mission can land: on a bay (it goes to that session), or in another column of the board. */
-export type MissionDrop = { bay: BayId } | { status: MissionStatus };
+/** A place on the missions board: in a column, right before a mission (null: at its end). */
+export interface MissionSpot {
+  status: MissionStatus;
+  before: number | null;
+}
+
+/** Where a dragged mission can land: on a bay (it goes to that session), or elsewhere on the board. */
+export type MissionDrop = { bay: BayId } | MissionSpot;
 
 export const useDrag = create<{ mission: MissionDrag | null }>(() => ({ mission: null }));
 
@@ -39,16 +46,41 @@ export function bayAt(x: number, y: number): BayId | null {
 }
 
 /**
- * Where a mission from column `from` lands at a screen point: a bay (as `bayAt`), or another column
- * of the missions board (columns mark themselves with `data-msn-col`, their status). Its own column
- * is nowhere: dropped there, it stays as it was.
+ * Where a mission lands at a screen point: a bay (as `bayAt`), or a place on the missions board
+ * (columns mark themselves with `data-msn-col`, their status, and cards with `data-msn-card`, their
+ * id). Null where it would stay as it is. What's done is in the order it was, so a mission has no
+ * place of its own there.
  */
-export function missionDropAt(x: number, y: number, from: MissionStatus): MissionDrop | null {
+export function missionDropAt(x: number, y: number, m: Pick<MissionDto, 'id' | 'status'>): MissionDrop | null {
   const el = document.elementFromPoint(x, y);
   const bay = bayOf(el);
   if (bay != null) return { bay };
-  const status = el?.closest('[data-msn-col]')?.getAttribute('data-msn-col') as MissionStatus | null | undefined;
-  return status && status !== from ? { status } : null;
+  const col = el?.closest<HTMLElement>('[data-msn-col]');
+  const status = col?.dataset.msnCol as MissionStatus | undefined;
+  if (!col || !status) return null;
+  if (status === 'done') return m.status === 'done' ? null : { status, before: null };
+  const cards = Array.from(col.querySelectorAll<HTMLElement>('[data-msn-card]'));
+  const own = cards.findIndex((c) => Number(c.dataset.msnCard) === m.id);
+  const next = cards.findIndex((c, i) => {
+    const r = c.getBoundingClientRect();
+    return i !== own && y < r.top + r.height / 2;
+  });
+  if (own >= 0 && (next < 0 ? own === cards.length - 1 : next === own + 1)) return null;
+  return { status, before: next < 0 ? null : Number(cards[next].dataset.msnCard) };
+}
+
+/** This near the top or bottom of a list (`data-drag-scroll`), a drag scrolls it, up to this fast (px/s). */
+const EDGE = 56;
+const EDGE_SPEED = 900;
+
+/** Scroll the list a drag is near the edge of, `ms` after the last time. Says whether it did. */
+function scrollEdge(x: number, y: number, ms: number): boolean {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drag-scroll]');
+  if (!el) return false;
+  const { top, bottom } = el.getBoundingClientRect();
+  const over = y < top + EDGE ? y - top - EDGE : y > bottom - EDGE ? y - bottom + EDGE : 0;
+  if (over) el.scrollTop += (Math.max(-EDGE, Math.min(EDGE, over)) / EDGE) * EDGE_SPEED * (Math.min(ms, 50) / 1000);
+  return over !== 0;
 }
 
 /**
@@ -60,19 +92,40 @@ export function startMissionDrag(e: React.PointerEvent, m: Pick<MissionDto, 'id'
   const sx = e.clientX;
   const sy = e.clientY;
   let dragging = false;
+  let [x, y] = [sx, sy];
+  let frame = 0;
+  let last = 0;
+  const show = () => {
+    const to = missionDropAt(x, y, m);
+    useDrag.setState({ mission: { id: m.id, title: m.title, x, y, from: m.status, overBay: to && 'bay' in to ? to.bay : null, spot: to && 'status' in to ? to : null } });
+  };
+  // The list goes on scrolling under a pointer that's still.
+  const scroll = (now: number) => {
+    if (scrollEdge(x, y, now - last)) show();
+    last = now;
+    frame = requestAnimationFrame(scroll);
+  };
   const move = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
-    dragging = true;
-    document.body.classList.add('dragging-mission');
-    const to = missionDropAt(ev.clientX, ev.clientY, m.status);
-    useDrag.setState({ mission: { id: m.id, title: m.title, x: ev.clientX, y: ev.clientY, overBay: to && 'bay' in to ? to.bay : null, overCol: to && 'status' in to ? to.status : null } });
+    [x, y] = [ev.clientX, ev.clientY];
+    if (!dragging) {
+      dragging = true;
+      document.body.classList.add('dragging-mission');
+      last = performance.now();
+      frame = requestAnimationFrame(scroll);
+    }
+    show();
   };
-  const end = (ev: PointerEvent) => {
+  const stop = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', cancel);
+    cancelAnimationFrame(frame);
     document.body.classList.remove('dragging-mission');
-    const to = dragging ? missionDropAt(ev.clientX, ev.clientY, m.status) : null;
+  };
+  const end = (ev: PointerEvent) => {
+    stop();
+    const to = dragging ? missionDropAt(ev.clientX, ev.clientY, m) : null;
     useDrag.setState({ mission: null });
     if (dragging) {
       // Swallow the click that follows a drag (if any: none fires when released elsewhere).
@@ -86,10 +139,7 @@ export function startMissionDrag(e: React.PointerEvent, m: Pick<MissionDto, 'id'
     if (to) onDrop(to);
   };
   const cancel = () => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', cancel);
-    document.body.classList.remove('dragging-mission');
+    stop();
     useDrag.setState({ mission: null });
   };
   window.addEventListener('pointermove', move);

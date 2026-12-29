@@ -570,7 +570,8 @@ pub enum Evt {
     Markets(Result<Vec<MarketInfo>, String>),
     MarketPlugins { market: String, plugins: Result<Vec<MarketPlugin>, String> },
     AppReply { view: u64, req_id: Value, result: Result<Value, String> },
-    AddMission { bay: BayId, title: String, notes: String },
+    /// `folder`: the project it's about, when the agent says it's another than its session's.
+    AddMission { bay: BayId, title: String, notes: String, folder: Option<String> },
     /// An agent reads (`changes: None`) or changes Graysense settings; the app replies.
     Config { changes: Option<serde_json::Map<String, Value>>, reply: oneshot::Sender<Result<Value, String>> },
     Notify { bay: BayId, title: String, message: String, level: String },
@@ -1942,7 +1943,8 @@ impl ToolHandler for AddMissionTool {
     async fn call(&self, inv: ToolInvocation) -> Result<ToolResult, github_copilot_sdk::Error> {
         let title = inv.arguments.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled idea").trim().to_owned();
         let notes = inv.arguments.get("notes").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
-        self.ui.send(Evt::AddMission { bay: self.bay, title: title.clone(), notes });
+        let folder = inv.arguments.get("folder").and_then(|v| v.as_str()).map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned);
+        self.ui.send(Evt::AddMission { bay: self.bay, title: title.clone(), notes, folder });
         Ok(ToolResult::Text(format!("Added \"{title}\" to the user's Graysense mission board.")))
     }
 }
@@ -1973,7 +1975,8 @@ fn graysense_tools(bay: BayId, ui: UiTx, memory: Option<AgentMemory>, client: Cl
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "Short imperative title, e.g. 'Add retry to the uploader'" },
-                    "notes": { "type": "string", "description": "Context, links, acceptance criteria (markdown)" }
+                    "notes": { "type": "string", "description": "Context, links, acceptance criteria (markdown)" },
+                    "folder": { "type": "string", "description": "Absolute path of the project it's for, if that isn't the one this session works in" }
                 },
                 "required": ["title"]
             }))

@@ -66,6 +66,18 @@ describe('the command bar', () => {
   });
 });
 
+it('finds missions by what they say, and opens them', () => {
+  const found = (id: number, title: string, notes = ''): MissionDto => ({ id, status: 'idea', title, dir: 'C:\\code\\shop', created: 10, notes, sessionId: null, fromAgent: false, bay: null });
+  useUi.setState({ app: { focused: null } as AppDto, bays: [], transcripts: {}, missions: [found(1, 'Add a gift note'), found(2, 'Round once', 'Every total in the cart.'), found(3, 'Tidy the cart')] });
+  openOverlay({ kind: 'search' });
+  render(<Overlays />);
+  fireEvent.change(bar(), { target: { value: 'cart' } });
+  expect(titles().slice(0, 2)).toEqual(['Tidy the cart', 'Round once']);
+  fireEvent.click(screen.getByText('Round once'));
+  expect(revealMission).toHaveBeenCalledWith(2);
+  useUi.setState({ missions: [] });
+});
+
 describe('Next up', () => {
   const session = (id: string, title: string): PastSessionDto => ({ id, title, modified: '', modifiedTs: 0, external: false, folder: null, openBay: null, pinned: false });
   const step = (id: number, session: string, next: string, stale = false) => ({

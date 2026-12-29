@@ -190,9 +190,32 @@
     min-height: 38px;
   }
 
-  .web-desktop :is(.input, .textarea, .select),
+  .web-desktop :is(.input, .textarea, .select, .msn-capture-input, .msn-edit > .msn-edit-notes),
   [data-remote] :is(.modal, .mp) :is(textarea, input, select) {
     font-size: 16px;
+  }
+
+  .web-desktop .msn-read-head .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .web-desktop .msn-read :is(.msn-status, .msn-chip) {
+    height: 34px;
+  }
+
+  .web-desktop .msn-read-foot .btn {
+    height: 40px;
+  }
+
+  .web-desktop .msn-read-foot .split-more {
+    width: 40px;
+  }
+
+  .web-desktop .msn-read-body .task-list-item input {
+    width: 20px;
+    height: 20px;
+    vertical-align: -5px;
   }
 
   [data-remote] :is(.mp, .menu) {

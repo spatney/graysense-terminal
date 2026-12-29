@@ -3,6 +3,25 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.21.0 — 2026-12-28
+
+- **Read missions without editing them.** Click a mission, or press Enter on it, and it opens beside
+  the board (in place of the list in a narrow window) with its notes formatted: bold, code, lists
+  and links, and checklists you can tick. Alt+Up and Alt+Down go to the ones before and after it,
+  and Esc goes back.
+- **Edit where you read.** Press E or the pencil to change the title and notes at full size. It's
+  saved as you write, and Esc puts back what it said before.
+- **Cards you can scan.** They show formatted text instead of raw Markdown, the folder a mission is
+  for and how far its checklist has got.
+- **Suggestions know their project.** A mission an agent adds is filed under the folder it works
+  in and links to the session it came from, so **Launch** starts in the right place. For older ones
+  without a folder, Launch asks where to start and puts the folders they mention first.
+- **Look it over before it's sent.** The menu beside **Launch** opens a mission as a draft in a new
+  session's message box, so you can change it or pick a model first.
+- **Find them and put them in order.** Search missions with Ctrl+F or from Ctrl+K, show only one
+  folder's, and drag cards up and down to put what matters first.
+- **Menus give the keyboard back.** Close a menu and typing goes on where you were.
+
 ## 0.20.0 — 2026-12-28
 
 - **Long sessions stay responsive.** In a turn that had gone on for hours, Graysense could fall

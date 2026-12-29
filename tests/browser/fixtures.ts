@@ -1,4 +1,4 @@
-import type { AgentDto, AppDto, BayDto, ItemDto, ModelDto, Settings, StatusDto, SubagentDto, ToolDto, UiUpdate } from '../../src/lib/types';
+import type { AgentDto, AppDto, BayDto, ItemDto, MissionDto, ModelDto, Settings, StatusDto, SubagentDto, ToolDto, UiUpdate } from '../../src/lib/types';
 
 // What the core would tell the page.
 
@@ -53,6 +53,10 @@ export const subagent = (id: string, over: Partial<SubagentDto> = {}): SubagentD
   tokens: 1200, started: NOW, since: null, took: 65_000, ...over,
 });
 
+export const mission = (id: number, over: Partial<MissionDto> = {}): MissionDto => ({
+  id, title: `Mission ${id}`, notes: '', dir: null, status: 'idea', created: NOW / 1000 - id * 3600, sessionId: null, fromAgent: false, source: null, finished: null, bay: null, ...over,
+});
+
 const sentence = 'The parser reads each line once, keeps the offsets it needs and hands the rest to the writer. ';
 const paragraph = (n: number) => `Paragraph ${n}. ${sentence.repeat(1 + (n % 3)).trim()}`;
 /** `n` paragraphs of different lengths. */
@@ -87,11 +91,12 @@ export interface State {
   settings?: Partial<Settings>;
   transcripts?: Record<number, ItemDto[]>;
   subagents?: Record<number, SubagentDto[]>;
+  missions?: MissionDto[];
 }
 
 /** Everything, for a page that starts. */
 export const snapshot = (s: State): UiUpdate => ({
-  seq: 1, full: true, app: { ...app, ...s.app }, settings: { ...settings, ...s.settings }, bays: s.bays ?? [], missions: [], sessions: { loaded: true, items: [] },
+  seq: 1, full: true, app: { ...app, ...s.app }, settings: { ...settings, ...s.settings }, bays: s.bays ?? [], missions: s.missions ?? [], sessions: { loaded: true, items: [] },
   transcripts: Object.entries(s.transcripts ?? {}).map(([bay, items]) => ({ bay: +bay, len: items.length, from: 0, items: items.map((x, i) => [i, x] as [number, ItemDto]) })),
   subagents: Object.entries(s.subagents ?? {}).map(([bay, list]) => ({ bay: +bay, all: true, list })),
   memory: { memories: [], lastRun: null, learning: 0, tidying: false, lastTidy: null },

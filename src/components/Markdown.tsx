@@ -149,8 +149,38 @@ const components: Components = {
   img: ({ alt }) => <span className="faint">[{alt || 'image'}]</span>,
 };
 
+/** The line a checklist item is on in the text (from 1), and what ticking it does. */
+const Task = createContext<{ line: number; tick?: (line: number) => void }>({ line: 0 });
+
+/** Checklists that can be ticked. */
+const ticking: Components = {
+  ...components,
+  li: function Item({ node, className, children }) {
+    const { tick } = useContext(Task);
+    const task = useMemo(() => ({ line: node?.position?.start.line ?? 0, tick }), [node, tick]);
+    return (
+      <li className={className}>
+        <Task.Provider value={task}>{children}</Task.Provider>
+      </li>
+    );
+  },
+  input: function Box({ checked }) {
+    const { line, tick } = useContext(Task);
+    return <input type="checkbox" aria-label="Done" checked={!!checked} onChange={() => tick?.(line)} />;
+  },
+};
+
 /** One stretch of markdown, rendered again only when its text changes. */
-const Block = memo(function Block({ text, growing = false }: { text: string; growing?: boolean }) {
+const Block = memo(function Block({ text, growing = false, onTick }: { text: string; growing?: boolean; onTick?: (line: number) => void }) {
+  if (onTick) {
+    return (
+      <Task.Provider value={{ line: 0, tick: onTick }}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={ticking}>
+          {text}
+        </ReactMarkdown>
+      </Task.Provider>
+    );
+  }
   return (
     <Growing.Provider value={growing}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
@@ -165,8 +195,9 @@ const Block = memo(function Block({ text, growing = false }: { text: string; gro
  * `streaming`, it renders block by block, so only the block being written renders again as text
  * arrives. Keep those same nodes on completion, including code scroll positions and selections.
  * Reference definitions and footnotes can resolve across blocks and need a single final parse.
+ * `onTick` (keep its identity) lets checklist items be ticked: it gets the item's line, from 1.
  */
-export const Markdown = memo(function Markdown({ text, className = '', streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+export const Markdown = memo(function Markdown({ text, className = '', streaming = false, onTick }: { text: string; className?: string; streaming?: boolean; onTick?: (line: number) => void }) {
   const streamed = useRef(streaming);
   const blocks = useMemo(() => {
     if (streaming) streamed.current = true;
@@ -174,7 +205,24 @@ export const Markdown = memo(function Markdown({ text, className = '', streaming
   }, [text, streaming]);
   return (
     <div className={`md selectable ${className}`}>
-      {blocks ? blocks.map((b, i) => <Block key={i} text={b} growing={streaming && i === blocks.length - 1} />) : <Block text={text} />}
+      {blocks ? blocks.map((b, i) => <Block key={i} text={b} growing={streaming && i === blocks.length - 1} />) : <Block text={text} onTick={onTick} />}
     </div>
+  );
+});
+
+/** Markdown read on in a line or two: list items one after another, without code blocks and tables. */
+const inline: Components = {
+  li: ({ children }) => <> • {children}</>,
+  pre: () => null,
+  table: () => null,
+};
+const INLINE = ['strong', 'em', 'del', 'code', ...Object.keys(inline)];
+
+/** The gist of some markdown, for where there's room for a line or two of it. */
+export const MarkdownLine = memo(function MarkdownLine({ text }: { text: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={inline} allowedElements={INLINE} unwrapDisallowed>
+      {text}
+    </ReactMarkdown>
   );
 });

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { act, attachTo, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openSessionFile, openWorkspace, pickFiles, restartToUpdate, revealMemory, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
+import { act, attachTo, captureNote, changeFolder, changeSettings, closeBay, closePane, goTo, maximizeBay, newAgentIn, newAgentInWorktreeOf, newSession, newShell, newShellIn, openSession, openSessionFile, openWorkspace, pickFiles, restartToUpdate, revealMemory, revealMission, search, setAutoApprove, setLayout, setMode, setSide, showCustomize, showMemory, toggleDrawer } from '../lib/api';
 import { NARROW_WINDOW, statusClass, topBays } from '../lib/bays';
+import { findMissions, STATUS_NAMES } from '../lib/missions';
 import { rankNotes } from '../lib/notes';
 import { NoteCapture } from './NoteCapture';
 import { type NextItem, NextItemLabel, useNextUp } from './NextUp';
@@ -8,7 +9,7 @@ import { ago, baseName, contextLabel, effortLabel, human, plural, shortPath } fr
 import { isImagePath, useImageUrl } from '../lib/images';
 import { focusComposer, openOverlay, type Overlay, setDock, setDraft, toast, useUi } from '../lib/store';
 import { THEMES } from '../lib/theme';
-import type { ItemDto, MemoryDto, SearchHit } from '../lib/types';
+import type { ItemDto, MemoryDto, MissionDto, SearchHit } from '../lib/types';
 import { nextWaiting, waitingPrompts } from '../lib/waiting';
 import { changelog, notesIn } from '../lib/changelog';
 import { slug } from '../lib/slash';
@@ -16,7 +17,7 @@ import { used } from '../lib/tips';
 import { Markdown } from './Markdown';
 import { SetupCard } from './agent/SetupCard';
 import { AgentsOverview } from './AgentsOverview';
-import { Icon, Kbd, Modal, copyText } from './ui';
+import { Icon, Kbd, Marked, Modal, copyText } from './ui';
 import { CopySetupDialog, WorktreeDialog } from './lazy';
 import { stopsText } from '../lib/closing';
 import { goThroughMessages } from '../lib/nav';
@@ -481,20 +482,6 @@ function NoteOverlay({ o, onClose }: { o: Extract<Overlay, { kind: 'note' }>; on
   );
 }
 
-/** Text with highlighted UTF-16 ranges. */
-function Marked({ text, ranges }: { text: string; ranges: [number, number][] }) {
-  if (!ranges.length) return <>{text}</>;
-  const out: React.ReactNode[] = [];
-  let at = 0;
-  ranges.forEach(([a, b], i) => {
-    if (a > at) out.push(text.slice(at, a));
-    out.push(<mark key={i}>{text.slice(a, b)}</mark>);
-    at = b;
-  });
-  if (at < text.length) out.push(text.slice(at));
-  return <>{out}</>;
-}
-
 /** Arrow keys move through `count` items; Enter runs one. */
 function useListKeys(count: number, run: (i: number, e: React.KeyboardEvent) => void) {
   const [hot, setHot] = useState(0);
@@ -564,10 +551,10 @@ export function rankCommands(all: Command[], q: string, recent: string[]): Comma
     .map((x) => x.c);
 }
 
-type Entry = { kind: 'next'; item: NextItem } | { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'hit'; h: SearchHit };
+type Entry = { kind: 'next'; item: NextItem } | { kind: 'command'; c: Command } | { kind: 'note'; note: MemoryDto } | { kind: 'mission'; m: MissionDto } | { kind: 'hit'; h: SearchHit };
 
 /**
- * One bar for everything (Ctrl+K): open sessions, notes, past sessions, files and commands. `>`
+ * One bar for everything (Ctrl+K): open sessions, notes, missions, past sessions, files and commands. `>`
  * narrows it to commands (Ctrl+Shift+P opens it so), `@` to sessions, `#` to files. Commands run
  * lately come first.
  */
@@ -579,6 +566,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
   const home = useUi((s) => s.app?.home);
   const focusedAgent = useUi((s) => s.bays.find((b) => b.id === s.app?.focused && b.kind === 'agent')?.id ?? null);
   const memories = useUi((s) => s.memory.memories);
+  const missions = useUi((s) => s.missions);
   const nextUp = useNextUp();
   const commands = useCommands();
   const [recent] = useState(recentCommands);
@@ -642,12 +630,13 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
       add('Open', cmd(q ? rankCommands(tabs, q, []).slice(0, 3) : []));
       const notes = q ? rankNotes(memories.filter((m) => m.kind === 'note' && m.state === 'active'), q).slice(0, 4) : [];
       add('Notes', notes.map(({ note }) => ({ kind: 'note', note })));
+      add('Missions', findMissions(missions, q).slice(0, 4).map((m) => ({ kind: 'mission', m })));
       add('Sessions', hit('session'));
       add('Files in sessions', hit('file'));
       add('Commands', cmd(q ? rankCommands(others, q, recent).slice(0, 5) : []));
     }
     return out;
-  }, [commands, hits, memories, mode, q, recent, nextUp]);
+  }, [commands, hits, memories, missions, mode, q, recent, nextUp]);
   const entries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
 
   const open = async (h: SearchHit, e?: { ctrlKey?: boolean; shiftKey?: boolean }) => {
@@ -673,7 +662,8 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
     } else if (en.kind === 'note') {
       if (e?.ctrlKey) void act<number>({ type: 'noteAsk', question: q, ids: [en.note.id] }).then((b) => b != null && goTo(b));
       else revealMemory(en.note.id);
-    } else void open(en.h, e);
+    } else if (en.kind === 'mission') revealMission(en.m.id);
+    else void open(en.h, e);
   };
   const { hot, setHot, onKeyDown } = useListKeys(entries.length, (i, e) => run(i, e));
   useEffect(() => scrollHot(list.current), [hot]);
@@ -721,6 +711,19 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
         </button>
       );
     }
+    if (en.kind === 'mission') {
+      const m = en.m;
+      return (
+        <button key={`m:${m.id}`} type="button" className={cls} {...pick}>
+          <Icon name="rocket" />
+          <span className="finder-item-main">
+            <span className="finder-item-title">{m.title}</span>
+            <span className="finder-item-sub">{m.dir ? `${STATUS_NAMES[m.status]} · ${baseName(m.dir)}` : STATUS_NAMES[m.status]}</span>
+          </span>
+          <span className="finder-item-meta">{ago(m.finished ?? m.created)}</span>
+        </button>
+      );
+    }
     const h = en.h;
     return (
       <button key={`${h.kind}:${h.sessionId ?? h.path}`} type="button" className={cls} {...pick}>
@@ -750,7 +753,7 @@ function CommandBar({ initial, onClose }: { initial: string; onClose: () => void
     <Modal onClose={onClose} className="finder" width={660} labelledBy="finder-title">
       <div className="finder-input">
         <Icon name={SEARCH_MODES.find((m) => m.mode === mode)!.icon} />
-        <input id="finder-title" ref={input} autoFocus value={query} placeholder="Search sessions, notes, files and commands" aria-label="Search or run a command" onChange={(e) => updateQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
+        <input id="finder-title" ref={input} autoFocus value={query} placeholder="Search sessions, notes, missions, files and commands" aria-label="Search or run a command" onChange={(e) => updateQuery(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} />
         {status?.building && mode !== 'commands' && mode !== 'next' && <span className="spinner sm" data-tip="Updating the index" />}
       </div>
       <div className="finder-modes" role="group" aria-label="Search in">
@@ -1054,6 +1057,16 @@ const SHEET: [string, [string[], string][]][] = [
       [['Shift', 'Tab'], 'Next mode (Ask, Plan, Autopilot)'],
       [['Ctrl', 'F'], 'Find in the conversation'],
       [['Alt', '↑', '/', '↓'], 'Go through your messages'],
+    ],
+  ],
+  [
+    'Missions',
+    [
+      [['↵'], 'Read a mission'],
+      [['Alt', '↑', '/', '↓'], 'Previous / next one'],
+      [['F2'], 'Edit it'],
+      [['Del'], 'Delete it'],
+      [['Ctrl', 'F'], 'Search them'],
     ],
   ],
   [

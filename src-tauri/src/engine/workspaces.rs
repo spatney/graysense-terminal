@@ -105,7 +105,7 @@ impl Core {
             .bays
             .into_iter()
             .map(|b| match b {
-                SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, worktree_from, .. } => SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working: false, unread: Vec::new(), worktree_from },
+                SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, worktree_from, .. } => SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working: false, unread: Vec::new(), worktree_from, mission_due: None },
                 shell => shell,
             })
             .collect::<Vec<_>>();

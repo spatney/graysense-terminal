@@ -173,7 +173,7 @@ impl Core {
         // One for the same folder is open and unused: go to it rather than adding another.
         let blank = self.bays.iter().find_map(|b| match &b.kind {
             BayKind::Agent(v)
-                if v.deferred && !v.incognito && v.worktree_busy.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.worktree_from.as_deref().is_some_and(|f| crate::memory::project_key(f) == key) =>
+                if v.deferred && !v.incognito && v.worktree_busy.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.mission_due.is_none() && v.worktree_from.as_deref().is_some_and(|f| crate::memory::project_key(f) == key) =>
             {
                 Some(b.id)
             }
@@ -236,7 +236,7 @@ impl Core {
             return Err(format!("{} isn't in a Git repository, so this session can't have a worktree of its own.", short_path(&from)));
         }
         let (model, effort, tier, mode, name, incognito) = (v.model.clone(), v.effort.clone(), v.context_tier.clone(), v.mode, v.name.clone(), v.incognito);
-        let (attachments, auto) = (v.attachments.clone(), v.auto_approve.load(Ordering::Relaxed));
+        let (attachments, auto, mission) = (v.attachments.clone(), v.auto_approve.load(Ordering::Relaxed), v.mission_due);
         let at = self.bay_index(bay);
         // A different pending session in this project can have its own draft and choices.
         let new = self.fresh_worktree_session(from, incognito);
@@ -244,6 +244,7 @@ impl Core {
             (n.model, n.effort, n.context_tier, n.mode, n.name) = (model, effort, tier, mode, name);
             n.auto_approve.store(auto, Ordering::Relaxed);
             n.attachments.extend(attachments);
+            n.mission_due = mission;
         }
         // The user may still have a command running in the original folder.
         if let Some(shell) = self.owned_shell(bay) {

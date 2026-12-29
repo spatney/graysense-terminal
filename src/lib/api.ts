@@ -111,12 +111,14 @@ export async function closeBay(bay: BayId) {
 /** Run what a toast's button asks for (an action, or a link). */
 export function runToastAction(action: any) {
   if (!action) return;
-  if (action.type === 'openUrl') void openUrl(action.url);
+  if (typeof action === 'function') action();
+  else if (action.type === 'openUrl') void openUrl(action.url);
   else if (action.type === 'focusBay') {
     void focusBay(action.bay);
     focusComposer(action.bay);
   } else if (action.type === 'updateRestart') void restartToUpdate();
   else if (action.type === 'revealMemory') revealMemory(action.id);
+  else if (action.type === 'revealMission') revealMission(action.id);
   else if (action.type === 'reviewMemory') void showMemory('review');
   else if (action.type === 'whatsNew') openOverlay({ kind: 'whatsNew', version: action.version });
   else if (action.type === 'worktreeDialog') openOverlay({ kind: 'worktree', bay: action.bay });
@@ -176,6 +178,7 @@ export function revealMemory(id: number, edit = false) {
   useUi.setState({ revealMemory: id, revealEdit: edit });
 }
 
+/** Open the Missions page at one of them. */
 export function revealMission(id: number) {
   useUi.setState({ revealMission: id });
   void setSide('missions').then((r) => {

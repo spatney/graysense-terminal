@@ -325,7 +325,14 @@ export function applyUpdate(u: UiUpdate) {
         return { ...b, ...patch, agent } as BayDto;
       });
     }
-    if (u.missions) next.missions = u.missions;
+    if (u.missions) {
+      // As with bays: one that's being written comes several times a second, with all the others.
+      const were = new Map(s.missions.map((m) => [m.id, m]));
+      next.missions = u.missions.map((m) => {
+        const was = were.get(m.id);
+        return was && JSON.stringify(was) === JSON.stringify(m) ? was : m;
+      });
+    }
     if (next.bays && s.reviewDraft && !next.bays.some((b) => b.id === s.reviewDraft?.bay && b.agent?.rewind?.requestId === s.reviewDraft.requestId)) {
       next.reviewDraft = null;
     }

@@ -226,8 +226,9 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   working when Graysense closed (or restarted to update) carries on with its task, and messages it
   hadn't read yet are sent again. The window comes back where it was, and side panels left open do
   too. Closing asks first if an agent hasn't finished or a terminal is running a command.
-- **One command bar** (Ctrl+K): open sessions, notes, session names and conversations, the contents
-  of every file in your sessions folder (with highlighted snippets and line numbers) and commands.
+- **One command bar** (Ctrl+K): open sessions, notes, missions, session names and conversations, the
+  contents of every file in your sessions folder (with highlighted snippets and line numbers) and
+  commands.
   Switch between **All**, **Next up**, **Sessions**, **Files** and **Commands** without retyping your search,
   or start with `@` for sessions (Ctrl+Shift+H), `#` for files or `>` for commands (Ctrl+Shift+P).
   The commands you ran lately come first. Commands cover the session you're in
@@ -302,9 +303,16 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
 ### Mission board
 - Capture ideas (Ctrl+Shift+I), then launch one as a new session or drag its card onto a session in
   the sidebar to delegate it. Missions follow their agent: in progress → ready for review → done.
-  Agents can add missions too.
+  Agents can add missions too, filed under the folder they work in (or name) and linked to the
+  session they came from.
+- **Click a mission to read it** beside the board: its notes as Markdown, with checklists you can
+  tick. Alt+Up and Alt+Down go to the ones before and after it, and Esc goes back. E edits it where
+  you read it: it's saved as you write, and Esc puts back what it said before.
+- **Launch** starts an agent on it in its folder. The menu beside it opens it as a draft instead, to
+  change it or pick a model before you send it, or starts it in a separate copy.
 - The **Missions page** is a board: Ideas, In progress, Ready for review and Done, left to right.
-  Drag a card to another column to move it along (or use its menu); Done shows the latest few. In a
+  Drag a card to another column to move it along, or up and down to put what matters first (or use
+  its menu). Search with Ctrl+F or show one folder's missions. Done shows the latest few. In a
   window too narrow for four columns, it's a list by status.
 
 ### Canvases, MCP Apps, MCP servers and plugins

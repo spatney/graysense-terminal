@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSessionFile, runCommand, saveSessionFile, tryAct } from '../../lib/api';
 import { useUi } from '../../lib/store';
-import type { AppDto, BayDto, ItemDto, Settings, SubagentDto } from '../../lib/types';
+import type { AppDto, BayDto, ItemDto, MissionDto, Settings, SubagentDto } from '../../lib/types';
 import { appSource } from './host';
 import { browserBackend } from './client';
 import { type AppCall, AppReader, AppWriter, base64, UPLOAD_LIMIT, UPLOAD_PART } from './protocol';
@@ -25,6 +25,7 @@ function paired() {
   useUi.setState({
     ready: true, app, settings: { show_reasoning: false } as Settings, bays: [chat, privateChat, login],
     drafts: { 2: 'draft', 3: 'secret' },
+    missions: [{ id: 1, title: 'secret', sessionId: 'private', bay: null }, { id: 2, title: 'secret', sessionId: null, private: true, bay: null }] as MissionDto[],
     transcripts: {
       2: [{ type: 'user', text: 'Hello', eventId: 'e1', files: [] }, { type: 'reasoning', text: 'secret', done: true }],
       3: [{ type: 'user', text: 'secret', files: [] }],

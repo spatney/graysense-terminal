@@ -500,6 +500,13 @@ export interface MissionDto {
   created: number;
   sessionId: string | null;
   fromAgent: boolean;
+  // A PC that shares its Graysense can be on a version before 0.21, which doesn't say these.
+  /** The session whose agent suggested it. */
+  source?: { session: string; title: string } | null;
+  /** An incognito session's agent did. */
+  private?: boolean;
+  /** When it was marked done (Unix seconds), while it is. */
+  finished?: number | null;
   bay: BayId | null;
 }
 
@@ -817,6 +824,7 @@ export interface ToastDto {
   id: number;
   level: Level;
   text: string;
+  /** Its button: what it says, and the action it's for (or, for a toast of the page's own, what it does). */
   action: [string, any] | null;
 }
 
@@ -1064,10 +1072,14 @@ export type Action =
   | { type: 'missionAdd'; text: string }
   | { type: 'missionEdit'; id: number; title: string; notes: string }
   | { type: 'missionStatus'; id: number; status: MissionStatus }
+  /** Right before the mission `before` (null: after them all), in the column of `status` if that's another. */
+  | { type: 'missionMove'; id: number; status?: MissionStatus; before: number | null }
   | { type: 'missionRemove'; id: number }
   | { type: 'missionUndoRemove' }
   | { type: 'missionSetDir'; id: number; dir: string | null }
   | { type: 'missionLaunch'; id: number; worktree?: boolean }
+  /** Answers with the session it opened and the text for its message box. */
+  | { type: 'missionDraft'; id: number }
   | { type: 'missionDelegate'; id: number; bay: BayId }
   | { type: 'memoryAdd'; text: string; kind: MemoryKind; project: string | null }
   | { type: 'memoryEdit'; id: number; text: string; kind: MemoryKind; project: string | null }

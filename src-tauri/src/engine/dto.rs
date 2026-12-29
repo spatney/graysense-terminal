@@ -1184,7 +1184,8 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         turns: v.turns,
         changed_files: v.files.clone(),
         busy_since: v.busy_since.filter(|_| v.status.is_busy()).map(|s| s.unix_ms),
-        mission: v.mission,
+        // One it's opened for too, before its first message.
+        mission: v.mission_due.or(v.mission),
         canvases: v
             .canvases
             .iter()
@@ -1249,6 +1250,10 @@ pub struct MissionDto {
     pub created: i64,
     pub session_id: Option<String>,
     pub from_agent: bool,
+    /// The session whose agent suggested it.
+    pub source: Option<crate::missions::Source>,
+    pub private: bool,
+    pub finished: Option<i64>,
     pub bay: Option<BayId>,
 }
 
@@ -1268,6 +1273,9 @@ pub fn mission_dto(m: &crate::missions::Mission) -> MissionDto {
         created: m.created,
         session_id: m.session_id.clone(),
         from_agent: m.from_agent,
+        source: m.source.clone(),
+        private: m.private,
+        finished: m.finished,
         bay: m.bay,
     }
 }

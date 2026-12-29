@@ -85,6 +85,8 @@ impl Core {
         let n = models.len();
         // The message's files go with it, to every copy.
         let files = self.agent_mut(bay).map(|v| std::mem::take(&mut v.attachments)).unwrap_or_default();
+        // So does the mission it starts: the one that's kept has it (see `compare_keep`).
+        let mission = self.agent(bay).and_then(|v| v.mission_due);
         for model in models {
             let job = CompareJob { group: bay, model, text: text.clone(), files: files.clone() };
             if history {
@@ -101,6 +103,9 @@ impl Core {
                 self.compare_new(bay, job, worktrees)?;
             }
         }
+        if let Some(v) = self.agent_mut(bay).filter(|_| mission.is_some()) {
+            v.mission_due = None;
+        }
         self.toast(Level::Info, if worktrees { format!("Sending to {n} models, each in a worktree of its own…") } else { format!("Sending to {n} models…") });
         Ok(())
     }
@@ -110,7 +115,7 @@ impl Core {
     /// hasn't started either) a session folder of its own.
     fn compare_new(&mut self, source: BayId, job: CompareJob, worktrees: bool) -> Result<(), String> {
         let v = self.agent(source).ok_or("That agent is closed.")?;
-        let (from, deferred, incognito, mode) = (v.cwd.clone(), v.deferred, v.incognito, v.mode);
+        let (from, deferred, incognito, mode, mission) = (v.cwd.clone(), v.deferred, v.incognito, v.mode, v.mission_due);
         let auto = v.auto_approve.load(Ordering::Relaxed);
         let effort = self.effort_for(Some(&job.model), v.effort.clone());
         let tier = self.tier_for(Some(&job.model), v.context_tier.clone());
@@ -122,6 +127,7 @@ impl Core {
             n.mode = mode;
             n.auto_approve.store(auto, Ordering::Relaxed);
             n.compare = Some(group);
+            n.mission_due = mission;
         };
         let bay = if worktrees || deferred {
             let id = self.alloc_bay();
@@ -162,6 +168,10 @@ impl Core {
         let v = self.agent_mut(bay).ok_or("That agent is closed.")?;
         v.compare = None;
         let branch = v.worktree.as_ref().map(|w| w.branch.clone());
+        let (mission, session, finished) = (v.mission, v.session_id.clone(), v.status == Status::Idle);
+        if let Some(id) = mission {
+            self.missions.hand_over(id, bay, session, finished);
+        }
         self.dirty.sessions = true;
         self.focus(bay);
         if let Some(branch) = branch {

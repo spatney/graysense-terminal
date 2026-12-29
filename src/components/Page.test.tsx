@@ -48,6 +48,17 @@ describe('a page', () => {
     expect(document.activeElement).toBe(box);
   });
 
+  it('leaves the keyboard with what the page was opened at', async () => {
+    show('hidden');
+    messageBox();
+    render(<Page />);
+    await settle(async () => show('memory'));
+    const picked = screen.getByRole('button', { name: 'Search memories button' });
+    picked.focus();
+    await frames();
+    expect(document.activeElement).toBe(picked);
+  });
+
   it('leaves the keyboard alone when it is open as the window starts', async () => {
     show('memory');
     const box = messageBox();

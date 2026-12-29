@@ -688,7 +688,7 @@ pub(crate) mod tests {
         back.attachments.iter_mut().for_each(|a| a.local = None);
         assert_eq!(sent.clone().sanitized().unwrap(), back);
 
-        let mut long = Mission { id: 1, uid: "bbbbbbbb22222222".into(), title: format!("{}\n", "T".repeat(300)), notes: format!("{}\n\n\n\nend", "n ".repeat(6_000)), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, bay: None };
+        let mut long = Mission { id: 1, uid: "bbbbbbbb22222222".into(), title: format!("{}\n", "T".repeat(300)), notes: format!("{}\n\n\n\nend", "n ".repeat(6_000)), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
         let sent = MissionItem::from_mission(&long).unwrap();
         assert_eq!(sent.title.chars().count(), 200);
         assert!(sent.notes.chars().count() <= 8_000);
@@ -706,7 +706,7 @@ pub(crate) mod tests {
         let mut on_a_share = memory("bbbbbbbb22222222", Kind::Fact, "Deploys from the share");
         on_a_share.scope = Scope::Project("\\\\nas\\share\\app".into());
         let edited_to_look_secret = memory("cccccccc33333333", Kind::Fact, "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789");
-        let mission = |uid: &str, title: &str| Mission { id: 1, uid: uid.into(), title: title.into(), notes: String::new(), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, bay: None };
+        let mission = |uid: &str, title: &str| Mission { id: 1, uid: uid.into(), title: title.into(), notes: String::new(), dir: None, status: Status::Idea, created: 1_700_000_000, session_id: None, from_agent: false, source: None, private: false, finished: None, bay: None };
         let missions = [mission("dddddddd44444444", "Ship it"), mission("eeeeeeee55555555", "password=hunter2hunter2")];
         let memories = [fine, on_a_share, edited_to_look_secret];
         let (snapshot, withheld) = Snapshot::local_with_withheld(memories.iter(), &missions, Default::default(), &p);

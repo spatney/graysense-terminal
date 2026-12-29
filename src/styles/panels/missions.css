@@ -1,5 +1,5 @@
-/* Missions: an idea board. Capture ideas, then launch them, move them along the board, or drag one
-   onto a session. */
+/* Missions: an idea board. Capture ideas, read them, then launch them, move them along the board, or
+   drag one onto a session. */
 
 /* ------------------------------------------------------------------ capture */
 
@@ -245,25 +245,22 @@
 /* ------------------------------------------------------------------ cards */
 
 .msn-card {
+  --card: var(--elev);
   position: relative;
   padding: 13px 12px 10px 15px;
   border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--elev);
-  cursor: grab;
+  background: var(--card);
+  cursor: pointer;
   transition:
     border-color 0.12s ease,
     background 0.12s ease,
     opacity 0.12s ease;
 }
 
-.msn-card + .msn-card {
-  margin-top: 6px;
-}
-
 .msn-card:hover {
+  --card: var(--elev-2);
   border-color: var(--border);
-  background: var(--elev-2);
 }
 
 .msn-card:focus-visible {
@@ -275,23 +272,29 @@
   border-color: var(--border-strong);
 }
 
-/* The whole card drags; the grip only says so. */
-.msn-card .msn-grip {
-  position: absolute;
-  top: 50%;
-  left: 1px;
-  width: 11px;
-  margin-top: -6px;
-  font-size: var(--fs-4);
-  text-align: center;
-  color: var(--text-faint);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.12s ease;
+/* The one being read beside the board. */
+.msn-card.sel,
+.msn-card.sel:hover {
+  --card: color-mix(in srgb, var(--accent) 8%, var(--elev));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.msn-card:hover .msn-grip {
-  opacity: 0.8;
+/* Where a mission that's dragged would go: before this one, or after the last. */
+.msn-card.slot::before,
+.msn-end {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.msn-card.slot::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0 auto;
+}
+
+.msn-end {
+  margin-top: -6px;
 }
 
 .msn-title {
@@ -332,19 +335,35 @@
   -webkit-line-clamp: 2;
 }
 
+.msn-notes strong {
+  font-weight: 600;
+}
+
+.msn-notes code {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+
+.msn-card mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: inherit;
+}
+
 .msn-meta {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
   min-height: 22px;
-  margin-top: 10px;
+  margin-top: 9px;
 }
 
 .msn-tags {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -387,6 +406,8 @@ button.msn-chip:hover {
   flex: 0 3 auto;
   min-width: 16px;
   overflow: hidden;
+  /* Letters that go below the line aren't cut off. */
+  line-height: 1.5;
   text-overflow: ellipsis;
 }
 
@@ -401,6 +422,7 @@ button.msn-chip:hover {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  line-height: 1.5;
   text-overflow: ellipsis;
   color: var(--text-faint);
 }
@@ -413,44 +435,60 @@ button.msn-chip:hover {
   color: var(--warn);
 }
 
-.msn-badge {
-  flex: none;
-  height: 16px;
-  padding: 0 5px;
-  font-size: 9.5px;
+/* A mission that doesn't say where it starts. */
+.msn-chip.unset {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-faint);
 }
 
-/* Time and actions share one slot so hovering doesn't reflow the chips. */
-.msn-time {
+/* How far its checklist has got. */
+.msn-tasks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   flex: none;
-  min-width: 44px;
   color: var(--text-faint);
   font-size: var(--fs-3);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+}
+
+.msn-tasks .codicon {
+  font-size: 13px;
+}
+
+.msn-tasks.all {
+  color: var(--ok);
+}
+
+.msn-time {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--fs-3);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* Over the end of the line, so hovering moves nothing and the line has all the width. */
 .msn-actions {
-  display: none;
+  position: absolute;
+  right: 6px;
+  bottom: 8px;
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 1px;
-  flex: none;
-  width: 49px;
-  margin: -2px -5px -2px 0;
-}
-
-.msn-card:hover .msn-time,
-.msn-card:focus-within .msn-time,
-.msn-card.menu .msn-time {
-  display: none;
+  background: var(--card);
+  box-shadow: -8px 0 8px var(--card);
+  /* Not hidden: a menu that closes gives the keyboard back to them. */
+  opacity: 0;
+  pointer-events: none;
 }
 
 .msn-card:hover .msn-actions,
 .msn-card:focus-within .msn-actions,
 .msn-card.menu .msn-actions {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .msn-card.working {
@@ -458,7 +496,7 @@ button.msn-chip:hover {
 }
 
 .msn-card.review {
-  background: color-mix(in srgb, var(--ok) 6%, var(--elev));
+  --card: color-mix(in srgb, var(--ok) 6%, var(--elev));
 }
 
 .msn-card.review:hover,
@@ -466,8 +504,8 @@ button.msn-chip:hover {
   border-color: color-mix(in srgb, var(--ok) 48%, var(--border-strong));
 }
 
-.msn-card.done:not(:hover, :focus-within, .menu) {
-  background: transparent;
+.msn-card.done:not(:hover, :focus-within, .menu, .sel) {
+  --card: transparent;
   border-color: var(--border-soft);
 }
 
@@ -493,20 +531,223 @@ button.msn-chip:hover {
   }
 }
 
-/* Inline edit. */
-.msn-card.editing,
-.msn-card.editing:hover {
-  padding: 8px 8px 8px 10px;
-  border-color: var(--field-focus);
-  background: var(--elev);
-  cursor: default;
+/* ------------------------------------------------------------------ the mission being read */
+
+/* Beside the board. */
+.msn-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
-.msn-edit-title,
-.msn-edit-notes {
+.msn-main > .msn-board {
+  flex: 1;
+  min-width: 0;
+}
+
+.msn-read {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  /* 400px is what the board keeps (BOARD_KEEPS in MissionReader.tsx). */
+  max-width: calc(100% - 400px);
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  outline: none;
+}
+
+/* A narrow page: in place of the list, which stays as it was behind it. */
+.msn-read.alone {
+  flex: 1;
+  max-width: none;
+  border: 0;
+}
+
+.msn-all {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.msn-all[hidden] {
+  display: none;
+}
+
+.pg-missions:focus {
+  outline: none;
+}
+
+.msn-read-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  height: 48px;
+  padding: 0 12px 0 22px;
+}
+
+.msn-read-head > .grow {
+  flex: 1;
+}
+
+.msn-read-head .icon-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.msn-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-5);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.msn-status:hover {
+  background: var(--hover);
+}
+
+.msn-status .codicon {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.msn-place {
+  margin-left: var(--space-1);
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--fs-4);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.msn-read-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 30px 32px;
+}
+
+.msn-read-body > * {
+  max-width: 680px;
+}
+
+.msn-read-body > h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.msn-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin: 12px 0 20px;
+}
+
+.msn-facts > .msn-chip {
+  max-width: 100%;
+}
+
+.msn-origin {
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.msn-origin .link-btn {
+  font-weight: 500;
+  text-align: left;
+}
+
+.msn-read-body > .md {
+  font-size: var(--chat-text);
+  line-height: 1.6;
+}
+
+/* Checklists: boxes to tick in place of the bullets. */
+.msn-read-body .task-list-item {
+  margin-left: -1.5em;
+  list-style: none;
+}
+
+.msn-read-body .task-list-item input {
+  width: 15px;
+  height: 15px;
+  margin: 0 8px 0 1px;
+}
+
+.msn-read-none {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  font-size: var(--fs-6);
+  text-align: left;
+}
+
+.msn-read-none:hover {
+  color: var(--text-dim);
+}
+
+.msn-read-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+  padding: 12px 24px 14px 30px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Launch, and the other ways to start. */
+.msn-read-foot .split {
+  margin-right: calc(1px - var(--space-4));
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.msn-read-foot .split-more {
+  width: 28px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.msn-edit {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.msn-edit > textarea {
   display: block;
   width: 100%;
-  padding: 2px;
+  max-width: 740px;
+  padding: 8px 30px 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -515,49 +756,104 @@ button.msn-chip:hover {
   user-select: text;
 }
 
-.msn-edit-title:focus-visible,
-.msn-edit-notes:focus-visible {
-  outline: none;
-}
-
-.msn-edit-title {
-  min-height: 22px;
-  font-size: var(--fs-6);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.msn-edit-notes {
-  min-height: 40px;
-  margin-top: 4px;
-  color: var(--text-dim);
-  font-size: var(--fs-5);
-  line-height: 1.5;
-}
-
-.msn-edit-title::placeholder,
-.msn-edit-notes::placeholder {
+.msn-edit > textarea::placeholder {
   color: var(--text-faint);
   font-weight: 400;
 }
 
-.msn-edit-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-soft);
+.msn-edit > .msn-edit-title {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-heading);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.msn-edit > .msn-edit-notes {
+  flex: 1;
+  min-height: 120px;
+  padding-block: 14px 24px;
+  color: var(--text-dim);
+  font-size: var(--chat-text);
+  line-height: 1.6;
 }
 
 .msn-edit-hint {
-  flex: 1;
-  min-width: 0;
+  margin-left: auto;
   overflow: hidden;
   color: var(--text-faint);
-  font-size: var(--fs-2);
+  font-size: var(--fs-3);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+@container page (max-width: 560px) {
+  .msn-read-head {
+    padding: 0 8px;
+  }
+
+  .msn-read-body {
+    padding: 6px 18px 28px;
+  }
+
+  .msn-read-foot {
+    padding: 10px 18px 12px;
+  }
+
+  .msn-edit > textarea {
+    padding-inline: 18px;
+  }
+
+  .msn-edit-hint {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ search */
+
+.msn-find {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.msn-find .search-field {
+  flex: 1;
+  width: 230px;
+  min-width: 0;
+}
+
+.msn-find .search-field .input {
+  height: 32px;
+}
+
+.msn-filter {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  background: none;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.msn-filter .codicon-chevron-down {
+  font-size: 12px;
+}
+
+.msn-filter:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.msn-filter.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.msn-stack > .msn-find {
+  margin: 14px 0 2px;
 }
 
 /* ------------------------------------------------------------------ empty states */
@@ -596,6 +892,13 @@ button.msn-chip:hover {
 .msn-clear .codicon {
   font-size: 14px;
   color: var(--ok);
+}
+
+.msn-col-empty {
+  margin: 6px 4px;
+  color: var(--text-faint);
+  font-size: var(--fs-5);
+  line-height: 1.5;
 }
 
 /* ------------------------------------------------------------------ page */
@@ -675,10 +978,6 @@ button.msn-chip:hover {
 }
 
 /* Columns are narrower than the list: a card's chips wrap rather than cut off what they say. */
-.msn-col .msn-meta {
-  align-items: flex-end;
-}
-
 .msn-col .msn-tags {
   flex-wrap: wrap;
   overflow: visible;

@@ -71,12 +71,14 @@ export function looksLikeQuestion(query: string): boolean {
 }
 
 /** Ranges of `text` that match the query's words, for highlighting. */
-export function matchRanges(text: string, query: string): [number, number][] {
-  const q = terms(query);
-  if (!q.length) return [];
+export const matchRanges = (text: string, query: string) => rangesOf(text, terms(query));
+
+/** Where `text` has any of `words` (in lower case). */
+export function rangesOf(text: string, words: string[]): [number, number][] {
+  if (!words.length) return [];
   const lower = text.toLowerCase();
   const ranges: [number, number][] = [];
-  for (const t of q) {
+  for (const t of words) {
     let at = lower.indexOf(t);
     while (at >= 0) {
       ranges.push([at, at + t.length]);

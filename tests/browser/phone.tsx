@@ -11,9 +11,9 @@ import Desktop from '../../src/remote/app/Desktop';
 import type { SharedUi } from '../../src/remote/app/protocol';
 import { Connected } from '../../src/remote/Connected';
 import type { Client } from '../../src/remote/relay';
-import { going, NOW, prose, said, snapshot, subagent, user, writing } from './fixtures';
+import { going, mission, NOW, prose, said, snapshot, subagent, user, writing } from './fixtures';
 
-// Remote's two screens, connected: one chat, or (`#app`) all of Graysense.
+// Remote's two screens, connected: one chat, or (`#app`, or `#missions` at that page) all of Graysense.
 
 const disconnect = () => {};
 
@@ -29,6 +29,11 @@ const chat: ComponentProps<typeof Connected>['screen'] = {
 const helpers = [subagent('review-checkout', { description: 'Review how the checkout rounds totals' }), subagent('run-tests', { state: 'running', took: 0, since: NOW, step: 'Run', target: 'npm test' })];
 const { app, settings, bays, sessions, missions, memory, plugins, mcp, sync, update, transcripts } = snapshot({
   bays: [going(1, { status: writing })],
+  settings: location.hash === '#missions' ? { side_panel: 'missions' } : {},
+  missions: [
+    mission(1, { title: 'Round totals the same way in the cart and at checkout', dir: 'C:\\code\\shop', fromAgent: true, notes: '**Today:** `cart.ts` rounds each line and `checkout.ts` rounds the sum.\n\n- [x] Find every place that rounds\n- [ ] Round once, at the end' }),
+    mission(2, { title: 'Add a gift note' }),
+  ],
   transcripts: { 1: [user('Check the checkout'), ...helpers.map((x) => ({ type: 'subagent' as const, ...x })), said('Two agents are on it.')] },
 }) as Required<ReturnType<typeof snapshot>>;
 const mirrored: SharedUi = {
@@ -56,7 +61,7 @@ createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <main className="remote-page">
       <div className="remote-box">
-        {location.hash === '#app' ? <Shared /> : <Connected screen={chat} client={{ send: async () => null, close() {} }} disconnect={disconnect} />}
+        {location.hash ? <Shared /> : <Connected screen={chat} client={{ send: async () => null, close() {} }} disconnect={disconnect} />}
       </div>
     </main>
   </ThemeProvider>,

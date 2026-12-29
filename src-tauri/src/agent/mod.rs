@@ -536,6 +536,8 @@ pub struct AgentView {
     pub busy_since: Option<Since>,
     pub auto_approve: Arc<AtomicBool>,
     pub mission: Option<u64>,
+    /// The mission the next message starts: its brief is in the message box, to look over first.
+    pub mission_due: Option<u64>,
     pub sent_history: Vec<String>,
     pub canvases: Vec<crate::canvas::CanvasInstance>,
     pub apps: Vec<AppTab>,
@@ -856,6 +858,7 @@ impl AgentView {
             busy_since: None,
             auto_approve: Arc::new(AtomicBool::new(false)),
             mission: None,
+            mission_due: None,
             sent_history: Vec::new(),
             canvases: Vec::new(),
             apps: Vec::new(),

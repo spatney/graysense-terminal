@@ -141,6 +141,9 @@ enum SavedBay {
         /// A new session to get a worktree of its own, made from this repository folder.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree_from: Option<String>,
+        /// The mission its first message starts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mission_due: Option<u64>,
     },
     Shell {
         cwd: String,
@@ -597,7 +600,7 @@ impl Core {
         let mut owned = Vec::new();
         for b in bays {
             match b {
-                SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working, unread, worktree_from } => {
+                SavedBay::Agent { cwd, session_id, incognito, fresh, auto_approve, working, unread, worktree_from, mission_due } => {
                     // A session open already isn't opened twice.
                     if let Some(open) = session_id.as_deref().and_then(|id| self.bay_with_session(id)) {
                         opened.push(Some(open));
@@ -608,6 +611,8 @@ impl Core {
                     let bay = if fresh {
                         match worktree_from.map(PathBuf::from).filter(|d| d.is_dir()) {
                             Some(from) => self.fresh_worktree_session(from, incognito),
+                            // Each had a message of its own being written.
+                            None if carry_on => self.blank_session(incognito),
                             None => self.new_session(None, incognito),
                         }
                     } else if cwd.is_dir() {
@@ -621,6 +626,7 @@ impl Core {
                         if let Some(on) = auto_approve {
                             v.auto_approve.store(on, Ordering::Relaxed);
                         }
+                        v.mission_due = mission_due.filter(|_| carry_on);
                         if carry_on && resumes && (working || !unread.is_empty()) {
                             v.carry_on = Some(CarryOn { working, unread });
                         }
@@ -676,6 +682,7 @@ impl Core {
                         working,
                         unread,
                         worktree_from: v.worktree_from.as_ref().filter(|_| v.deferred).map(|d| d.display().to_string()),
+                        mission_due: v.mission_due,
                     }
                 }
                 BayKind::Shell(s) => SavedBay::Shell { cwd: s.cwd.display().to_string(), shell: s.shell.clone(), owner: s.owner.and_then(|o| order.iter().position(|&id| id == o)) },
@@ -886,12 +893,21 @@ impl Core {
         }
         // An empty new session is already open: go to it rather than adding another.
         let blank = self.bays.iter().find_map(|b| match &b.kind {
-            BayKind::Agent(v) if v.deferred && v.worktree_from.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.incognito == incognito => Some(b.id),
+            BayKind::Agent(v) if v.deferred && v.worktree_from.is_none() && v.items.is_empty() && v.attachments.is_empty() && v.mission_due.is_none() && v.incognito == incognito => Some(b.id),
             _ => None,
         });
         if let Some(id) = blank {
             self.focus(id);
             return id;
+        }
+        self.blank_session(incognito)
+    }
+
+    /// A new session without a message, whether or not there's an empty one open.
+    fn blank_session(&mut self, incognito: bool) -> BayId {
+        if !self.settings.session_folders {
+            let dir = self.settings.default_dir();
+            return self.new_agent(dir, None, None, None, incognito);
         }
         // Nothing to name it after yet: the folder and Copilot session start with the first message.
         let id = self.alloc_bay();
@@ -1125,7 +1141,16 @@ impl Core {
                 }
                 self.backend.send(Cmd::Close { bay: bay.id });
                 self.apps.retain(|a| a.bay != bay.id);
+                let on = v.mission.filter(|&id| v.compare.is_some() && self.missions.get(id).is_some_and(|m| m.bay == Some(bay.id)));
                 self.missions.on_bay_closed(bay.id);
+                // One of a comparison: its mission goes on with another of them.
+                let next = self.bays.iter().find_map(|b| match &b.kind {
+                    BayKind::Agent(x) if on.is_some() && x.compare == v.compare && x.mission == on => Some((b.id, x.session_id.clone(), x.status == Status::Idle)),
+                    _ => None,
+                });
+                if let (Some(id), Some((bay, session, finished))) = (on, next) {
+                    self.missions.hand_over(id, bay, session, finished);
+                }
             }
             BayKind::Shell(_) => self.terminals.kill(&terminal_id(bay.id)),
         }
@@ -1199,6 +1224,47 @@ impl Core {
         }
     }
 
+    /// The project a mission suggested in `bay` is for: the folder its agent names, or else the
+    /// session's own. One it names that isn't there leaves the mission without a folder, to be asked
+    /// for when it's launched: it isn't about the session's.
+    fn mission_folder(&self, bay: BayId, named: Option<String>) -> Option<PathBuf> {
+        if let Some(named) = named {
+            let dir = PathBuf::from(&named);
+            // Nobody approved this: just looking at a network path signs in to its server.
+            let there = crate::sync::is_local_path(&named) && dir.is_absolute() && crate::sight::at(&dir).is_dir;
+            return there.then(|| crate::worktree::detect(&dir).map_or(dir, |w| w.repo));
+        }
+        let v = self.agent(bay)?;
+        crate::missions::project_folder(&v.cwd, v.worktree.as_ref().map(|w| w.repo.as_path()), &self.settings.sessions_root(), dirs::home_dir().as_deref())
+    }
+
+    /// A session for a mission with its brief to put in the message box, to look over or change
+    /// before it's sent. The first message sent there is the mission's.
+    pub fn draft_mission(&mut self, id: u64) -> Result<(BayId, String), String> {
+        let m = self.missions.get(id).cloned().ok_or("That mission no longer exists.")?;
+        let bay = match m.dir.as_ref().map(PathBuf::from).filter(|p| p.is_dir()) {
+            Some(dir) => self.new_agent(dir, None, None, None, false),
+            // An empty one that's open can have another message being written in it.
+            None => self.blank_session(false),
+        };
+        if let Some(v) = self.agent_mut(bay) {
+            v.mission_due = Some(id);
+        }
+        Ok((bay, m.brief()))
+    }
+
+    /// The session in `bay` starts on the mission it was opened for, if it was for one.
+    fn start_due_mission(&mut self, bay: BayId) {
+        let Some(id) = self.agent_mut(bay).and_then(|v| v.mission_due.take()).filter(|&id| self.missions.get(id).is_some()) else { return };
+        self.missions.link(id, bay);
+        let Some(v) = self.agent_mut(bay) else { return };
+        v.mission = Some(id);
+        // One already running won't say again which session it is.
+        if let Some(session) = v.session_id.clone() {
+            self.missions.on_session(bay, &session);
+        }
+    }
+
     pub fn launch_mission(&mut self, id: u64) {
         let Some(m) = self.missions.get(id).cloned() else { return };
         let bay = match m.dir.as_ref().map(PathBuf::from).filter(|p| p.is_dir()) {
@@ -1225,6 +1291,7 @@ impl Core {
             }
             BayKind::Agent(v) if v.deferred => {
                 v.mission = Some(id);
+                v.mission_due = None;
                 self.start_deferred(bay, m.brief());
             }
             BayKind::Agent(v) => {
@@ -1233,6 +1300,7 @@ impl Core {
                 }
                 v.echo_user(&m.brief());
                 v.mission = Some(id);
+                v.mission_due = None;
                 v.learn_due = None;
                 self.backend.send(Cmd::Send { bay, text: m.brief(), files: Vec::new(), steer: false });
             }
@@ -1787,10 +1855,19 @@ impl Core {
                 };
                 self.app_replies.push(msg);
             }
-            Evt::AddMission { bay, title, notes } => {
-                self.missions.add(&title, &notes, true);
+            Evt::AddMission { bay, title, notes, folder } => {
+                let id = self.missions.add(&title, &notes, true);
+                let dir = self.mission_folder(bay, folder);
+                // An incognito session isn't kept, so there's nothing to go back to.
+                let source = self.agent(bay).filter(|v| !v.incognito).and_then(|v| Some(crate::missions::Source { session: v.session_id.clone()?, title: v.display_title() }));
+                let private = self.agent(bay).is_some_and(|v| v.incognito);
+                self.missions.set_dir(id, dir);
+                if let Some(m) = self.missions.get_mut(id) {
+                    m.source = source;
+                    m.private = private;
+                }
                 let who = self.agent(bay).map(|v| v.display_title()).unwrap_or_else(|| "An agent".into());
-                self.toast_with(Level::Info, format!("{who} added a mission: {title}"), Some(("Open missions".into(), json!({ "type": "setSide", "panel": "missions" }))));
+                self.toast_with(Level::Info, format!("{who} added a mission: {title}"), Some(("Read it".into(), json!({ "type": "revealMission", "id": id }))));
             }
             Evt::Notify { bay, title, message, level } => {
                 let lvl = match level.as_str() {
@@ -2638,6 +2715,9 @@ mod tests {
         let ws: Workspace = serde_json::from_str(r#"{ "bays": [{ "kind": "Shell", "cwd": "C:\\code" }], "focused": 0 }"#).unwrap();
         assert!(ws.split.is_empty());
         assert!(matches!(ws.bays.first(), Some(SavedBay::Shell { owner: None, .. })));
+        // Before a session could be opened for a mission it hasn't started on.
+        let ws: Workspace = serde_json::from_str(r#"{ "bays": [{ "kind": "Agent", "cwd": "C:\\code", "fresh": true }] }"#).unwrap();
+        assert!(matches!(ws.bays.first(), Some(SavedBay::Agent { fresh: true, mission_due: None, .. })));
         // And a file without them is what this version writes when there are none.
         assert!(!serde_json::to_string(&ws).unwrap().contains("split") && !serde_json::to_string(&ws).unwrap().contains("owner"));
     }
