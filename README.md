@@ -91,6 +91,7 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   others, and the one you keep takes the original's place.
 - **Find in a conversation** (Ctrl+F): matches reach turns that aren't on screen yet, opening the
   work log or step they're in. Enter and Shift+Enter step through them.
+- **Go through your own messages** with Alt+Up and Alt+Down, however much the agent did between them.
 - **Messages you haven't sent are kept** across restarts and updates, and come back when you
   reopen the session.
 - **Notifications**: while Graysense is in the background, Windows tells you when an agent
@@ -349,13 +350,15 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   glide into place when sessions open side by side, and new turns ease in. With Windows set to
   show fewer animations, everything appears in place.
 - Scroll up to pause following a reply. **New activity** appears when more arrives; click it or
-  scroll to the bottom to follow again. Inspecting a step keeps its work log open.
+  scroll to the bottom to follow again. Inspecting a step keeps its work log open. The log of a very
+  long turn shows its latest steps, and the earlier ones a few hundred at a time or all at once.
 - Drag the sidebar, Files panel or terminal divider to resize it. Double-click to reset, or use
   Tab to focus the divider, arrow keys to resize and Home to reset. Reopening Files in the same
   session remembers the folder, selected file and scroll position on that device.
 - **Settings > Appearance > System stats in the sidebar**: hover over the stats for the time
-  from input to the next frame, estimated refresh rate and missed frames, and unexpected
-  layout shifts where supported. These are local measurements, not the agent's response time.
+  from input to the next frame, how long updates take to reach the screen, estimated refresh rate
+  and missed frames, and unexpected layout shifts where supported. These are local measurements,
+  not the agent's response time.
 - For the keyboard and screen readers: every button has a name a screen reader can announce,
   menus opened from the keyboard start on their first item, and Tab goes through the window in the
   order you see it.
@@ -601,7 +604,10 @@ scripts/            release.ps1 (build, sign, package, publish), render-assets.p
 ```
 
 The core runs on its own thread: backend events in, batched UI updates out (only what changed;
-transcripts as per-item patches). The UI calls one `act` command with typed actions. Live
+transcripts as per-item patches). The window says when it has painted an update; until then the
+next one waits and gathers what changes, so a window that's slow never falls behind (`pace.rs`).
+What an update says about folders and files comes from `sight.rs`, which doesn't wait for a disk or
+a file server that's out of reach. The UI calls one `act` command with typed actions. Live
 agent updates refresh the open rows without sorting past sessions again. Full-app sharing
 keeps the same UI subscriptions and sends only the changed span of each updated section.
 
@@ -626,6 +632,9 @@ npm run typecheck
 cd src-tauri; cargo test    # core tests
 ```
 
+To time the page in a turn of 1,400 steps, run
+`$env:GRAYSENSE_PERF=1; npx vitest run --config vitest.browser.config.ts tests/browser/long.perf.test.ts`.
+
 `public/graysense.svg` is the source for the themed in-app mark and the desktop icon. After
 editing it, run `pwsh scripts\render-assets.ps1` from the repository root on Windows and commit
 the regenerated files in `assets`, `public` and `src-tauri/icons` together.
@@ -635,7 +644,8 @@ The Windows taskbar groups the installed app by its AppUserModelID. Velopack use
 `GRAYSENSE_CONFIG_DIR` points the app at another profile (settings, memory, workspace), handy for
 trying things without touching your own. `GRAYSENSE_LOG=debug` turns up logging
 (`%APPDATA%\Graysense\graysense.log`; the four runs before are `graysense.1.log` to `.4.log`).
-Panics and errors in the page go there too. `GRAYSENSE_SYNC_REMOTE` points sync at a folder of bare
+Panics and errors in the page go there too, and what the window had to show when it stopped
+responding (how much, not what it said). `GRAYSENSE_SYNC_REMOTE` points sync at a folder of bare
 repositories (`<owner>/<name>.git`) instead of github.com, to try sync (two profiles, one repository)
 without GitHub.
 

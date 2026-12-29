@@ -1,8 +1,9 @@
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { duration, human, plural } from '../../lib/format';
 import type { AgentDto, ItemDto, NoticeItem, StatusDto } from '../../lib/types';
 import { Icon } from '../Icon';
 import { CopyButton, Markdown, RunButton } from '../Markdown';
+import { Shimmer } from '../Shimmer';
 import { ReadingHistory } from './scroll';
 import { SubagentCard, subagentState } from './SubagentCard';
 import { type Part, stepRow, type ToolRow, type Work } from './turns';
@@ -65,15 +66,19 @@ export function Well({ title, text, cmd, lang }: { title?: string; text: string;
   );
 }
 
+/** It's still going: its row says for how long. */
+const atWork = (it: Part<ToolRow>['item']) => (it.type === 'tool' ? it.state === 'running' : it.type === 'subagent' && subagentState(it) === 'running');
+
 interface StepProps<T extends ToolRow> {
   part: Part<T>;
+  /** Only looked at while it's at work. */
   now: number;
   toolDetail: (tool: T) => ReactNode;
   onSubagent?: (id: string) => void;
   showThinking?: boolean;
 }
 
-function Step<T extends ToolRow>({ part, now, toolDetail, onSubagent, showThinking }: StepProps<T>) {
+function StepRow<T extends ToolRow>({ part, now, toolDetail, onSubagent, showThinking }: StepProps<T>) {
   const [userOpen, setOpen] = useState<boolean | null>(null);
   const found = useContext(FindReveal);
   const revealed = found?.i === part.i && found.detail;
@@ -153,7 +158,7 @@ function Step<T extends ToolRow>({ part, now, toolDetail, onSubagent, showThinki
     <div className={`step ${state} ${open ? 'open' : ''}`} data-find={part.i}>
       <button type="button" className="step-row" onClick={() => detail && setOpen(!open)} aria-expanded={detail ? open : undefined}>
         <span className="step-ico">{state === 'running' ? <span className="spinner sm" /> : <Icon name={state === 'failed' ? 'error' : icon} />}</span>
-        <span className="step-label">{label}</span>
+        {state === 'running' ? <Shimmer className="step-label" text={label} /> : <span className="step-label">{label}</span>}
         {target && !(showThinking && open && it.type === 'reasoning') && <span className={`step-target${prose ? ' prose' : ''}`}>{target}</span>}
         {stats}
         {meta && <span className="step-meta" data-tip={metaTip}>{meta}</span>}
@@ -163,6 +168,11 @@ function Step<T extends ToolRow>({ part, now, toolDetail, onSubagent, showThinki
     </div>
   );
 }
+
+/** A turn can take thousands of steps, and its log renders at every update and every second: only the steps that changed do. */
+const Step = memo(StepRow, (a, b) =>
+  a.part.item === b.part.item && a.part.t === b.part.t && a.part.i === b.part.i &&
+  a.now === b.now && a.toolDetail === b.toolDetail && a.onSubagent === b.onSubagent && a.showThinking === b.showThinking) as typeof StepRow;
 
 function kinds(steps: Part<ToolRow>[]): { icon: string; n: number; tip: string }[] {
   const count = (f: (it: Part<ToolRow>['item']) => boolean) => steps.filter((p) => f(p.item)).length;
@@ -216,13 +226,21 @@ interface WorkLogProps<T extends ToolRow> {
   startOpen?: boolean;
 }
 
+/** Steps a live log shows, and one you open (then as many more at a time). */
+const LIVE_STEPS = 8;
+const STEP_PAGE = 200;
+/** A live log followed to its end lets go of the steps kept for a reader once this many more have come, down to about a tall screen of them. */
+const MOVED_ON = 100;
+const KEPT = 80;
+
 export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDetail, onPrompt, onSubagent, showThinking, startOpen }: WorkLogProps<T>) {
   const now = useNow(turn.live);
   const [userOpen, setUserOpen] = useState<boolean | null>(startOpen && !turn.live ? true : null);
   const [autoOpen, setAutoOpen] = useState(turn.live);
-  const [first, setFirst] = useState<number | null>(null);
+  /** The first step kept in the log for a reader, and how many there were when they last did something in it. */
+  const [kept, setKept] = useState<{ from: number; at: number } | null>(null);
   const steps = turn.parts.filter((p) => p.t === 'step' || p.t === 'note' || p.t === 'prompt');
-  const start = turn.live || autoOpen ? Math.max(0, steps.length - 8) : 0;
+  const start = Math.max(0, steps.length - (turn.live || autoOpen ? LIVE_STEPS : STEP_PAGE));
   const body = useRef<HTMLDivElement>(null);
   const reading = useContext(ReadingHistory);
   const [hovered, setHovered] = useState(false);
@@ -242,7 +260,7 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
   // Don't fold a live log away under a reader, or drop the step they're inspecting from the window.
   const keepOpen = () => {
     setUserOpen(true);
-    setFirst((i) => i ?? start);
+    setKept((k) => ({ from: k?.from ?? start, at: steps.length }));
   };
   useEffect(() => {
     if (!reading || !turn.live || !body.current) return;
@@ -250,13 +268,20 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
     const pane = body.current.closest('.chat-scroll')?.getBoundingClientRect();
     if (pane && log.bottom > pane.top && log.top < pane.bottom) keepOpen();
   }, [reading, turn.live]);
-  const found = useContext(FindReveal);
-  const revealed = found != null && steps.some((p) => p.i === found.i);
+  // Back at the end of a turn that goes on for hours, the log would only ever grow.
+  const movedOn = turn.live && !reading && kept != null && steps.length - kept.at >= MOVED_ON;
   useEffect(() => {
-    if (!revealed) return;
+    if (movedOn) setKept((k) => k && { from: Math.max(k.from, steps.length - KEPT), at: steps.length });
+  }, [movedOn, steps.length]);
+  const found = useContext(FindReveal);
+  const foundAt = found == null ? -1 : steps.findIndex((p) => p.i === found.i);
+  const revealed = foundAt >= 0;
+  useEffect(() => {
+    if (foundAt < 0) return;
     setUserOpen(true);
-    setFirst(0);
-  }, [revealed]);
+    setKept((k) => ({ from: Math.min(k?.from ?? start, foundAt), at: steps.length }));
+    // Where it was found: not again as steps are added.
+  }, [foundAt]);
   if (!steps.length && (!turn.live || latestAnswer)) return null;
   const open = revealed || (userOpen ?? autoOpen);
   const tools = steps.map((p) => p.item).filter((it): it is T => it.type === 'tool');
@@ -277,14 +302,16 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
         ? `Worked for ${duration(endedAt - startedAt)}`
         : 'Worked';
   const n = steps.filter((p) => p.t === 'step').length;
-  const from = open && !revealed ? (first ?? start) : 0;
+  // (A turn taken back can come again shorter.)
+  const from = Math.min(kept?.from ?? start, revealed ? foundAt : Infinity, Math.max(0, steps.length - 1));
   // Subagents still at work stay in sight, however much was done since they were started.
   const shown = from > 0 ? steps.filter((p, i) => i >= from || (p.item.type === 'subagent' && subagentState(p.item) === 'running')) : steps;
+  const hidden = steps.length - shown.length;
   return (
     <div className={`worklog ${turn.live ? 'live' : ''} ${open ? 'open' : ''}`}>
       <button type="button" className="worklog-head" onClick={() => setUserOpen(!open)} aria-expanded={open}>
         {waiting ? <Icon name="debug-pause" className="worklog-wait" /> : turn.live ? <span className="spinner sm" /> : <Icon name="pass" />}
-        <span className={`worklog-title ${turn.live && !waiting ? 'shimmer' : ''}`}>{title}</span>
+        <span className="worklog-title">{title}</span>
         {turn.live && agent?.busySince && <span className="live-time">{duration(Math.max(0, now - agent.busySince))}</span>}
         {(n > 0 || turn.live) && <span className="worklog-count">{n > 0 ? plural(n, 'step') : null}</span>}
         {(turn.tokens > 0 || turn.live) && <span className="worklog-count" data-tip="Tokens its model calls used, in and out">{turn.tokens > 0 ? `${human(turn.tokens)} tokens` : null}</span>}
@@ -303,14 +330,21 @@ export function WorkLog<T extends ToolRow>({ turn, latestAnswer, agent, toolDeta
       {open && steps.length > 0 && (
         <div className="worklog-body" ref={body} onPointerDownCapture={keepOpen} onFocusCapture={keepOpen} onClickCapture={keepOpen}
           onMouseEnter={() => turn.live && setHovered(true)} onMouseLeave={() => setHovered(false)}>
-          {shown.length < steps.length && (
-            <button type="button" className="worklog-earlier" onClick={() => setFirst(0)}>
-              Show {plural(steps.length - shown.length, 'earlier step')}
-            </button>
+          {hidden > 0 && (
+            <div className="worklog-earlier">
+              <button type="button" onClick={() => setKept({ from: Math.max(0, from - STEP_PAGE), at: steps.length })}>
+                Show {plural(Math.min(hidden, STEP_PAGE), 'earlier step')}
+              </button>
+              {hidden > STEP_PAGE && (
+                <button type="button" onClick={() => setKept({ from: 0, at: steps.length })}>
+                  Show all {hidden.toLocaleString()}
+                </button>
+              )}
+            </div>
           )}
           {shown.map((p) => p.t === 'prompt' && onPrompt
             ? <WaitingStep key={p.i} part={p} onPrompt={onPrompt} />
-            : <Step key={p.i} part={p} now={now} toolDetail={toolDetail} onSubagent={onSubagent} showThinking={showThinking} />)}
+            : <Step key={p.i} part={p} now={atWork(p.item) ? now : 0} toolDetail={toolDetail} onSubagent={onSubagent} showThinking={showThinking} />)}
         </div>
       )}
     </div>

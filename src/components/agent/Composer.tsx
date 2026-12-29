@@ -412,6 +412,8 @@ export const Composer = memo(function Composer({ bay, autoFocus, fresh, folder }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
+    // Alt+Up and Alt+Down go through the conversation, not what's in the box.
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
     if (fileOpen && !e.shiftKey) {
       if (e.key === 'Escape') {
         e.preventDefault();

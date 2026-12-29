@@ -762,6 +762,11 @@ impl SentItems {
         self.pinned = true;
     }
 
+    /// The UI is done with what it asked for: the window is about the latest items again.
+    pub fn show_latest(&mut self) {
+        self.pinned = false;
+    }
+
     /// The UI has heard of it.
     pub fn started(&self) -> bool {
         self.started
@@ -1189,7 +1194,7 @@ pub fn agent_dto(v: &AgentView, queue_edits: bool) -> AgentDto {
         attachments: v
             .attachments
             .iter()
-            .map(|p| AttachmentDto { path: p.display().to_string(), name: crate::settings::dir_name(p), is_dir: p.is_dir() })
+            .map(|p| AttachmentDto { path: p.display().to_string(), name: crate::settings::dir_name(p), is_dir: crate::sight::at(p).is_dir })
             .collect(),
         auto_approve: v.auto_approve.load(Ordering::Relaxed),
         pending: v.pending_prompts(),
@@ -1443,7 +1448,7 @@ pub fn memory_dto(m: &Memory, now: i64, current_episode: bool) -> MemoryDto {
                 target: a.target.clone(),
                 stored: a.stored.clone(),
                 size: a.size,
-                exists: a.kind == crate::memory::AttachKind::Link || a.open_path().is_some(),
+                exists: a.kind == crate::memory::AttachKind::Link || a.there(),
             })
             .collect(),
         votes: m.votes,
@@ -1751,6 +1756,8 @@ pub struct StatsDto {
     pub flush_max_ms: f32,
     /// The longest the core's lock was held (ms): the UI's actions wait that long.
     pub lock_max_ms: f32,
+    /// The longest the window took to paint an update (ms): the next waits for it.
+    pub paint_max_ms: f32,
 }
 
 /// One message to the UI: the domains that changed, transcript patches, and new toasts.
@@ -1942,6 +1949,12 @@ mod tests {
         assert!(p.items.iter().all(|(i, _)| *i < 700));
         fold(&mut ui, &p);
         assert!(ui.iter().all(|v| !v.is_null()));
+        // Done finding: the earlier items go again, without sending any.
+        sent.show_latest();
+        let p = sent.patch(1, &items, false).unwrap();
+        assert_eq!((p.from, p.items.len()), (702, 0));
+        fold(&mut ui, &p);
+        assert_eq!(ui.iter().filter(|v| !v.is_null()).count(), 300);
         // A UI starting over gets the latest turns again.
         let p = sent.patch(1, &items, true).unwrap();
         assert_eq!(p.from, 702);

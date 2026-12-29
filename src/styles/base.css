@@ -648,22 +648,44 @@ button.badge:hover {
   animation: none;
 }
 
-/* A live label: a light sweep runs across the text. */
+/* A live label: a light sweep runs across the text (see `Shimmer`). Only transforms move, so the
+   page isn't painted again while it does. */
 .shimmer {
-  background: linear-gradient(90deg, var(--text-dim) 0%, var(--text-dim) 40%, var(--text) 50%, var(--text-dim) 60%, var(--text-dim) 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 2.2s linear infinite;
+  position: relative;
+  color: var(--text-dim);
 }
 
-@keyframes shimmer {
+.shimmer-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent 20%, #000 50%, transparent 80%);
+  animation: sweep 2.2s linear infinite;
+}
+
+.shimmer-light::before {
+  content: attr(data-text);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: sweep 2.2s linear infinite reverse;
+}
+
+@keyframes sweep {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: -150% 0;
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-light {
+    display: none;
   }
 }
 

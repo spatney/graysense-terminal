@@ -6,6 +6,7 @@ import { useFileDrag } from '../lib/drop';
 import { ago, agoLong, baseName, dateGroup, shortPath } from '../lib/format';
 import { focusComposer, openOverlay, useUi } from '../lib/store';
 import type { BayDto, BayId, PastSessionDto } from '../lib/types';
+import { Shimmer } from './Shimmer';
 import { copyText, Icon, type MenuItem, showMenu } from './ui';
 
 /** Refetch when the window comes back (sessions started in the Copilot CLI appear), at most this often. */
@@ -292,7 +293,7 @@ function openMeta(b: BayDto): ReactNode {
   if (!st || b.agent?.deferred) return null;
   if (st.attention) return <span className="sb-meta warn">{st.label}</span>;
   if (st.kind === 'error') return <span className="sb-meta error">Error</span>;
-  if (st.busy) return <span className="sb-meta shimmer">{st.label}</span>;
+  if (st.busy) return <Shimmer className="sb-meta" text={st.label} />;
   return null;
 }
 

@@ -6,6 +6,7 @@ import { type MemoryTab, setMemoryTab, toast, useUi } from '../../lib/store';
 import type { MemoryDto, MemoryKind, MemoryStateDto, Settings } from '../../lib/types';
 import { appRect } from '../../remote/viewport';
 import { PageHead, PageTabs, usePageNarrow } from '../PageHead';
+import { Shimmer } from '../Shimmer';
 import { Icon, type MenuItem, Seg, Toggle, copyText, showMenu, useAutosize } from '../ui';
 import { NotesView } from './NotesView';
 
@@ -872,7 +873,7 @@ function StatusLine({ mem, learnOn, now, onTurnOn }: { mem: MemoryStateDto; lear
     return (
       <div className="mem-status" role="status">
         <Icon name="sparkle" className="mem-status-live" />
-        <span className="shimmer ellipsis">Learning from {plural(mem.learning, 'conversation')}…</span>
+        <Shimmer className="ellipsis" text={`Learning from ${plural(mem.learning, 'conversation')}…`} />
       </div>
     );
   }
@@ -880,7 +881,7 @@ function StatusLine({ mem, learnOn, now, onTurnOn }: { mem: MemoryStateDto; lear
     return (
       <div className="mem-status" role="status">
         <Icon name="wand" className="mem-status-live" />
-        <span className="shimmer ellipsis">Tidying up: merging memories that say the same thing…</span>
+        <Shimmer className="ellipsis" text="Tidying up: merging memories that say the same thing…" />
       </div>
     );
   }

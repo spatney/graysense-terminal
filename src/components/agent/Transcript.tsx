@@ -1,6 +1,6 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, captureNote, openSessionFile, revealMemory } from '../../lib/api';
+import { act, captureNote, openSessionFile, revealMemory, tryAct } from '../../lib/api';
 import { agoLong, baseName, plural } from '../../lib/format';
 import { langOf } from '../../lib/highlight';
 import { isImagePath } from '../../lib/images';
@@ -8,7 +8,7 @@ import { chipName, quoteFor } from '../../lib/lines';
 import { reducedMotion, useSmoothText } from '../../lib/motion';
 import { setDraft, fillDraft, focusComposer, openOverlay, openSubagent, revealPrompt, type Sending, setDock, useUi } from '../../lib/store';
 import type { BayDto, CanvasDto, FileEdit, HandoffDto, ItemDto, MemoryItem, NoticeItem, QueuedMessage, RecallItem, ToolDto, UserItem } from '../../lib/types';
-import { appPoint } from '../../remote/viewport';
+import { appPoint, appRect } from '../../remote/viewport';
 import { ImageThumb } from '../ImageThumb';
 import { CodeBlock, Markdown } from '../Markdown';
 import { Icon, copyText, showMenu } from '../ui';
@@ -16,7 +16,7 @@ import { InBay } from './bay';
 import { filesChanged, missingFrom, shownPath } from './diff';
 import { DiffView } from './DiffView';
 import { FilesChanged } from './FilesChanged';
-import { findHits, matcher, paint, rangesIn, reveal } from './find';
+import { findHits, matcher, PageMatches, paint, rangesIn, reveal } from './find';
 import { ReadingHistory, useChatScroll } from './scroll';
 import { type AgentTurn, group } from './turns';
 import { type Activity, FindReveal, Notice, Well, WorkLog } from './WorkLog';
@@ -304,11 +304,14 @@ export const AgentTurnView = memo(function AgentTurnView({ bayId, turn, agent, s
           ),
     [turn, cwd],
   );
+  // The same ones each time, so steps that didn't change don't render again.
+  const toolDetail = useCallback((tool: ToolDto) => <ToolDetail tool={tool} cwd={cwd} />, [cwd]);
+  const onPrompt = useCallback((i: number) => revealPrompt(bayId, i), [bayId]);
+  const onSubagent = useCallback((id: string) => openSubagent(bayId, id), [bayId]);
   // Prompts waiting for you show above the message box (PromptDock); the work log marks where they came.
   return (
     <div className={`turn${last ? ' turn--last' : ''}${turn.live ? ' turn--live' : ''}${fresh ? ' turn--new' : ''}`}>
-      <WorkLog turn={turn} latestAnswer={!!answer && (turn.live || last)} agent={agent} toolDetail={(tool) => <ToolDetail tool={tool} cwd={cwd} />} onPrompt={(i) => revealPrompt(bayId, i)}
-        onSubagent={(id) => openSubagent(bayId, id)} startOpen={startOpen && !answer} />
+      <WorkLog turn={turn} latestAnswer={!!answer && (turn.live || last)} agent={agent} toolDetail={toolDetail} onPrompt={onPrompt} onSubagent={onSubagent} startOpen={startOpen && !answer} />
       {answer && (
         <div className="answer" data-find={answer.i}>
           <Answer text={answer.item.text} done={answer.item.done} />
@@ -571,6 +574,8 @@ function HandoffCard({ bayId, handoff }: { bayId: number; handoff: HandoffDto })
 const PAGE = 60;
 /** How many earlier items to ask the core for at a time. */
 const EARLIER = 300;
+/** Where going through your messages puts one: this far below the top (px). */
+const MESSAGE_TOP = 16;
 
 /** More items than this arriving at once is the conversation being read in, not a new turn. */
 const BURST = 20;
@@ -683,6 +688,7 @@ export function Transcript({ bay, items, visible, sending }: { bay: BayDto; item
   const [nudge, setNudge] = useState(0);
   const findBox = useRef<HTMLInputElement>(null);
   const shownAt = useRef('');
+  const matches = useRef<PageMatches>(null);
   const cwd = bay.cwd || null;
   const hits = useMemo(() => (find ? findHits(blocks, find, cwd) : []), [blocks, find, cwd]);
   const at = hits.length ? (cur < 0 ? hits.length - 1 : Math.min(cur, hits.length - 1)) : -1;
@@ -716,9 +722,24 @@ export function Transcript({ bay, items, visible, sending }: { bay: BayDto; item
 
   // Finding needs the whole conversation.
   const finding = find != null;
+  const widened = useRef(false);
+  const showFrom = useCallback((from: number) => {
+    widened.current = true;
+    void act({ type: 'transcriptWindow', bay: bay.id, from });
+  }, [bay.id]);
   useEffect(() => {
-    if (finding && from > 0) void act({ type: 'transcriptWindow', bay: bay.id, from: 0 });
-  }, [finding, from, bay.id]);
+    if (finding && from > 0) showFrom(0);
+  }, [finding, from, showFrom]);
+  // Back at the latest, the earlier messages shown to read or find in go again. All of a long
+  // conversation would otherwise stay on the page, slowing it down for as long as the session is open.
+  useEffect(() => {
+    if (away || finding) return;
+    setLimit(PAGE);
+    if (!widened.current) return;
+    widened.current = false;
+    // An older host (Remote) goes on sending them.
+    void tryAct({ type: 'transcriptWindow', bay: bay.id, from: null }).catch(() => {});
+  }, [away, finding, bay.id]);
 
   useEffect(() => {
     const re = find == null ? null : matcher(find);
@@ -726,38 +747,58 @@ export function Transcript({ bay, items, visible, sending }: { bay: BayDto; item
     const sc = scroller.current;
     if (!re || !el || !sc || !visible) {
       paint(bay.id, null);
+      matches.current?.stop();
       if (!re) shownAt.current = '';
       return;
     }
-    const frame = requestAnimationFrame(() => {
-      // The conversation, and the prompts waiting above the message box.
-      const root = el.closest('.chat') ?? el;
-      const all = Array.from(root.querySelectorAll('[data-find]')).flatMap((n) => rangesIn(n, re));
-      let now: Range | null = null;
-      if (hit) {
-        const host = root.querySelector(`[data-find="${hit.i}"]`);
-        const scope = host && hit.part !== 'text' ? host.querySelector(hit.part === 'row' ? '.step-row' : '.step-detail') : host;
-        const mine = scope ? rangesIn(scope, re) : [];
-        now = mine[Math.min(hit.n, mine.length - 1)] ?? null;
-        const key = `${find}\n${hit.i}\n${hit.part}\n${hit.n}`;
-        if (host && shownAt.current !== key) {
-          shownAt.current = key;
-          if (sc.contains(host)) {
-            pause();
-            reveal(now ?? host, sc);
-          } else {
-            // A waiting prompt, above the message box: bring the match into view within it (down a long diff, say).
-            const dock = host.closest<HTMLElement>('.prompt-dock');
-            if (dock) reveal(now ?? host, dock);
-          }
-        }
-      }
+    // The conversation, and the prompts waiting above the message box.
+    const root = el.closest('.chat') ?? el;
+    const page = (matches.current ??= new PageMatches());
+    let took = 0;
+    let timer = 0;
+    const draw = () => {
+      const began = performance.now();
+      const all = page.in(root, re);
+      const host = hit && root.querySelector(`[data-find="${hit.i}"]`);
+      const scope = host && hit.part !== 'text' ? host.querySelector(hit.part === 'row' ? '.step-row' : '.step-detail') : host;
+      const mine = scope ? rangesIn(scope, re) : [];
+      const now = hit ? (mine[Math.min(hit.n, mine.length - 1)] ?? null) : null;
       paint(bay.id, all, now);
+      took = performance.now() - began;
+      return { host, now };
+    };
+    // An answer being written replaces its text at every step, which empties the ranges in it.
+    page.onChange = () => {
+      window.clearTimeout(timer);
+      if (took < 3) draw();
+      else timer = window.setTimeout(draw, 200);
+    };
+    const frame = requestAnimationFrame(() => {
+      const { host, now } = draw();
+      if (!hit || !host) return;
+      const key = `${find}\n${hit.i}\n${hit.part}\n${hit.n}`;
+      if (shownAt.current === key) return;
+      shownAt.current = key;
+      if (sc.contains(host)) {
+        pause();
+        reveal(now ?? host, sc);
+      } else {
+        // A waiting prompt, above the message box: bring the match into view within it (down a long diff, say).
+        const dock = host.closest<HTMLElement>('.prompt-dock');
+        if (dock) reveal(now ?? host, dock);
+      }
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      page.onChange = null;
+    };
   }, [find, hits, hit, lim, visible, nudge, bay.id, pause]);
 
-  useEffect(() => () => paint(bay.id, null), [bay.id]);
+  useEffect(() => () => {
+    paint(bay.id, null);
+    matches.current?.stop();
+  }, [bay.id]);
 
   const go = (step: number) => {
     if (!hits.length) return;
@@ -780,6 +821,48 @@ export function Transcript({ bay, items, visible, sending }: { bay: BayDto; item
   }, [bay.id, latest]);
 
   const shown = blocks.length > lim ? blocks.slice(blocks.length - lim) : blocks;
+  const earlier = shown.length < blocks.length || from > 0;
+  const showEarlier = () => {
+    // Past what's here, the core sends the turns before it.
+    if (shown.length >= blocks.length) showFrom(Math.max(0, from - EARLIER));
+    setLimit(lim + PAGE);
+  };
+  // A turn can be thousands of steps long: Alt+Up and Alt+Down go through what you asked.
+  const goingUp = useRef(false);
+  const goThrough = (by: 1 | -1) => {
+    goingUp.current = false;
+    const sc = scroller.current;
+    if (!sc || !feed.current) return;
+    const edge = appRect(sc).top + MESSAGE_TOP;
+    const tops = Array.from(feed.current.querySelectorAll('.turn--user .user-bubble[data-find]'), (el) => appRect(el).top - edge);
+    const to = by < 0 ? tops.findLast((y) => y < -4) : tops.find((y) => y > 4);
+    if (to != null) {
+      pause();
+      sc.scrollTop += to;
+    } else if (by > 0) latest();
+    else if (earlier) {
+      // Its message comes with the turns before these.
+      goingUp.current = true;
+      pause();
+      showEarlier();
+    } else {
+      pause();
+      sc.scrollTop = 0;
+    }
+  };
+  const goThroughNow = useRef(goThrough);
+  goThroughNow.current = goThrough;
+  useEffect(() => {
+    if (goingUp.current) goThroughNow.current(-1);
+  }, [shown.length, from]);
+  useEffect(() => {
+    const go = (e: Event) => {
+      const { bay: which, by } = (e as CustomEvent<{ bay: number; by: 1 | -1 }>).detail;
+      if (which === bay.id) goThroughNow.current(by);
+    };
+    window.addEventListener('gs-chat-message', go);
+    return () => window.removeEventListener('gs-chat-message', go);
+  }, [bay.id]);
   const title = bay.title;
   // The last answer can be retried: the message before it is rewound to and sent again.
   const lastBlock = blocks[blocks.length - 1];
@@ -829,16 +912,8 @@ export function Transcript({ bay, items, visible, sending }: { bay: BayDto; item
       <div className="chat-pane">
         <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
           <div className="chat-feed" ref={feed}>
-            {(shown.length < blocks.length || from > 0) && (
-              <button
-                type="button"
-                className="btn ghost sm chat-earlier"
-                onClick={() => {
-                  // Past what's here, the core sends the turns before it.
-                  if (shown.length >= blocks.length) void act({ type: 'transcriptWindow', bay: bay.id, from: Math.max(0, from - EARLIER) });
-                  setLimit(lim + PAGE);
-                }}
-              >
+            {earlier && (
+              <button type="button" className="btn ghost sm chat-earlier" onClick={showEarlier}>
                 Show earlier messages
               </button>
             )}

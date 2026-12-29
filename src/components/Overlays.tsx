@@ -19,6 +19,7 @@ import { AgentsOverview } from './AgentsOverview';
 import { Icon, Kbd, Modal, copyText } from './ui';
 import { CopySetupDialog, WorktreeDialog } from './lazy';
 import { stopsText } from '../lib/closing';
+import { goThroughMessages } from '../lib/nav';
 import { disconnectRemote, native, web } from '../lib/platform';
 
 // Keep the mode check at the import site so Vite omits the host-only chunk.
@@ -938,7 +939,11 @@ function useCommands(): Command[] {
         ...(lastAnswer(s.transcripts[focused.id]) ? [{ id: 'copy-answer', label: 'Copy the last answer', icon: 'copy', group: here, run: () => void copyText(lastAnswer(useUi.getState().transcripts[focused.id]) ?? '') }] : []),
         ...(agent.sessionId && !agent.deferred ? [{ id: 'fork', label: 'Fork this conversation', icon: 'repo-forked', group: here, run: () => void act({ type: 'fork', bay: focused.id }) }] : []),
         ...(s.transcripts[focused.id]?.length
-          ? [{ id: 'find', label: 'Find in conversation', icon: 'search', group: here, keys: ['Ctrl', 'F'], run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }))) }]
+          ? [
+              { id: 'find', label: 'Find in conversation', icon: 'search', group: here, keys: ['Ctrl', 'F'], run: () => setTimeout(() => window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }))) },
+              { id: 'message-up', label: 'Go to your previous message', icon: 'arrow-up', group: here, keys: ['Alt', '↑'], run: () => setTimeout(() => goThroughMessages(focused.id, -1)) },
+              { id: 'message-down', label: 'Go to your next message', icon: 'arrow-down', group: here, keys: ['Alt', '↓'], run: () => setTimeout(() => goThroughMessages(focused.id, 1)) },
+            ]
           : []),
         { id: 'learn', label: 'Learn from this conversation now', icon: 'lightbulb-sparkle', group: here, run: () => void act({ type: 'learnNow', bay: focused.id }) },
         { id: 'clear', label: 'Clear transcript', icon: 'clear-all', group: here, run: () => void act({ type: 'clearTranscript', bay: focused.id }) },
@@ -1048,6 +1053,7 @@ const SHEET: [string, [string[], string][]][] = [
       [['/'], 'Commands'],
       [['Shift', 'Tab'], 'Next mode (Ask, Plan, Autopilot)'],
       [['Ctrl', 'F'], 'Find in the conversation'],
+      [['Alt', '↑', '/', '↓'], 'Go through your messages'],
     ],
   ],
   [

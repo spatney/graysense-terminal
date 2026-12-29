@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ItemDto, Settings } from '../../src/lib/types';
-import { booting, going, idle, NOW, prose, said, session, subagent, terminal, user, writing } from './fixtures';
+import { booting, going, idle, NOW, prose, said, session, step, subagent, terminal, user, writing } from './fixtures';
 import { type Graysense, open } from './graysense';
 
 const SCALES = [1, 1.25, 1.5];
@@ -183,6 +183,98 @@ describe('subagents', () => {
     await g.page.getByRole('button', { name: 'All subagents' }).click();
     await g.page.getByRole('button', { name: 'Hide panel' }).click();
     await g.page.getByText('Two agents are on it.').waitFor();
+  });
+});
+
+describe('a session that has gone on for hours', () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => step(i));
+  /** The message of yours nearest the top of the view, and how far down it is. */
+  const nearest = (g: Graysense) => g.page.evaluate(() => {
+    const { top } = document.querySelector('.chat-scroll')!.getBoundingClientRect();
+    const all = [...document.querySelectorAll('.user-bubble')].map((el) => ({ text: el.textContent, y: Math.round(el.getBoundingClientRect().top - top) }));
+    return all.sort((a, b) => Math.abs(a.y) - Math.abs(b.y))[0];
+  });
+
+  it('shows all of a turn of a thousand steps, and nothing moves as you scroll through it', async () => {
+    const g = await open({ bays: [going(1)], transcripts: { 1: [user('Rewrite the shop'), ...steps(1200)] } });
+    await g.page.locator('.worklog-head').click();
+    await expect.poll(() => g.page.locator('.worklog-body > :not(.worklog-earlier)').count()).toBe(200);
+    await g.page.getByRole('button', { name: 'Show all 1,000' }).click();
+    await expect.poll(() => g.page.locator('.worklog-body > *').count()).toBe(1200);
+    await g.still();
+    const tall = () => g.page.evaluate(() => document.querySelector('.chat-scroll')!.scrollHeight);
+    const before = await tall();
+    await g.page.evaluate(async () => {
+      const el = document.querySelector('.chat-scroll')!;
+      for (let y = el.scrollHeight; y > 0; y -= 2000) {
+        el.scrollTop = y;
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+    });
+    // Rows out of sight aren't laid out: they have to be as tall as they turn out to be.
+    expect(Math.abs(await tall() - before)).toBeLessThanOrEqual(2);
+  });
+
+  it.each([{ on: 'a PC', path: '/', width: 1280 }, { on: 'a phone', path: PHONE, width: 360 }, { on: 'a phone sharing all of Graysense', path: `${PHONE}#app`, width: 360 }])('counts a step out of sight as tall as it is on $on', async ({ path, width }) => {
+    const g = await open({ width, height: 700, path, bays: [going(1)], transcripts: { 1: [user('Go'), said('Done.')] } });
+    await g.page.locator('.chat-feed').waitFor();
+    const [row, counted] = await g.page.evaluate(() => {
+      document.querySelector('.chat-feed')!.insertAdjacentHTML('beforeend', '<div class="turn"><div class="worklog"><div class="worklog-body"><div class="step ok"><button class="step-row"><span class="step-label">Read</span></button></div></div></div></div>');
+      const step = [...document.querySelectorAll('.worklog-body > .step.ok')].at(-1)!;
+      return [step.getBoundingClientRect().height, Number.parseFloat(getComputedStyle(step).containIntrinsicBlockSize.replace('auto ', ''))];
+    });
+    expect(counted).toBe(row);
+  });
+
+  it('goes through your messages with Alt+Up and Alt+Down, those not on the page yet too', async () => {
+    const turns = Array.from({ length: 50 }, (_, n) => [user(`Question ${n + 1}`), said(prose(8))]).flat();
+    const g = await open({ bays: [going(1)], transcripts: { 1: turns } });
+    await g.still();
+    await g.page.locator('.composer textarea').click();
+    await g.page.keyboard.press('Alt+ArrowUp');
+    await g.still();
+    const { text, y } = await nearest(g);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(y).toBeLessThan(40);
+    const n = Number(text!.slice('Question '.length));
+    expect(n).toBeGreaterThanOrEqual(49);
+    // Only the latest 60 turns are on the page at first: 30 of your messages.
+    for (let i = 0; i < 30; i++) {
+      await g.page.keyboard.press('Alt+ArrowUp');
+      await expect.poll(async () => (await nearest(g)).text).toBe(`Question ${n - i - 1}`);
+    }
+    await g.page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => (await nearest(g)).text).toBe(`Question ${n - 29}`);
+    // Past the last, the end of the conversation is followed again, and the page lets go of what it loaded.
+    const jump = g.page.locator('.jump-latest');
+    for (let i = 0; i < 31 && await jump.count(); i++) {
+      await g.page.keyboard.press('Alt+ArrowDown');
+      await g.still();
+    }
+    expect(await jump.count()).toBe(0);
+    expect(await below(g)).toBeLessThanOrEqual(2);
+    await expect.poll(() => g.page.locator('.chat-feed > .turn').count()).toBe(60);
+  });
+
+  it('keeps what you find lit, in the answer being written too', async () => {
+    const g = await open({ bays: [going(1, { status: writing, busySince: NOW })], transcripts: { 1: [user('About the parser'), ...steps(30), user('Go on'), said('Now ', false)] } });
+    await g.page.getByRole('button', { name: 'Find in conversation' }).click();
+    await g.page.getByRole('textbox', { name: 'Find in conversation' }).fill('offsets');
+    const lit = () => g.page.evaluate(() => [...CSS.highlights.get('gs-find') ?? []].filter((r) => r.toString() === 'offsets' && (r as Range).startContainer.parentElement!.closest('.answer')).length);
+    for (let n = 1; n <= 20; n++) await g.send({ transcripts: [{ ...patch(1, 33, []), appends: [{ i: 32, field: 'text', text: 'it keeps the offsets. ' }] }] });
+    await expect.poll(lit).toBe(20);
+  });
+
+  it('leaves the page alone while the agent works: what moves is moved by the compositor', async () => {
+    const running = { ...step(2), state: 'running', elapsed: null, result: null } as ItemDto;
+    const helper: ItemDto = { type: 'subagent', ...subagent('map-routes', { state: 'running', took: 0, since: NOW }) };
+    const g = await open({ bays: [going(1, { status: writing, busySince: NOW })], transcripts: { 1: [user('Go'), helper, running, said('On it', false)] } });
+    await g.still();
+    const moved = await g.page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity)
+      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))).filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)));
+    expect(moved.length).toBeGreaterThan(0);
+    // Anything else (a background, a colour) is painted again at every frame, for hours.
+    expect([...new Set(moved)].sort()).toEqual(['opacity', 'transform']);
   });
 });
 

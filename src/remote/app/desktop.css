@@ -181,7 +181,10 @@
     opacity: 1;
   }
 
-  .web-desktop .step-row,
+  .web-desktop {
+    --step-h: 38px;
+  }
+
   .web-desktop .worklog-head,
   .web-desktop .remote-keys .btn {
     min-height: 38px;

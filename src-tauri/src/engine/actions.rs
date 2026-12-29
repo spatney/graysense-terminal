@@ -45,8 +45,9 @@ pub enum Action {
     ShellTitle { bay: BayId, title: String },
     /// The folder a terminal's shell is in now (from shell integration).
     ShellCwd { bay: BayId, dir: String },
-    /// Send a transcript from item `from` on (earlier messages, or all of them to find in).
-    TranscriptWindow { bay: BayId, from: usize },
+    /// Send a transcript from item `from` on (earlier messages, or all of them to find in), or
+    /// (left out) go back to its latest items.
+    TranscriptWindow { bay: BayId, #[serde(default)] from: Option<usize> },
     // agents
     /// `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it.
     Send { bay: BayId, text: String, #[serde(default)] queue: bool },
@@ -379,7 +380,11 @@ impl Core {
                 ok
             }
             Action::TranscriptWindow { bay, from } => {
-                self.sent.items.entry(bay).or_default().show_from(from);
+                let sent = self.sent.items.entry(bay).or_default();
+                match from {
+                    Some(from) => sent.show_from(from),
+                    None => sent.show_latest(),
+                }
                 ok
             }
             Action::CloseBay { bay, worktree } => {

@@ -14,6 +14,7 @@ import { folderSubmenu } from './folders';
 import { ProjectCopies } from './lazy';
 import { PanelResize } from './PanelResize';
 import { SessionList } from './SessionList';
+import { Shimmer } from './Shimmer';
 import { BrandMark, Icon, type MenuItem, showMenu } from './ui';
 
 export const SIDEBAR_MIN = 200;
@@ -140,7 +141,7 @@ function SidebarFull() {
   const waiting = useWaiting();
   const end = (id: PageId) => {
     if (id === 'missions' && badges.missions > 0) return <span className="count">{badges.missions}</span>;
-    if (id === 'memory' && badges.learning) return <span className="shimmer">Learning…</span>;
+    if (id === 'memory' && badges.learning) return <Shimmer text="Learning…" />;
     if (id === 'memory' && badges.review > 0) return <span className="count">{badges.review}</span>;
     return null;
   };

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { captureIdea, toggleSidebar, zoomBy } from '../components/Overlays';
 import { captureNote, changeSettings, closeBay, closePage, goTo, maximizeBay, newSession, newShell, setLayout, setSide, toggleDrawer, togglePage } from './api';
 import { pageOf, topBays } from './bays';
+import { goThroughMessages } from './nav';
 import { openOverlay, useUi } from './store';
 import { goToWaiting } from './waiting';
 import type { LayoutId } from './types';
@@ -36,6 +37,8 @@ export function useShortcuts() {
       if (ctrl && !e.shiftKey && !e.altKey && k === 'k' && !inTerminal) openOverlay({ kind: 'search' });
       else if (ctrl && !e.shiftKey && !e.altKey && k === 'f' && !inTerminal && !page && focused?.kind === 'agent' && s.transcripts[focused.id]?.length && !target?.closest?.('.sidebar'))
         window.dispatchEvent(new CustomEvent('gs-chat-find', { detail: focused.id }));
+      else if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && (k === 'arrowup' || k === 'arrowdown') && !inTerminal && !page && focused?.kind === 'agent' && !target?.closest?.('select'))
+        goThroughMessages(focused.id, k === 'arrowup' ? -1 : 1);
       else if (ctrl && !e.shiftKey && !e.altKey && k === 'j' && !page && focused?.kind === 'agent') void toggleDrawer(focused.id);
       else if (ctrl && e.shiftKey && k === 'p') openOverlay({ kind: 'palette' });
       else if (ctrl && !e.shiftKey && (k === '/' || e.code === 'Slash')) openOverlay({ kind: 'shortcuts' });

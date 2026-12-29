@@ -1,4 +1,4 @@
-import type { AgentDto, AppDto, BayDto, ItemDto, ModelDto, Settings, StatusDto, SubagentDto, UiUpdate } from '../../src/lib/types';
+import type { AgentDto, AppDto, BayDto, ItemDto, ModelDto, Settings, StatusDto, SubagentDto, ToolDto, UiUpdate } from '../../src/lib/types';
 
 // What the core would tell the page.
 
@@ -57,6 +57,29 @@ const sentence = 'The parser reads each line once, keeps the offsets it needs an
 const paragraph = (n: number) => `Paragraph ${n}. ${sentence.repeat(1 + (n % 3)).trim()}`;
 /** `n` paragraphs of different lengths. */
 export const prose = (n: number, from = 1) => Array.from({ length: n }, (_, i) => paragraph(from + i)).join('\n\n');
+
+const lines = (n: number, i: number) => Array.from({ length: n }, (_, k) => `src/module-${i}/file-${k}.ts:${k + 1}: the parser reads each line once and keeps its offset`).join('\n');
+const tool = (i: number, over: Partial<ToolDto>): ItemDto => ({
+  type: 'tool', name: 'powershell', label: `Run command ${i}`, verb: 'Run command', target: 'npm test', family: 'shell', state: 'ok', progress: null, output: '', result: null, error: null,
+  files: [], elapsed: 2, started: NOW + i * 1000, mcpServer: null, hasApp: false, args: {}, diff: null, ...over,
+});
+/** The `i`th thing an agent does in a long turn: commands, reads, edits, thoughts and what it says between them. */
+export function step(i: number): ItemDto {
+  switch (i % 7) {
+    case 0: return { type: 'reasoning', text: `Checking stage ${i}.\n\n${prose(2, i)}`, done: true };
+    case 1: return { type: 'assistant', text: `Stage ${i}: **looking** at \`module-${i}\`.`, done: true };
+    case 2: case 3: return tool(i, { args: { command: `npm test -- module-${i}` }, result: lines(60, i) });
+    case 4: case 5: return tool(i, { name: 'view', label: `Read file ${i}`, target: `file-${i}.ts`, family: 'read', args: { path: `C:\\code\\shop\\src\\file-${i}.ts` }, result: lines(40, i) });
+    default: {
+      const path = `C:/code/shop/src/file-${i % 40}.ts`;
+      const body = Array.from({ length: 12 }, (_, k) => `-const before${k} = ${k};\n+const after${k} = ${i + k};`).join('\n');
+      return tool(i, {
+        name: 'edit', label: `Edit file ${i}`, target: `file-${i % 40}.ts`, family: 'edit', args: { path }, files: [{ path, kind: 'edit' }],
+        diff: { text: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -${1 + i},12 +${1 + i},12 @@\n${body}`, truncated: false, added: 12, removed: 12 },
+      });
+    }
+  }
+}
 
 export interface State {
   bays?: BayDto[];

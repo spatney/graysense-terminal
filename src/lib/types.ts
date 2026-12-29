@@ -802,6 +802,8 @@ export interface StatsDto {
   flushMaxMs: number;
   /** The longest the core's lock was held (ms): actions wait that long. */
   lockMaxMs: number;
+  /** The longest the window took to paint an update (ms). An older host (Remote) doesn't say. */
+  paintMaxMs?: number;
 }
 
 export interface LogLineDto {
@@ -992,7 +994,8 @@ export type Action =
   | { type: 'shellTitle'; bay: BayId; title: string }
   /** The folder a terminal's shell is in now (shell integration). */
   | { type: 'shellCwd'; bay: BayId; dir: string }
-  | { type: 'transcriptWindow'; bay: BayId; from: number }
+  /** rom: null goes back to the latest items. */
+  | { type: 'transcriptWindow'; bay: BayId; from: number | null }
   /** `queue`: if the agent is mid-turn, wait for the turn to end instead of steering it. */
   | { type: 'send'; bay: BayId; text: string; queue?: boolean }
   | { type: 'remoteNewSession'; folder: BayId | null }

@@ -6,6 +6,7 @@ import { focusComposer, useUi } from '../lib/store';
 import { used } from '../lib/tips';
 import type { BayDto, Level } from '../lib/types';
 import { goToRequest } from '../lib/waiting';
+import { Shimmer } from './Shimmer';
 import { Icon, Modal, Seg } from './ui';
 
 type Filter = 'all' | 'needs' | 'working' | 'idle';
@@ -156,7 +157,7 @@ export function AgentsOverview({ onClose }: { onClose: () => void }) {
                       <Icon name={a.worktree && !a.worktree.pending ? 'git-branch' : 'folder'} /> {where}
                     </span>
                   </span>
-                  <span className={`agents-step ellipsis${a.status.busy && !a.status.attention ? ' shimmer' : ''}`}>{step}</span>
+                  {a.status.busy && !a.status.attention ? <Shimmer className="agents-step ellipsis" text={step} /> : <span className="agents-step ellipsis">{step}</span>}
                   {facts.length > 0 && <span className="agents-facts">{facts.join(' · ')}</span>}
                 </span>
               </button>

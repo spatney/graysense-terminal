@@ -5,6 +5,7 @@ import { showSyncSettings } from '../../lib/nav';
 import { needsReview } from '../../lib/notes';
 import { openOverlay, useUi } from '../../lib/store';
 import type { Action, SyncCounts, SyncDto, SyncPending, SyncReport } from '../../lib/types';
+import { Shimmer } from '../Shimmer';
 import { Icon, Seg, Toggle } from '../ui';
 
 type Mode = 'create' | 'existing';
@@ -94,7 +95,7 @@ function Busy({ phase }: { phase: SyncDto['phase'] }) {
   return (
     <div className="syn-busy" role="status">
       <span className="spinner sm" />
-      <span className="shimmer ellipsis">{PHASE[phase]}</span>
+      <Shimmer className="ellipsis" text={PHASE[phase]} />
     </div>
   );
 }

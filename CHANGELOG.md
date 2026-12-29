@@ -3,6 +3,27 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.20.0 — 2026-12-28
+
+- **Long sessions stay responsive.** In a turn that had gone on for hours, Graysense could fall
+  further and further behind until it seemed to hang, most of all with **Find in conversation**
+  open or after you scrolled up in the steps. Updates now wait until the window has shown the
+  last one, so they don't pile up in front of your clicks and typing.
+- **Lighter while agents work.** Following a long reply, keeping **Find in conversation** open and
+  the labels that move while an agent works all take much less processor time.
+- **Go through your messages.** Press Alt+Up and Alt+Down in a chat to step through what you
+  asked, however much the agent did in between.
+- **Long work logs open at their latest steps.** A turn with more than 200 steps shows the most
+  recent ones, and the earlier ones a few hundred at a time or all at once. Earlier messages you
+  loaded are put away again once you're back at the latest.
+- **Matches stay highlighted** in a reply that's still being written.
+- **Folders out of reach don't hold things up.** A folder on a network drive that's offline, or a
+  file you attached from one, no longer keeps the rest of Graysense waiting while Windows looks
+  for it.
+- **Easier to find out what went wrong.** If the window stops responding, the log says how much it
+  had to show, never what was said. **System stats** also shows how long updates take to reach
+  the screen.
+
 ## 0.19.1 — 2026-12-27
 
 - **Remote access lets go when you're done.** When you stop sharing or disconnect from another

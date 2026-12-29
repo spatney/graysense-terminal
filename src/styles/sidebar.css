@@ -489,7 +489,7 @@
 }
 
 .sb-meta.shimmer {
-  color: transparent;
+  color: var(--text-dim);
 }
 
 /* Which model a copy in a comparison is. */

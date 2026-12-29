@@ -925,7 +925,11 @@ body:has(.web-desktop) #root {
     max-width: 92%;
   }
 
-  .remote-main :is(.step-row, .worklog-head, .worklog-earlier, .codeblock-head, .well-head) {
+  .remote-main .worklog {
+    --step-h: 40px;
+  }
+
+  .remote-main :is(.worklog-head, .worklog-earlier > button, .codeblock-head, .well-head) {
     min-height: 40px;
   }
 

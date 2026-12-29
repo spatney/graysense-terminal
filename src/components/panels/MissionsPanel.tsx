@@ -7,6 +7,7 @@ import { toast, useUi } from '../../lib/store';
 import type { BayDto, BayId, MissionDto, MissionStatus } from '../../lib/types';
 import { appPoint } from '../../remote/viewport';
 import { PageHead, usePageNarrow } from '../PageHead';
+import { Shimmer } from '../Shimmer';
 import { Icon, type MenuItem, showMenu, useAutosize } from '../ui';
 
 const LABELS: Record<MissionStatus, string> = { idea: 'Ideas', active: 'In progress', review: 'Ready for review', done: 'Done' };
@@ -285,7 +286,7 @@ function BayChip({ bay, mission }: { bay: BayDto; mission: string }) {
     <button type="button" className="msn-chip msn-bay" data-tip={`Go to ${bay.title}`} onClick={() => goToBay(bay.id)}>
       <span className={`dot ${dotClass(bay)}`} />
       {named && <span className="msn-chip-label">{bay.title}</span>}
-      {s && <span className={`msn-chip-status${s.busy ? ' shimmer' : ''}${s.attention ? ' attention' : ''}`}>{s.label}</span>}
+      {s && (s.busy ? <Shimmer className="msn-chip-status" text={s.label} /> : <span className={`msn-chip-status${s.attention ? ' attention' : ''}`}>{s.label}</span>)}
     </button>
   );
 }

@@ -5,6 +5,7 @@ import { stopsText } from './closing';
 import { inFolder, plural, shortPath } from './format';
 import { chipName, type Lines, withLines } from './lines';
 import { movingAsync } from './motion';
+import { tellPainted } from './pace';
 import { applied } from './perf';
 import type { Action, AppDto, AtStake, BayDto, BayId, CopyDetails, DirEntry, LayoutId, ManagedCopy, ModeId, PanelId, SearchHit, SessionFile, Settings, UiUpdate, WorktreeReview, WorktreeSetup } from './types';
 
@@ -32,7 +33,11 @@ export async function connect() {
     if (!synced) early.push(e.payload);
     else if (e.payload.seq > useUi.getState().seq) {
       const t = performance.now();
-      applyUpdate(e.payload);
+      try {
+        applyUpdate(e.payload);
+      } finally {
+        tellPainted(e.payload.seq);
+      }
       applied(performance.now() - t);
     }
   });
@@ -40,6 +45,7 @@ export async function connect() {
   applyUpdate(snap);
   for (const u of early) if (u.seq > snap.seq) applyUpdate(u);
   synced = true;
+  tellPainted(useUi.getState().seq);
 }
 
 export const search = (query: string, limit = 40) => invoke<SearchHit[]>('search', { query, limit });

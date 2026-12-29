@@ -26,4 +26,22 @@ describe('smooth streaming', () => {
     rerender({ text: `${more}. Done.`, on: false });
     expect(result.current).toBe(`${more}. Done.`);
   });
+
+  it('shows no more often on a 240 Hz display: the text is read again each time', () => {
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(() => run(performance.now()), 4));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    const { result, rerender } = renderHook(({ text }) => useSmoothText(text, true), { initialProps: { text: '' } });
+    const seen = new Set<string>();
+    for (let n = 1; n <= 25; n++) {
+      rerender({ text: 'word '.repeat(n * 30) });
+      for (let i = 0; i < 10; i++) {
+        act(() => vi.advanceTimersByTime(4));
+        seen.add(result.current);
+      }
+    }
+    vi.unstubAllGlobals();
+    // In a second: about 60 times, not 240.
+    expect(seen.size).toBeGreaterThan(40);
+    expect(seen.size).toBeLessThan(90);
+  });
 });

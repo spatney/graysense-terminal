@@ -7,6 +7,7 @@ pub mod dto;
 mod fork;
 mod learn;
 mod overlap;
+pub mod pace;
 mod panes;
 pub mod perf;
 mod rewind;
@@ -393,6 +394,8 @@ pub struct Core {
     pub window_focused: Arc<AtomicBool>,
     /// The window can be seen (not minimized or covered): while it can't, updates come less often.
     pub window_visible: Arc<AtomicBool>,
+    /// How the window keeps up with its updates (it says so without taking the core's lock).
+    pub pace: Arc<pace::Pace>,
     /// How many sessions' agents haven't finished, for closing the window to ask about.
     pub unfinished: Arc<AtomicUsize>,
     /// The runtime lets queued messages be taken back or sent at once.
@@ -451,6 +454,8 @@ const HIDDEN_FLUSH_GAP: Duration = Duration::from_millis(250);
 const TICK: Duration = Duration::from_millis(100);
 /// How often the performance HUD's numbers go to the window (only while it shows them).
 const STATS_EVERY: Duration = Duration::from_secs(2);
+/// How long a flood of events can hold the core's lock at a time: the window's actions wait for it.
+const EVENTS_AT_ONCE: Duration = Duration::from_millis(15);
 
 impl Core {
     pub fn new(rt: Arc<tokio::runtime::Runtime>, startup: Startup, terminals: Terminals, courier: Courier) -> (Self, Receiver<Evt>) {
@@ -502,6 +507,7 @@ impl Core {
             quit: false,
             window_focused: Arc::new(AtomicBool::new(true)),
             window_visible: Arc::new(AtomicBool::new(true)),
+            pace: Default::default(),
             unfinished: Default::default(),
             queue_edits: false,
             setup: None,
@@ -1377,6 +1383,13 @@ impl Core {
         self.toast_with(Level::Warn, "Graysense didn't close properly last time. Your sessions are back where they were.", Some(("Show log".into(), json!({ "type": "revealPath", "path": log }))));
     }
 
+    /// The window stopped painting: only the log can tell afterwards what it had to show.
+    fn log_stall(&self, stalled: Duration) {
+        let sessions = self.bays.iter().filter_map(|b| if let BayKind::Agent(v) = &b.kind { Some(v) } else { None });
+        let (open, busy, items) = sessions.fold((0, 0, 0), |(open, busy, items), v| (open + 1, busy + usize::from(v.status.is_busy()), items + v.items.len()));
+        tracing::warn!(seconds = stalled.as_secs(), update = self.seq, open, busy, items, visible = self.window_visible.load(Ordering::Relaxed), "the window hasn't painted the last update");
+    }
+
     /// Sessions whose agent hasn't finished (its subagents, or it waits for the user): closing
     /// Graysense interrupts them, and they carry on when it's back.
     fn count_unfinished(&self) -> usize {
@@ -1938,6 +1951,10 @@ impl Core {
             self.toast_with(Level::Info, format!("Graysense {v} is ready. Restart to update, or it installs when you close Graysense."), Some(("Restart".into(), json!({ "type": "updateRestart", "confirmed": false }))));
         }
         let mut changed = self.sent.update.as_ref() != Some(&self.updater.status());
+        // A drive or a server that took its time: the default folder and notes' files may be there after all.
+        if crate::sight::news() {
+            self.dirty.memory = true;
+        }
         changed |= self.poll_search_index();
         if self.mcp_refresh_at.is_some_and(|t| Instant::now() >= t) {
             self.mcp_refresh_at = None;
@@ -2222,6 +2239,7 @@ impl Core {
             ui_bytes: r.bytes,
             flush_max_ms: r.flush_max.as_secs_f32() * 1000.0,
             lock_max_ms: r.lock_max.as_secs_f32() * 1000.0,
+            paint_max_ms: self.pace.take_longest().as_secs_f32() * 1000.0,
         }
     }
 
@@ -2366,6 +2384,10 @@ impl Core {
         if !u.is_empty() {
             self.seq += 1;
             u.seq = self.seq;
+            // Until its page is up, nobody says they're painted.
+            if self.ui_connected {
+                self.pace.sent(self.seq);
+            }
             if self.settings.perf_hud {
                 self.meter.flushed(perf::json_size(&u), started.elapsed());
             }
@@ -2401,6 +2423,7 @@ impl Core {
             fills: Vec::new(),
         };
         self.ui_connected = true;
+        self.pace.restart(self.seq);
         (pending, u)
     }
 }
@@ -2483,8 +2506,9 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
         let mut last_flush = Instant::now();
         let mut pending = true;
         let mut gap = FLUSH_GAP;
+        let pace = core.lock().pace.clone();
         loop {
-            let wait = if pending { gap.saturating_sub(last_flush.elapsed()) } else { TICK.saturating_sub(last_tick.elapsed()) };
+            let wait = if pending { gap.saturating_sub(last_flush.elapsed()).max(pace.wait()) } else { TICK.saturating_sub(last_tick.elapsed()) };
             let first = match rx.recv_timeout(wait.max(Duration::from_millis(1))) {
                 Ok(e) => Some(e),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -2495,7 +2519,9 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
             gap = if c.window_visible.load(Ordering::Relaxed) { FLUSH_GAP } else { HIDDEN_FLUSH_GAP };
             if let Some(e) = first {
                 c.survive(|c| c.handle_event(e));
-                while let Ok(e) = rx.try_recv() {
+                while held.elapsed() < EVENTS_AT_ONCE
+                    && let Ok(e) = rx.try_recv()
+                {
                     c.survive(|c| c.handle_event(e));
                 }
                 pending = true;
@@ -2504,10 +2530,13 @@ pub fn run_loop(core: Arc<Mutex<Core>>, rx: Receiver<Evt>) {
                 pending |= c.survive(Core::tick);
                 last_tick = Instant::now();
             }
-            if pending && last_flush.elapsed() >= gap {
+            if pending && last_flush.elapsed() >= gap && pace.wait().is_zero() {
                 last_flush = Instant::now();
                 c.survive(|c| drop(c.send_out()));
                 pending = c.sent.has_more();
+            }
+            if let Some(stalled) = pace.take_stall() {
+                c.log_stall(stalled);
             }
             perf::held(held);
         }

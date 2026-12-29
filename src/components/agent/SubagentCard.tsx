@@ -3,6 +3,7 @@ import { duration, modelLabel, plural } from '../../lib/format';
 import { useUi } from '../../lib/store';
 import type { SubagentDto, SubagentState } from '../../lib/types';
 import { Icon } from '../Icon';
+import { Shimmer } from '../Shimmer';
 
 /** How a subagent is doing. Hosts up to 0.16 say it another way (Remote). */
 export function subagentState(x: SubagentDto): SubagentState {
@@ -67,7 +68,7 @@ export const SubagentCard = memo(function SubagentCard({ x, now, from, onOpen }:
       </span>
       <span className="sub-text">
         <span className="sub-line">
-          <span className="step-label">{x.name}</span>
+          {state === 'running' && !x.asking ? <Shimmer className="step-label" text={x.name} /> : <span className="step-label">{x.name}</span>}
           {x.description && <span className="step-target prose">{x.description}</span>}
         </span>
         <Now x={x} from={from} />

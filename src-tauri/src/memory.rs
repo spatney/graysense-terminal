@@ -280,6 +280,11 @@ impl Attachment {
         self.stored.as_deref().map(PathBuf::from).filter(|p| p.exists()).or_else(|| Some(PathBuf::from(&self.target)).filter(|p| p.exists()))
     }
 
+    /// Whether [`Self::open_path`] has one, as far as can be told without waiting.
+    pub fn there(&self) -> bool {
+        self.stored.as_deref().into_iter().chain([self.target.as_str()]).any(|p| crate::sight::at(Path::new(p)).exists)
+    }
+
     /// The file to give an agent without asking (it can read it from then on): Graysense's own copy,
     /// or the original when the user attached it on this PC. An original that another PC's data
     /// names is never trusted: whoever can write to the repository could name any file here.

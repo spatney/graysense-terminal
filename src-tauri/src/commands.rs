@@ -14,6 +14,7 @@ use tauri::State;
 use crate::agent::BayId;
 use crate::engine::actions::Action;
 use crate::engine::dto::{UiUpdate, utf16_ranges};
+use crate::engine::pace::Pace;
 use crate::engine::{Core, ShellCommand, perf, terminal_id};
 use crate::terminal::{Launch, Shell, TerminalEvent, TerminalInfo, TerminalShell, Terminals, shells};
 
@@ -49,6 +50,12 @@ pub fn act(core: State<'_, CoreState>, action: Action) -> Result<Value, String> 
     };
     out.wait();
     result
+}
+
+/// The page has painted update `seq`: the next can come.
+#[tauri::command]
+pub fn painted(pace: State<'_, Arc<Pace>>, seq: u64) {
+    pace.painted(seq);
 }
 
 #[derive(Serialize)]

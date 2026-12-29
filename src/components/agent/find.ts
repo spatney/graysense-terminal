@@ -72,12 +72,13 @@ const MARKUP = /[*_`[\]<>&\\|#~!]|^\s*(?:[-+=]|\d+[.)])/m;
 const PARSE = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 const plainCache = new Map<string, string>();
 
-/** Markdown as it reads on the page: no markup, and links show their text, not where they go. */
-export function plain(md: string): string {
+/** Markdown as it reads on the page: no markup, and links show their text, not where they go. (`done`: it won't be longer next time.) */
+export function plain(md: string, done = true): string {
   if (!MARKUP.test(md)) return md;
   let out = plainCache.get(md);
   if (out == null) {
     out = textOf(fromMarkdown(md, PARSE) as MdNode);
+    if (!done) return out;
     if (plainCache.size >= 2000) plainCache.clear();
     plainCache.set(md, out);
   }
@@ -123,7 +124,7 @@ function stepDetail(it: ItemDto, cwd: string | null): string {
     case 'tool':
       return toolDetail(it, cwd);
     case 'reasoning':
-      return plain(it.text);
+      return plain(it.text, it.done);
     case 'plan':
       return plain(it.plan ?? it.summary);
     default:
@@ -168,33 +169,56 @@ function promptText(it: ItemDto, cwd: string | null): string {
   }
 }
 
+type Counts = WeakMap<ItemDto, Partial<Record<FindPart, number>>>;
+/** How many matches each item has, for the last few searches. An item never changes (another takes
+ *  its place), so as an agent works only what's new is searched, not megabytes of output each time. */
+const searches = new Map<string, Counts>();
+
+function countsFor(query: string, cwd: string | null): Counts {
+  const key = `${cwd}\n${query}`;
+  const counts: Counts = searches.get(key) ?? new WeakMap();
+  searches.delete(key);
+  searches.set(key, counts);
+  if (searches.size > 4) searches.delete(searches.keys().next().value!);
+  return counts;
+}
+
 /** Every match in the conversation, top to bottom as it shows: in a turn, the work log, then
  *  what's waiting for you, the answer, notices and what was remembered. */
 export function findHits(blocks: Block[], query: string, cwd: string | null = null): Hit[] {
   const re = matcher(query);
   const hits: Hit[] = [];
   if (!re) return hits;
-  const add = (block: number, i: number, part: FindPart, text: string) => {
-    for (let n = 0, c = text ? count(text, re) : 0; n < c; n++) hits.push({ block, i, part, n });
+  const counts = countsFor(query, cwd);
+  const add = (block: number, i: number, item: ItemDto, part: FindPart, text: () => string) => {
+    let known = counts.get(item);
+    if (!known) counts.set(item, (known = {}));
+    const c = (known[part] ??= count(text(), re));
+    for (let n = 0; n < c; n++) hits.push({ block, i, part, n });
   };
   blocks.forEach((b, bi) => {
     if (b.kind === 'user') {
-      add(bi, b.i, 'text', b.item.text);
+      add(bi, b.i, b.item, 'text', () => b.item.text);
       return;
     }
     for (const p of b.parts) {
-      if (p.t === 'note' && p.item.type === 'assistant') add(bi, p.i, 'text', plain(p.item.text));
+      const it = p.item;
+      if (p.t === 'note' && it.type === 'assistant') add(bi, p.i, it, 'text', () => plain(it.text, it.done));
       else if (p.t === 'step') {
-        const { label, target } = stepRow(p.item);
-        add(bi, p.i, 'row', [label, target].filter(Boolean).join('\n'));
-        add(bi, p.i, 'detail', stepDetail(p.item, cwd));
+        add(bi, p.i, it, 'row', () => {
+          const { label, target } = stepRow(it);
+          return [label, target].filter(Boolean).join('\n');
+        });
+        add(bi, p.i, it, 'detail', () => stepDetail(it, cwd));
       }
     }
-    for (const p of b.parts) if (p.t === 'prompt') add(bi, p.i, 'text', promptText(p.item, cwd));
-    if (b.answer) add(bi, b.answer.i, 'text', plain(b.answer.item.text));
+    for (const p of b.parts) if (p.t === 'prompt') add(bi, p.i, p.item, 'text', () => promptText(p.item, cwd));
+    const answer = b.answer?.item;
+    if (answer) add(bi, b.answer!.i, answer, 'text', () => plain(answer.text, answer.done));
     for (const p of b.parts) {
-      if (p.t === 'notice' && p.item.type === 'notice') add(bi, p.i, 'text', p.item.text);
-      else if (p.t === 'memory' && p.item.type === 'memory') add(bi, p.i, 'text', `${p.item.learned ? 'Learned' : 'Remembered'} ${p.item.text}`);
+      const it = p.item;
+      if (p.t === 'notice' && it.type === 'notice') add(bi, p.i, it, 'text', () => it.text);
+      else if (p.t === 'memory' && it.type === 'memory') add(bi, p.i, it, 'text', () => `${it.learned ? 'Learned' : 'Remembered'} ${it.text}`);
     }
   });
   return hits;
@@ -243,6 +267,52 @@ export function rangesIn(root: Node, re: RegExp): Range[] {
   return out;
 }
 
+/** The matches on a page that changes as an agent works: what's searched again is what changed. */
+export class PageMatches {
+  /** What each element marked `data-find` has, until something in it changes. */
+  private found = new WeakMap<Element, Range[]>();
+  private query = '';
+  private root: Element | null = null;
+  /** Told that some have to be looked for again, before what changed is painted. */
+  onChange: (() => void) | null = null;
+  private changes = new MutationObserver((records) => {
+    if (this.forget(records)) this.onChange?.();
+  });
+
+  /** Every match under `root`, in order. */
+  in(root: Element, re: RegExp): Range[] {
+    if (root !== this.root || re.source !== this.query) {
+      this.stop();
+      this.root = root;
+      this.query = re.source;
+      this.changes.observe(root, { childList: true, characterData: true, subtree: true });
+    }
+    this.forget(this.changes.takeRecords());
+    const all: Range[] = [];
+    for (const host of root.querySelectorAll('[data-find]')) {
+      let ranges = this.found.get(host);
+      if (!ranges) this.found.set(host, (ranges = rangesIn(host, re)));
+      for (const r of ranges) all.push(r);
+    }
+    return all;
+  }
+
+  stop() {
+    this.changes.disconnect();
+    this.found = new WeakMap();
+    this.root = null;
+  }
+
+  private forget(records: MutationRecord[]): boolean {
+    let any = false;
+    for (const { target } of records) {
+      const host = (target instanceof Element ? target : target.parentElement)?.closest('[data-find]');
+      if (host) any = this.found.delete(host) || any;
+    }
+    return any;
+  }
+}
+
 /** Bring a match into view: inside a long output or diff, then in the conversation. */
 export function reveal(what: Range | Element, scroller: HTMLElement) {
   const from = what instanceof Range ? what.startContainer.parentElement : what.parentElement;
@@ -260,13 +330,22 @@ export function reveal(what: Range | Element, scroller: HTMLElement) {
 
 const painted = new Map<number, { all: Range[]; now: Range | null }>();
 
+/** Two ranges cover the same text. */
+const sameRange = (a: Range | null, b: Range | null) =>
+  a === b || (!!a && !!b && a.startContainer === b.startContainer && a.startOffset === b.startOffset && a.endContainer === b.endContainer && a.endOffset === b.endOffset);
+
 /** Paint a bay's matches, and the one it's on (none clears them). */
 export function paint(bay: number, all: Range[] | null, now: Range | null = null) {
+  const before = painted.get(bay);
+  // Painting them again repaints the page.
+  if (before && all && sameRange(before.now, now) && before.all.length === all.length && before.all.every((r, i) => r === all[i])) return;
   if (all) painted.set(bay, { all, now });
   else if (!painted.delete(bay)) return;
   if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return;
   const every = [...painted.values()];
-  CSS.highlights.set('gs-find', new Highlight(...every.flatMap((p) => p.all)));
+  const matches = new Highlight();
+  for (const p of every) for (const r of p.all) matches.add(r);
+  CSS.highlights.set('gs-find', matches);
   const current = new Highlight(...every.flatMap((p) => (p.now ? [p.now] : [])));
   current.priority = 1;
   CSS.highlights.set('gs-find-now', current);

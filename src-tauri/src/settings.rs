@@ -265,7 +265,7 @@ impl Settings {
         self.recent_dirs
             .iter()
             .map(PathBuf::from)
-            .find(|p| p.is_dir())
+            .find(|p| crate::sight::at(p).is_dir)
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("."))
     }

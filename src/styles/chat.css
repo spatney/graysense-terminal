@@ -1141,8 +1141,13 @@ button.memory-chip:hover {
 }
 
 .worklog-earlier {
-  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin: 0 0 2px 26px;
+}
+
+.worklog-earlier > button {
   padding: 2px 6px;
   border: 0;
   border-radius: 6px;
@@ -1151,7 +1156,7 @@ button.memory-chip:hover {
   font-size: var(--fs-4);
 }
 
-.worklog-earlier:hover {
+.worklog-earlier > button:hover {
   background: var(--accent-soft);
 }
 
@@ -1177,7 +1182,7 @@ button.memory-chip:hover {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: 30px;
+  min-height: var(--step-h, 30px);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -1186,6 +1191,17 @@ button.memory-chip:hover {
   font-size: var(--fs-6);
   text-align: left;
   min-width: 0;
+}
+
+/* A turn can take thousands of steps: the rows out of sight aren't laid out or painted. A closed
+   one is this tall, so nothing moves as it comes into view. */
+.worklog-body > .step:not(.open, .subagent) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--step-h, 30px);
+}
+
+.step-row:focus-visible {
+  outline-offset: -2px;
 }
 
 .step-row:hover {
@@ -1243,14 +1259,13 @@ button.memory-chip:hover {
   color: var(--text);
 }
 
-.step.running .step-label,
-.sub-card.running .step-label {
-  background: linear-gradient(90deg, var(--text) 0%, var(--text) 40%, var(--text-faint) 50%, var(--text) 60%, var(--text) 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 2.2s linear infinite;
+/* At work it's bright, and what sweeps across it is a shade. */
+.step-label.shimmer {
+  color: var(--text);
+}
+
+.step-label > .shimmer-light {
+  color: var(--text-faint);
 }
 
 /* What it worked on, then its numbers, right after its name (as in the log's head). */

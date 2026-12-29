@@ -16,6 +16,7 @@ mod search;
 mod sessions;
 mod summon;
 mod settings;
+mod sight;
 mod sync;
 mod sysmon;
 mod terminal;
@@ -105,6 +106,7 @@ fn main() {
             summon::start(app.handle().clone(), core.settings.summon_key.as_deref());
             let focused = core.window_focused.clone();
             app.manage(window::Closing::new(core.unfinished.clone()));
+            app.manage(core.pace.clone());
             let core = Arc::new(Mutex::new(core));
             app.manage(CoreState(core.clone()));
             engine::run_loop(core, rx);
@@ -113,6 +115,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
+            commands::painted,
             google::remote_google_sign_in,
             google::cancel_google_sign_in,
             commands::act,
