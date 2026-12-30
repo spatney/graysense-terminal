@@ -49,6 +49,8 @@ it('is offered once the session has subagents, and lists the ones at work first'
   expect(screen.queryByRole('button', { name: /^Subagents/ })).toBeNull();
   flush(() => show([sub('old', { started: START - 9000 }), sub('first', { state: 'running', since: START }), sub('newer'), sub('second', { state: 'running', since: START, parent: 'first' })]));
   fireEvent.click(screen.getByRole('button', { name: 'Subagents: 2 subagents working' }));
+  expect(names()).toEqual(['first', 'second']);
+  fireEvent.click(panel().getByRole('button', { name: 'Finished 2' }));
   expect(names()).toEqual(['first', 'second', 'newer', 'old']);
   // Files has a button of its own: it changes the panel's tab, and the panel stays.
   fireEvent.click(screen.getByRole('button', { name: 'Files, changes and canvases' }));
@@ -81,6 +83,33 @@ it('shows what one was asked, did and answered, asking for it once', () => {
   expect(dockOf(1).tab).toBe('agents');
   expect((document.activeElement as HTMLElement).dataset.agent).toBe('other');
   expect(act).toHaveBeenCalledTimes(2);
+});
+
+it('folds the finished ones away only while others work, and keeps them open while you go through them', () => {
+  show([sub('done'), sub('busy', { state: 'running', since: START })]);
+  setDock(1, { open: true, tab: 'agent:done' });
+  render(<AgentBay visible bay={bay} />);
+  const heading = () => panel().queryByRole('button', { name: /^Finished/ });
+  const back = () => fireEvent.keyDown(document.querySelector('.sub-panel')!, { key: 'Escape' });
+  // Back from one that's folded away, the keyboard is on what it's under, and goes on from there.
+  back();
+  expect(names()).toEqual(['busy']);
+  expect(document.activeElement).toBe(heading());
+  fireEvent.click(heading()!);
+  fireEvent.keyDown(heading()!, { key: 'ArrowDown' });
+  const row = document.activeElement as HTMLElement;
+  expect(row.dataset.agent).toBe('done');
+  fireEvent.click(row);
+  back();
+  expect((document.activeElement as HTMLElement).dataset.agent).toBe('done');
+  fireEvent.click(heading()!);
+  expect(names()).toEqual(['busy']);
+  // With none at work they're all there is, until another starts.
+  flush(() => show([sub('done'), sub('busy')]));
+  expect(names()).toEqual(['done', 'busy']);
+  expect(heading()).toBeNull();
+  flush(() => show([sub('done'), sub('busy'), sub('next', { state: 'running', since: START })]));
+  expect(names()).toEqual(['next']);
 });
 
 it('goes straight to the only one, stops it, and leads to what it needs approved', () => {

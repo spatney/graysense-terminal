@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type UIEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../../lib/api';
 import { effortLabel, human, modelLabel } from '../../lib/format';
 import { openSubagent, revealPrompt, setDock, threadKey, useUi } from '../../lib/store';
@@ -25,14 +25,24 @@ const stop = (bay: number, x: SubagentDto) => void act({ type: 'subagentStop', b
 
 // ------------------------------------------------------------------ the list
 
-function SubagentList({ bay, list, focus }: { bay: number; list: SubagentDto[]; focus: string | null }) {
+interface SubagentListProps {
+  bay: number;
+  list: SubagentDto[];
+  focus: string | null;
+  /** The finished ones are shown while others work, too. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}
+
+function SubagentList({ bay, list, focus, open, onOpen }: SubagentListProps) {
   const { working, finished } = useMemo(() => inOrder(list), [list]);
   const now = useNow(working.length > 0);
   const body = useRef<HTMLDivElement>(null);
-  const cards = () => [...(body.current?.querySelectorAll<HTMLElement>('[data-agent]') ?? [])];
-  // Coming back from one, the keyboard is still on it.
+  const fold = useRef<HTMLButtonElement>(null);
+  const cards = () => [...(body.current?.querySelectorAll<HTMLElement>('[data-agent], .sub-fold > button') ?? [])];
+  // Coming back from one, the keyboard is still on it, or on the heading it's folded under.
   useLayoutEffect(() => {
-    if (focus) cards().find((c) => c.dataset.agent === focus)?.focus();
+    if (focus) (cards().find((c) => c.dataset.agent === focus) ?? fold.current)?.focus();
   }, [focus]);
   const move = (e: KeyboardEvent) => {
     const rows = cards();
@@ -44,29 +54,44 @@ function SubagentList({ bay, list, focus }: { bay: number; list: SubagentDto[]; 
   };
   const names = useMemo(() => new Map(list.map((x) => [x.id, x.name])), [list]);
   const both = working.length > 0 && finished.length > 0;
-  const section = (label: string, rows: SubagentDto[]) => rows.length > 0 && (
-    <section className="sub-group" aria-label={label}>
-      {both && (
-        <h4 className="section-label">
-          {label} <span className="count">{rows.length}</span>
-        </h4>
+  const rows = (some: SubagentDto[]) => some.map((x) => (
+    <div key={x.id} className="sub-row">
+      <SubagentCard x={x} now={now} from={x.parent ? names.get(x.parent) : undefined} onOpen={() => openSubagent(bay, x.id)} />
+      {x.state === 'running' && (
+        <button type="button" className="icon-btn sm sub-stop" data-tip="Stop" aria-label={`Stop ${x.name}`} onClick={() => stop(bay, x)}>
+          <Icon name="debug-stop" />
+        </button>
       )}
-      {rows.map((x) => (
-        <div key={x.id} className="sub-row">
-          <SubagentCard x={x} now={now} from={x.parent ? names.get(x.parent) : undefined} onOpen={() => openSubagent(bay, x.id)} />
-          {x.state === 'running' && (
-            <button type="button" className="icon-btn sm sub-stop" data-tip="Stop" aria-label={`Stop ${x.name}`} onClick={() => stop(bay, x)}>
-              <Icon name="debug-stop" />
-            </button>
-          )}
-        </div>
-      ))}
-    </section>
-  );
+    </div>
+  ));
+  // With none at work they're all there is. Once you're down among them, another that starts doesn't fold them away.
+  const reading = (e: UIEvent<HTMLElement>) => {
+    if (!working.length) onOpen(e.currentTarget.scrollTop > 0);
+  };
   return (
-    <div className="dock-body sub-list" ref={body} onKeyDown={move}>
-      {section('Working', working)}
-      {section('Finished', finished)}
+    <div className="dock-body sub-list" ref={body} onKeyDown={move} onScroll={reading}>
+      {working.length > 0 && (
+        <section className="sub-group" aria-label="Working">
+          {both && (
+            <h4 className="section-label">
+              Working <span className="count">{working.length}</span>
+            </h4>
+          )}
+          {rows(working)}
+        </section>
+      )}
+      {finished.length > 0 && (
+        <section className="sub-group" aria-label="Finished">
+          {both && (
+            <h4 className="section-label sub-fold">
+              <button ref={fold} type="button" aria-expanded={open} onClick={() => onOpen(!open)}>
+                <Icon name="chevron-right" /> Finished <span className="count">{finished.length}</span>
+              </button>
+            </h4>
+          )}
+          {(open || !both) && rows(finished)}
+        </section>
+      )}
     </div>
   );
 }
@@ -297,6 +322,8 @@ export function Subagents({ bay, tab }: { bay: BayDto; tab: string }) {
   // The keyboard follows from the list to a subagent, on to the next, and back to its row.
   const moved = useRef(false);
   const [left, setLeft] = useState<string | null>(null);
+  // Kept here, as the list goes away while one of them is read.
+  const [open, setOpen] = useState(false);
   const go = useCallback((to: string) => {
     moved.current = true;
     openSubagent(bay.id, to);
@@ -324,7 +351,7 @@ export function Subagents({ bay, tab }: { bay: BayDto; tab: string }) {
     <div className="sub-panel" ref={page} tabIndex={-1} onKeyDown={keys}>
       {shown
         ? <SubagentPage key={shown.id} bay={bay} x={shown} before={before} after={after} onBack={alone ? undefined : back} onGo={go} />
-        : list.length ? <SubagentList bay={bay.id} list={list} focus={left} />
+        : list.length ? <SubagentList bay={bay.id} list={list} focus={left} open={open} onOpen={setOpen} />
           : bay.agent?.status.kind === 'booting' ? <div className="sub-loading" role="status"><span className="spinner" /> Loading the session…</div>
             : <div className="empty"><Icon name="hubot" /><h4>No subagents yet</h4><p>When the agent hands part of its work to another, you can follow that one here.</p></div>}
     </div>

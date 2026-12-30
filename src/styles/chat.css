@@ -3996,6 +3996,51 @@ button.file-chip:hover {
   color: var(--text-dim);
 }
 
+/* The finished ones are folded away while others work. However many there are, their heading stays in reach. */
+.sub-group > .sub-fold {
+  position: sticky;
+  /* The list's padding is above it. */
+  top: -12px;
+  z-index: 1;
+  margin: -5px 0;
+  background: var(--surface);
+}
+
+.sub-fold > button {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  width: 100%;
+  height: 28px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  text-align: left;
+}
+
+.sub-fold > button:hover {
+  color: var(--text);
+}
+
+.sub-fold > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.sub-fold .codicon {
+  font-size: var(--fs-4);
+  transition: transform 0.15s var(--ease);
+}
+
+.sub-fold > [aria-expanded='true'] > .codicon {
+  transform: rotate(90deg);
+}
+
+/* A row brought into sight isn't under the heading. */
+.sub-fold ~ .sub-row > .sub-card {
+  scroll-margin-top: 34px;
+}
+
 .sub-row {
   position: relative;
   flex: none;

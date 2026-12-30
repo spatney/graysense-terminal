@@ -3,6 +3,13 @@
 Each version's section is its release notes: on GitHub, and in Graysense's "What's new" when an
 update is ready.
 
+## 0.22.1 — 2026-12-29
+
+- **Finished subagents make way for the ones at work.** While any are working, the finished ones in
+  a session's **Subagents** panel are folded away, so the list stays short however many there have
+  been. Click **Finished** to see them. They stay open while you read one and come back. Full app
+  shares have this too.
+
 ## 0.22.0 — 2026-12-29
 
 - **Ideas are grouped by project.** Fold away the projects you're not working on, and drop an idea

@@ -42,7 +42,8 @@ change is needed. **Settings > Agents** shows the account Copilot works as.
   doing now, its model and how long it has taken. Open one, or **Subagents** in the session's
   header, to read its task, every step and its answer in the side panel, as it works or long after.
   Alt+↑/↓ goes through them, **Stop** ends one without the others, and a card says when that
-  subagent is the one waiting for your approval.
+  subagent is the one waiting for your approval. While any are at work, the panel's list folds the
+  finished ones away under **Finished**.
 - Cards for **approvals** (*Allow*, *Allow for session*, *Deny* with feedback, showing the
   exact command, diff, path or URL), **questions**, **forms** and **plan reviews** wait above the
   message box, so they stay in sight while you scroll back through what led to them. The work log

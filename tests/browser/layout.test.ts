@@ -149,6 +149,8 @@ describe('subagents', () => {
     transcripts: { 1: [user('Go'), ...list.map((x): ItemDto => ({ type: 'subagent', ...x })), said('They are at work.')] },
     subagents: { 1: list },
   });
+  const panel = (width: number) => ({ 'gs-docks': JSON.stringify({ width, open: { s1: { tab: 'agents', width } } }) });
+  const many = Array.from({ length: 60 }, (_, i) => subagent(`done-${i}`, { started: NOW - i }));
 
   it('finish without moving what is around them', async () => {
     const g = await open(state());
@@ -159,9 +161,10 @@ describe('subagents', () => {
   });
 
   it('are read by keyboard in the narrowest panel, and nothing is cut off', async () => {
-    const g = await open({ ...state(), storage: { 'gs-docks': JSON.stringify({ width: 280, open: { s1: { tab: 'agents', width: 280 } } }) } });
-    const row = g.page.locator('.sub-panel [data-agent="a-reviewer-with-quite-a-long-name-of-its-own"]');
-    await row.focus();
+    const g = await open({ ...state(), storage: panel(280) });
+    await g.page.locator('.sub-panel [data-agent="map-routes"]').focus();
+    // By way of the heading the finished ones are folded under.
+    for (const key of ['ArrowDown', 'Enter', 'ArrowDown']) await g.page.keyboard.press(key);
     await g.still();
     expect(await cut(g)).toEqual([]);
     await g.page.keyboard.press('Enter');
@@ -173,9 +176,39 @@ describe('subagents', () => {
     await expect.poll(() => g.page.evaluate(() => (document.activeElement as HTMLElement).dataset.agent)).toBe(list[1].id);
   });
 
+  it('that finished are folded away while one works, under a heading that stays in reach', async () => {
+    const g = await open({ ...state(), subagents: { 1: [...many, list[0]] }, storage: panel(420) });
+    const scrolls = () => g.page.locator('.sub-list').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(await scrolls()).toBe(0);
+    const heading = g.page.getByRole('button', { name: /^Finished/ });
+    await heading.click();
+    await g.page.keyboard.press('End');
+    // Up from the last, past the top of the view: no row the keyboard is on is under the heading.
+    for (let i = 0; i < 15; i++) {
+      await g.page.keyboard.press('ArrowUp');
+      const { y, height } = await g.box('.sub-fold');
+      expect(y).toBeCloseTo((await g.box('.sub-list')).y, 0);
+      expect((await g.box('.sub-card:focus')).y).toBeGreaterThanOrEqual(y + height);
+    }
+    await heading.click();
+    expect(await scrolls()).toBe(0);
+  });
+
+  it('stay where you are reading when another starts', async () => {
+    const g = await open({ ...state(), subagents: { 1: many }, storage: panel(420) });
+    await g.page.locator('.sub-list').evaluate((el) => { el.scrollTop = 1000; });
+    await g.still();
+    const { y } = await g.box('[data-agent="done-20"]');
+    await g.send({ subagents: [{ bay: 1, all: false, list: [list[0]] }] });
+    await g.page.getByRole('button', { name: /^Finished/ }).waitFor();
+    await g.still();
+    expect((await g.box('[data-agent="done-20"]')).y).toBeCloseTo(y, 0);
+  });
+
   it('are read on a phone, in all of Graysense shared', async () => {
     const g = await open({ width: 360, height: 700, path: `${PHONE}#app` });
     await g.page.getByRole('button', { name: /^Subagents: / }).click();
+    await g.page.getByRole('button', { name: /^Finished/ }).click();
     await g.page.locator('.sub-panel [data-agent="review-checkout"]').click();
     await g.page.locator('.sub-page').getByText('Paragraph 9.').scrollIntoViewIfNeeded();
     await g.still();

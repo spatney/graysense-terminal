@@ -215,7 +215,8 @@
     height: 38px;
   }
 
-  .web-desktop .msn-grp-name {
+  .web-desktop .msn-grp-name,
+  .web-desktop .sub-fold > button {
     height: 38px;
   }
 
